@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05080F">
+<title>GymDay</title>
+<meta name="description" content="Log your workouts and what you eat, see your progress, and train with friends in clubs. Free, in your browser.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GymDay">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:type" content="website">
+<meta property="og:title" content="GymDay: Workout & Food Log">
+<meta property="og:description" content="Log your workouts and what you eat, see your progress, and train with friends in clubs.">
+<meta property="og:url" content="https://nomercyninja0.github.io/GymDay/">
+<meta property="og:image" content="https://nomercyninja0.github.io/GymDay/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script>window.GYMDAY_WEB = true;</script>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="glass.css">
+</head>
+<body>
+<div id="app">
+  <main id="view" class="view"></main>
+  <nav id="nav" class="nav">
+    <button class="nav-btn" data-nav="days"><span class="nav-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 1-7.4 4.3"/><circle cx="12" cy="12" r="3.6"/></svg></span><span>Today</span></button>
+    <button class="nav-btn" data-nav="calories" id="navFood"><span class="nav-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v7a2 2 0 0 0 4 0V3M8 10v11M17.5 3C15.6 3.9 14.5 6.4 14.5 9.5V13h3v8"/></svg></span><span>Food</span></button>
+    <button class="nav-btn" data-nav="library"><span class="nav-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 8v8M17.5 8v8M3.5 10v4M20.5 10v4M6.5 12h11"/></svg></span><span>Library</span></button>
+    <button class="nav-btn" data-nav="clubs"><span class="nav-ic"><svg width="22" height="20" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3.5"/><path d="M2.5 19c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="8" r="2.6"/><path d="M17.5 13.2c2.4.2 4 1.9 4 4.3"/></svg></span><span>Clubs</span></button>
+    <button class="nav-btn" data-nav="history"><span class="nav-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span>History</span></button>
+    <button class="nav-btn" data-nav="settings"><span class="nav-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></span><span>Settings</span></button>
+  </nav>
+  <div id="toast" class="toast hidden"></div>
+  <div id="sheet" class="sheet hidden"></div>
+  <input type="file" id="photoInput" accept="image/*" multiple hidden>
+</div>
+<script src="gymday.js"></script>
+<script src="web.js"></script>
+</body>
+</html>
