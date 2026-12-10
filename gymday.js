@@ -470,7 +470,7 @@ try {
 window.GYMDAY_CLOUD = window.GYMDAY_CLOUD || { url: 'https://nyvpzgenkzarhcnlttqa.supabase.co', key: 'sb_publishable_siOiIMqwygG1PeFd6tLO6A_sseZ5mAy' };
 
 // This build. Keep in step with versionCode / versionName in app/build.gradle.kts.
-window.GYMDAY_APP = { code: 77, name: '1.48.0' };
+window.GYMDAY_APP = { code: 78, name: '1.48.1' };
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== setkit.js ==== */
 try {
@@ -992,20 +992,20 @@ try {
   const perKg = () => (S.data.settings.unit === 'lb' ? 0.45359237 : 1);
   const n0 = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
   function shareItem(s, full) {
-    let exN = 0, setN = 0, vol = 0; const items = [];
+    let exN = 0, setN = 0, vol = 0, lift = 0; const items = [];          // 1.48.1: lift = the weight of every ticked set, added up (reps never counted)
     for (const it of (s.items || [])) {
       if (it.skipped) continue;
       const done = (it.sets || []).filter(x => x.done); if (!done.length) continue;
       exN++; setN += done.length;
       const ex = S.getEx(it.ex);
-      if (ex && ex.track !== 'time') done.forEach(x => { vol += S.volOf ? S.volOf(ex, x, s.start) : n0(x.w) * n0(x.r); });          // 1.46: Store.volOf
+      if (ex && ex.track !== 'time') done.forEach(x => { vol += S.volOf ? S.volOf(ex, x, s.start) : n0(x.w) * n0(x.r); lift += S.loadOf ? S.loadOf(ex, x, s.start) : n0(x.w); });          // 1.46: Store.volOf
       // v1.28: the exercise's id and the sets and reps too, so a club mate can do the same workout ("Do this workout")
       if (full && ex) { const rs = done.map(x => n0(x.r)).filter(r => r > 0).sort((p, q) => p - q); items.push({ name: ex.name, text: api.describe ? String(api.describe(done, ex)) : done.length + ' sets', ex: ex.id, n: done.length, r: rs.length ? rs[rs.length >> 1] : 0 }); }
     }
     if (!setN || !s.start) return null;
     return { id: String(s.id), started_at: new Date(s.start).toISOString(), gym_ms: Math.max(0, Math.round(S.gymMs(s))),
       day_name: String(s.dayName || 'Workout').slice(0, 60), ex_count: exN, set_count: setN, detail: full ? { items: items.slice(0, 40) } : null,
-      volume: Math.round(vol * perKg() * 10) / 10, prs: (s.prs || []).length };
+      volume: Math.round(vol * perKg() * 10) / 10, prs: (s.prs || []).length, lifted: Math.round(lift * perKg() * 10) / 10 };
   }
   // Best lift per exercise, for the club records board. Only people who share "everything" send any.
   async function shareBests() {
@@ -1078,6 +1078,8 @@ try {
     joinPlan: (plan, on) => rpc('gd_join_plan', { p_plan: plan, p_on: !!on }),
     deletePlan: plan => rpc('gd_delete_plan', { p_plan: plan }),
     member: (user, week) => rpc('gd_member', { p_user: user, p_week: week }),
+    // 1.48.1: what each member and the whole club lifted this week, this month and in all (server v1.10; older: null)
+    lifted: (id, week, month) => rpc('gd_club_lifted', { p_club: id, p_week: week, p_month: month }).catch(e => { if (e.code === 'PGRST202') return null; throw e; }),
     chat: (id, before) => rpc('gd_chat', { p_club: id, p_before: before || null }),
     chatSend: (id, body) => rpc('gd_chat_send', { p_club: id, p_body: body }),
     chatDelete: msgId => rpc('gd_chat_delete', { p_id: msgId }),
@@ -19075,25 +19077,37 @@ try {
   };
 
   // ============================================================ matching names to the library (61 and 60)
-  const STOP = new Set(['the', 'a', 'an', 'with', 'on', 'and', 'of', 'to', 'for', 'in', 'x', 'each', 'side', 'sets', 'reps']);
+  const STOP = new Set(['the', 'a', 'an', 'with', 'on', 'and', 'of', 'to', 'for', 'in', 'x', 'each', 'sets', 'reps']);          // 1.48.1: "side" counts (side plank); "each side" goes in toks
   const SYN = [[/\bdbs?\b/g, 'dumbbell'], [/\bbbs?\b/g, 'barbell'], [/\bkbs?\b/g, 'kettlebell'], [/\bohp\b/g, 'overhead press'], [/\brdls?\b/g, 'romanian deadlift'],
     [/\bsldl\b/g, 'stiff leg deadlift'], [/\bpull ?ups?\b/g, 'pull up'], [/\bchin ?ups?\b/g, 'chin up'], [/\b(push|press) ?ups?\b/g, 'push up'], [/\bpull ?downs?\b/g, 'pulldown'],
     [/\bpush ?downs?\b/g, 'pushdown'], [/\b(lat|side|lateral) raises?\b/g, 'lateral raise'], [/\bfl(y|ye|yes|ys|ies)\b/g, 'fly'], [/\bext\b/g, 'extension'], [/\bskull ?crushers?\b/g, 'skull crusher'],
     [/\btris\b/g, 'triceps'], [/\bhammies\b/g, 'hamstring'], [/\bsit ?ups?\b/g, 'sit up'], [/\bdead ?lifts?\b/g, 'deadlift'], [/\bdips\b/g, 'dip'], [/\bcalves\b/g, 'calf'], [/\bbiceps? curls?\b/g, 'curl'], [/\btriceps? (pushdown|extension)/g, 'triceps $1']];
   const toks = s => {
-    let t = fold(s); for (const [re, to] of SYN) t = t.replace(re, to);
+    let t = fold(s).replace(/\b(each|per) side\b/g, ' '); for (const [re, to] of SYN) t = t.replace(re, to);
     return t.split(' ').filter(w => w && !STOP.has(w) && !/^\d+$/.test(w)).map(w => (w.length > 3 && /[^s]s$/.test(w) && !/(press|cross|abs|plus)$/.test(w) ? w.slice(0, -1) : w));
   };
   // words a library name adds that a program usually leaves out ("bench press" is the flat barbell one)
   const LOOSE = new Set(['barbell', 'flat', 'standing', 'back', 'grip', 'v', 'bar']);
   let seen = null;
+  // 1.48.1: a plain name means the usual version (a "deadlift" is the conventional one, a "lateral raise" the dumbbell one), unless the
+  // person's own workouts say they do another of the same; and a program that names the equipment never gets another one's
+  // ("dumbbell bench press" is not the barbell bench press: it becomes the person's own exercise)
+  const PLAIN = { 'deadlift': ['conventional-deadlift', 'sumo-deadlift', 'trap-bar-deadlift'], 'lateral raise': ['db-lateral-raise', 'cable-lateral-raise'],
+    'leg curl': ['lying-leg-curl', 'seated-leg-curl', 'standing-leg-curl'], 'hamstring curl': ['lying-leg-curl', 'seated-leg-curl', 'standing-leg-curl'],
+    'overhead tricep extension': ['overhead-db-ext', 'overhead-cable-ext'], 'tricep extension': ['overhead-db-ext', 'overhead-cable-ext'], 'overhead extension': ['overhead-db-ext', 'overhead-cable-ext'],
+    'curl': ['db-curl', 'ez-bar-curl', 'cable-bar-curl'], 'fly': ['db-fly', 'pec-deck', 'cable-fly-mid'], 'chest fly': ['db-fly', 'pec-deck', 'cable-fly-mid'],
+    'cable crossover': ['cable-fly-mid', 'cable-fly-high', 'cable-fly-low'], 'military press': ['barbell-ohp'], 'pulldown': ['lat-pulldown-wide', 'lat-pulldown-close', 'lat-pulldown-neutral'],
+    'dip': ['dips-triceps', 'dips-chest', 'bench-dip'], 'rope pushdown': ['triceps-pushdown'], 'tricep pushdown': ['triceps-pushdown', 'single-arm-pushdown'] };
+  const EQUIP_W = { dumbbell: 'Dumbbell', barbell: 'Barbell', cable: 'Cable', machine: 'Machine', smith: 'Smith', kettlebell: 'Kettlebell' };
   const better = (k, b) => { for (let i = 0; i < k.length; i++) if (k[i] !== b[i]) return k[i] > b[i]; return false; };
   function matchEx(name, strict) {
     const q = toks(name); if (!q.length) return null;
     const qs = new Set(q), qk = q.join(' ');
     if (!seen) { seen = {}; D.sessions.forEach(s => s.items.forEach(it => { seen[it.ex] = (seen[it.ex] || 0) + 1; })); setTimeout(() => { seen = null; }, 0); }
     let best = null;
+    const eqQ = q.filter(w => EQUIP_W[w]);
     for (const e of S.allExercises()) {
+      if (eqQ.length && !String(e.id).startsWith('c-') && eqQ.some(w => e.equip !== EQUIP_W[w] && !fold(e.name + ' ' + (e.aka || []).join(' ')).split(' ').includes(w))) continue;
       let sc = 0;
       for (const nm of [e.name].concat(e.aka || [])) {
         const c = toks(nm); if (!c.length) continue;
@@ -19106,6 +19120,9 @@ try {
       const k = [sc, seen[e.id] || 0, e.mine ? 1 : 0, -e.name.length];
       if (!best || better(k, best.k)) best = { e, k };
     }
+    if (best && best.k[0] >= 2) return best.e;                                    // the name itself, or one of its other names
+    const pl = PLAIN[qk] && PLAIN[qk].map(id => S.getEx(id)).filter(Boolean);
+    if (pl && pl.length) return pl.reduce((a, e) => ((seen[e.id] || 0) > (seen[a.id] || 0) ? e : a), pl[0]);
     return best ? best.e : null;
   }
   const title = s => String(s || '').trim().replace(/\s+/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase()).slice(0, 60);
@@ -20915,6 +20932,7 @@ try {
       ['Report and block (1.30)', 'In a club, “report” under a message, ⚑ on a comment, or Report on a person’s page sends it to the person who looks after GymDay, who can take it down and take people out of clubs. Block on a person’s page hides their messages, comments and workouts from you; they are not told. Settings → Account → Blocked people undoes it. An AI answer (a meal photo, an order, a program) can be reported too, with ⚑ Report this AI answer.'],
       ['Signing in', 'Settings: the card at the top. Type your email and the 6-digit code it sends you. There is no password.'],
       ['Clubs', 'Start a club and share its code, or join one with a code. A club has two parts, Workouts and Food, and a chat. In Workouts you see each other’s week, records, shared days and trophies. In Food you see the food of the club mates who share theirs.'],
+      ['Weight lifted in clubs (1.48.1)', 'In a club, weight lifted is the weight of every set you ticked, added up. Reps aren’t counted, so people who log reps and people who log only the weight are counted the same way: 3 sets of 50 kg are 150 kg. A pair of dumbbells counts both if you said so on the exercise, and pull-ups, dips and push-ups count your share of your body weight. Open a club to see what it lifted together this week, this month and in all; a person’s page shows theirs next to the club’s. Workouts shared by an older GymDay count once that phone has the new one. Your own History still shows weight × reps when you log reps.'],
       ['Food in clubs (1.48)', 'Open a club, then Food. Meals shows who ate what on a day: tap a person for each meal with its calories, protein, carbs and fat. Challenges are things to do together for a few days, like logging every day, reaching your protein, eating healthy, or one you name yourselves and tick each day. Board counts the week in days: days logged, protein days, healthy days. Nobody is ranked by how little they ate. Only club mates who share their food are counted.'],
       ['Share a meal with a photo (1.48)', 'On the Food tab, tap the share arrow on a meal that has food in it. Add a photo and a few words if you like, then Share: it shows under “Shared with the club” in the Food part of your clubs, where club mates can react, comment, and tap “I ate this too” to put the same foods into their own day. ⋯ on your shared meal takes it down.'],
       ['What club mates see', 'You choose on the Account page (Settings, then tap your name at the top). Workouts: a summary, everything, or nothing. Food: nothing, or the meals you log, each food with its calories, protein, carbs and fat, starting with the day you switch it on. While food is off you can still look at what others share, but you are not in your clubs’ food challenges or on the food board. Your weight, body measurements and targets are never shared.'],
@@ -20947,7 +20965,7 @@ try {
     workout: [
       ['Harder bodyweight moves (1.28)', 'With Trainer mode on, a card on Today says when a bodyweight move has got easy: about 3 × 15 knee push-ups, push-ups, decline push-ups or bench dips, 3 × 12 inverted rows, or 3 × 8 chin-ups. It offers the next harder move (knee push-up → push-up → decline push-up → archer push-up; bench dip → dips; inverted row → chin-up → pull-up), starting at fewer reps. Switch in my plan swaps it in your days; Not yet asks again after your next workout of it. Your history of the old move stays.'],
       ['Do a club mate’s workout (1.28)', 'In a club, open a club mate’s workout (they need to share everything) and tap Do this workout. It becomes one of your days with their exercises, sets and reps; the weights are your own (an exercise you haven’t done yet starts empty). An exercise that isn’t in your library is left out and named.'],
-      ['Import a program (1.28)', 'Days → Import a program: a photo of a gym whiteboard or a printed plan, a screenshot of a post, or pasted text. The AI reads the days, exercises, sets and reps, and GymDay matches each exercise to its library (an exercise not there is added as your own). Look the days over, leave any out, then Add. A range like 8–12 becomes the exercise’s rep range unless it has one. One AI read.'],
+      ['Import a program (1.28)', 'Days → Import a program: a photo of a gym whiteboard or a printed plan, a screenshot of a post, or pasted text. The AI reads the days, exercises, sets and reps, and GymDay matches each exercise to its library (an exercise not there is added as your own). A plain name finds the usual version: a deadlift is the conventional one, a lateral raise or a curl the dumbbell one, a leg curl the lying one, unless your own workouts use another; a program that names the equipment (“dumbbell bench press”) never gets another one’s. Look the days over, leave any out, then Add. A range like 8–12 becomes the exercise’s rep range unless it has one. One AI read; a long program has room for a week or more.'],
       ['Forgot to log? Ask my watch (1.28)', 'Settings → More features → Forgot to log? Ask my watch, then allow Exercise in Health Connect. When your watch recorded a gym session (strength training, weightlifting or calisthenics) and GymDay has no workout near that time, GymDay logs it as the day that was due then, with the weights and reps of its last time, marked “Not recorded in GymDay · estimated”. It shows it to you and asks whether your weights changed: No keeps it, Yes opens it to change. It looks back 7 days, at most once an hour; it can be removed if it wasn’t a gym workout.'],
       ['Your weekly sets per body part (1.27)', 'History → Progress → Muscles → Set targets. For each body part, how many sets a week you want: 2 to 30, 10 to start with (many lifters aim for 10 to 20). The Muscles page then shows each body part against your own target, and Balance my week adds sets for the ones still under theirs. All back to 10 undoes it.'],
       ['Plateau plan (1.27)', 'When an exercise has not gone up in 4 weeks (Stuck alerts), its card on Today and its own page offer a 3-week plan. Week 1 is a lighter week at about 90% of the weight you were stuck at, same reps. Week 2 adds one more set at that weight. Week 3 goes one step heavier, same reps. The weeks are calendar weeks from the one you start in, and the line under the exercise in a workout says which week it is. While the plan runs it sets the weights instead of auto-progression; Stop on the exercise’s page ends it.'],
@@ -21357,6 +21375,7 @@ try {
       return `<p>The most you could lift for a single rep.</p><p class="mt8">The <b>One-rep max</b> tile is a number you type yourself after testing it.</p><p class="mt8">“Est. one-rep max” on the chart and “Strongest set” in Records are estimates from your sets:</p><p class="why-f">weight × (1 + reps ÷ 30)</p><p>${eg}</p><p class="mt8 small muted">Only sets of 1 to 12 reps are used: beyond that the estimate stops being reliable.</p>`;
     }],
     vol: ['Weight lifted', () => `<p>Weight × reps for every set you ticked, added up.</p><p class="why-f">3 sets of 50 ${u()} × 10 reps = 1,500 ${u()}</p><p class="small muted">Timed exercises, like a plank, add nothing here. Skipped exercises don't count.</p>`],
+    lift: ['Weight lifted in clubs', () => `<p>The weight of every set you ticked, added up. Reps aren't counted, so people who log reps and people who log only the weight are counted the same way.</p><p class="why-f">3 sets of 50 ${u()} = 150 ${u()}</p><p class="small muted">A pair of dumbbells counts both if you said so on the exercise; push-ups, pull-ups and dips count your share of your body weight. Timed exercises, like a plank, add nothing. Your own History still shows weight × reps when you log reps.</p>`],
     gym: ['Gym time', () => `<p>From the moment you pressed Start to the moment you finished, without any time the workout was paused.</p><p class="mt8 small muted">Got the times wrong? Open the workout in History and press Edit.</p>`],
     setcount: ['Sets', () => `<p>Every set you ticked ✓. Sets you left unticked and skipped exercises don't count.</p>`],
     count: ['Workouts', () => `<p>Every workout you saved. “This week” starts on Monday and “this month” on the 1st.</p><p class="mt8 small muted">Sports and other activities are listed in History too if you chose that in Settings, but these three numbers are gym workouts.</p>`],
@@ -21421,6 +21440,10 @@ try {
   // the place of a Help question within its topic, by the first words of its title
   const helpAt = (sec, words) => { const s = ((window.Help || {}).HELP || []).find(x => x[0] === sec); const i = s ? s[3].findIndex(q => q[0].replace(/^[“"]/, '').startsWith(words)) : -1; return i < 0 ? 0 : i; };
   const NEWS = [
+    [78, '1.48.1', [
+      ['🏋️', 'Weight lifted in clubs', 'Every set’s weight, added up: 3 sets of 50 kg are 150 kg. Reps don’t count, so everyone is counted the same way, with or without reps. Each person’s page shows this week, this month and in all, next to what the club lifted together.', 'How it works', go(() => A.go('help', { s: 'clubs', i: helpAt('clubs', 'Weight lifted in clubs') }))],
+      ['📋', 'Importing a program reads better', 'A long program is no longer cut off, and plain names find the usual exercise: a deadlift is the conventional one, a lateral raise the dumbbell one.', 'How it works', go(() => A.go('help', { s: 'workout', i: helpAt('workout', 'Import a program') }))],
+    ]],
     [77, '1.48.0', [
       ['👥', 'Clubs: Workouts, Food and Chat', 'A club now has two main parts and the chat. Records, shared days and trophies are inside Workouts.', 'Open Clubs', go(() => A.setRoot('clubs'))],
       ['🍽', 'Share your food with your clubs', 'Say yes once and club mates see the meals you log, each with its calories, protein, carbs and fat. Off, you can still look, but you are not in food challenges. Change it in Settings → Account.', 'How it works', go(() => A.go('help', { s: 'clubs', i: helpAt('clubs', 'Food in clubs') }))],
@@ -22295,8 +22318,17 @@ try {
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const dm = d => `${d.getDate()} ${MON[d.getMonth()]}`;
   const ckey = id => id + '|' + weekOff;
+  const monthStart = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); };
+  let liftData = {}, liftTry = {};
+  function loadLifted(id, force) {
+    if (!id || !C.clubs.lifted || (!force && Date.now() - (liftTry[id] || 0) < 12000)) return;
+    liftTry[id] = Date.now();
+    C.clubs.lifted(id, weekStart(0).toISOString(), monthStart().toISOString()).then(d => { liftData[id] = d || { none: true }; if (onView('club', id) || onView('member')) soft(); })
+      .catch(() => { });
+  }
   function loadClub(id, force) {
     const k = ckey(id);
+    loadLifted(id, force);
     if (!force && Date.now() - (clubTry[k] || 0) < 12000) return;
     clubTry[k] = Date.now();
     C.clubs.get(id, weekStart(weekOff).toISOString(), weekStart(0).toISOString()).then(d => { clubData[k] = d; clubErr[k] = ''; if (onView('club', id)) soft(); })
@@ -22422,7 +22454,7 @@ try {
     const total = +ch.total || 0, pct = Math.max(0, Math.min(100, (total / ch.target) * 100)), unit = ch.metric === 'minutes' ? 'minutes in the gym' : 'workouts';
     const left = now < st ? `starts in ${plural(Math.ceil((st - now) / day), 'day')}` : now >= en ? 'finished' : (en - now < day ? 'ends today' : `${plural(Math.ceil((en - now) / day), 'day')} left`);
     const tops = (ch.by || []).filter(x => +x.value > 0).slice(0, 3);
-    return `<div class="card ch"><div class="row"><div class="grow" style="min-width:0"><div class="k2">Club challenge</div><div class="title ellipsis">${esc(ch.title)}</div></div><span class="pill ${total >= ch.target ? 'green' : 'accent'}" style="margin:0">${total >= ch.target ? '🏆 done' : left}</span></div>
+    return `<div class="card ch"><div class="row"><div class="grow" style="min-width:0"><div class="k2">Club challenge</div><div class="title ch-title">${esc(ch.title)}</div></div><span class="pill ${total >= ch.target ? 'green' : 'accent'}" style="margin:0">${total >= ch.target ? '🏆 done' : left}</span></div>
       <div class="meter"><div style="width:${pct}%"></div></div>
       <div class="row small"><span class="grow"><b>${total}</b> of ${ch.target} ${unit}</span><span class="muted xs">${dm(new Date(st))} – ${dm(new Date(en - 1))}</span></div>
       ${tops.length ? `<div class="xs muted mt8">${tops.map(x => `${esc(x.name)}${x.me ? ' (you)' : ''} ${x.value}`).join(' · ')}</div>` : `<div class="xs dim mt8">Nobody has added to it yet.</div>`}</div>`;
@@ -22432,6 +22464,13 @@ try {
   const perKg = () => (D.settings.unit === 'lb' ? 0.45359237 : 1);                              // the server keeps kg; show this person's unit
   const big = kg => `${A.fmtBig((+kg || 0) / perKg())} ${A.unit()}`;                             // a total
   const wt = kg => `${A.fmtW(Math.round(((+kg || 0) / perKg()) * 10) / 10)} ${A.unit()}`;        // one lift
+  // 1.48.1: "lifted" = the weight of every ticked set added up, reps never counted (server v1.10). An older server has only
+  // volume (weight x reps), which is shown as before.
+  const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const liftKg = (o, k, old) => (has(o, k) ? +o[k] || 0 : +(o && o[old]) || 0);
+  const bigN = kg => A.fmtBig((+kg || 0) / perKg());                                              // a total, without the unit
+  // a duration on a tile: breaks only between "1 h" and "4 min", never inside them
+  const durV = ms => A.fmtDur(ms).replace(/(\d+ h)( )?/, '<span class="nw">$1</span>$2').replace(/(\d+ min)/, '<span class="nw">$1</span>');
   const isNew = d => !!d && d.winners !== undefined;                                             // the server has had the v1.5 setup
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const day0 = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -22443,7 +22482,7 @@ try {
   function boardHtml(d, id) {
     const ws = weekStart(weekOff), we = new Date(ws); we.setDate(we.getDate() + 6);
     const by = isNew(d) ? boardBy : 'workouts';
-    const val = b => +(by === 'workouts' ? b.workouts : by === 'volume' ? b.volume : by === 'prs' ? b.prs : b.streak) || 0;
+    const val = b => +(by === 'workouts' ? b.workouts : by === 'volume' ? liftKg(b, 'lifted', 'volume') : by === 'prs' ? b.prs : b.streak) || 0;
     const label = b => {
       const n = val(b); if (!n) return by === 'workouts' ? 'none yet' : '';
       return by === 'workouts' ? `${plural(n, 'workout')} · ${A.fmtDur(+b.ms || 0)}` : by === 'volume' ? big(n) : by === 'prs' ? `🏆 ${plural(n, 'record')}` : `🔥 ${plural(n, 'week')} in a row`;
@@ -22454,16 +22493,27 @@ try {
     const rows = list.map(b => {
       const n = val(b); shown++;
       if (n !== prev) { rank = shown; prev = n; }
-      return `<div class="board-row ${b.me ? 'me' : ''}" ${isNew(d) ? `data-act="memberOpen" data-u="${esc(b.user_id)}" data-id="${esc(id)}"` : ''}><div class="rk">${n ? rank : '–'}</div>${face(b.user_id, b.name, b.avatar_at)}<div class="grow" style="min-width:0"><div class="row"><span class="nm grow ellipsis">${esc(b.name)}${b.me ? ' <span class="dim">(you)</span>' : ''}</span><span class="xs muted">${label(b)}</span></div>
+      return `<div class="board-row ${b.me ? 'me' : ''}" ${isNew(d) ? `data-act="memberOpen" data-u="${esc(b.user_id)}" data-id="${esc(id)}"` : ''}><div class="rk">${n ? rank : '–'}</div>${face(b.user_id, b.name, b.avatar_at)}<div class="grow" style="min-width:0"><div class="row br-top"><span class="nm grow ellipsis">${esc(b.name)}${b.me ? ' <span class="dim">(you)</span>' : ''}</span><span class="xs muted br-val">${label(b)}</span></div>
         <div class="bar"><div style="width:${(n / max) * 100}%"></div></div></div></div>`;
     }).join('');
-    const chips = isNew(d) ? `<div class="chips mt8" style="margin-bottom:0">${BOARDS.map(x => `<button class="chip ${by === x[0] ? 'on' : ''}" data-act="boardBy" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>` : '';
-    const note = by === 'streak' ? `<div class="xs dim mt8">Weeks in a row with at least one workout, up to today.</div>` : by === 'workouts' ? '' : `<div class="xs dim mt8">${by === 'volume' ? 'Weight × reps of every set, added up.' : 'New personal records set in the week.'}</div>`;
+    const chips = isNew(d) ? `<div class="chips board-chips mt8" style="margin-bottom:0">${BOARDS.map(x => `<button class="chip ${by === x[0] ? 'on' : ''}" data-act="boardBy" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>` : '';
+    const note = by === 'streak' ? `<div class="xs dim mt8">Weeks in a row with at least one workout, up to today.</div>` : by === 'workouts' ? '' : `<div class="xs dim mt8">${by === 'volume' ? (has(d.board[0], 'lifted') ? "The weight of every set, added up. Reps aren't counted." : 'Weight × reps of every set, added up.') : 'New personal records set in the week.'}</div>`;
     return `<div class="card"><div class="row"><div class="grow"><h3>${weekOff === 0 ? 'This week' : weekOff === -1 ? 'Last week' : 'Week of ' + dm(ws)}</h3><div class="xs dim">${dm(ws)} – ${dm(we)}</div></div>
       <button class="btn icon" data-act="clubWeek" data-id="${esc(id)}" data-d="-1" aria-label="Earlier week">‹</button><button class="btn icon" data-act="clubWeek" data-id="${esc(id)}" data-d="1" aria-label="Later week" ${weekOff >= 0 ? 'disabled' : ''}>›</button></div>
       ${chips}<div class="mt8">${rows}</div>${note}</div>`;
   }
   ACT.boardBy = el => { boardBy = el.dataset.v; A.rerender(); };
+  // 1.48.1: what the club lifted together this week, this month and in all, and the person's own part of it
+  function liftHtml(d, id) {
+    const L = liftData[id]; if (!L || L.none || !L.total) return '';
+    const t = L.total, me = (L.members || []).find(m => m.me), u = A.unit();
+    const tile = (v, k) => `<div class="stat why" data-act="why" data-why="lift"><div class="v">${bigN(v)}</div><div class="k">${u} ${k}</div></div>`;
+    const pc = (a, b) => (+b > 0 && +a > 0 ? ` (${Math.max(1, Math.round((+a / +b) * 100))}%)` : '');
+    const mine = me ? `<div class="xs muted mt8">You: <b>${big(me.week)}</b> this week${pc(me.week, t.week)} · <b>${big(me.month)}</b> this month${pc(me.month, t.month)}</div>` : '';
+    const old = +t.old > 0 ? `<div class="xs dim mt4">Workouts shared by an older GymDay count once that phone has the new one.</div>` : '';
+    return `<div class="card lift-card"><div class="row"><h3 class="grow">Lifted together</h3><span class="xs dim">${plural(+t.people || d.members.length, 'member')}</span></div>
+      <div class="mstats mt8">${tile(t.week, 'this week')}${tile(t.month, 'this month')}${tile(t.all, 'in all')}</div>${mine}${old}</div>`;
+  }
 
   function reactHtml(f, i) {
     const rs = f.reactions || {};
@@ -22475,7 +22525,7 @@ try {
     const nw = isNew(d);
     return `<div class="card">` + d.feed.map((f, i) => {
       const t = new Date(f.started_at).getTime();
-      const more = nw ? [(+f.volume ? big(f.volume) : ''), (+f.prs ? `🏆 ${plural(+f.prs, 'record')}` : '')].filter(Boolean).join(' · ') : '';
+      const fl = liftKg(f, 'lifted', 'volume'), more = nw ? [(fl ? big(fl) + (has(f, 'lifted') ? ' lifted' : '') : ''), (+f.prs ? `🏆 ${plural(+f.prs, 'record')}` : '')].filter(Boolean).join(' · ') : '';
       const body = `<div data-act="feedOpen" data-i="${i}"><div class="small ellipsis"><b>${esc(f.name)}</b>${f.me ? ' <span class="dim">(you)</span>' : ''} · ${esc(f.day_name || 'Workout')}</div>
         <div class="xs muted">${A.fmtDate(t)} · ${A.fmtClock(t)} · gym time ${A.fmtDur(+f.gym_ms || 0)}</div>
         <div class="xs dim">${plural(f.ex_count, 'exercise')} · ${plural(f.set_count, 'set')}${more ? ' · ' + more : ''}${f.detail ? ' · tap for the sets' : ''}</div></div>`;
@@ -22597,7 +22647,7 @@ try {
       const d = clubData[ckey(id)], known = (clubList || []).find(c => c.id === id), err = clubErr[ckey(id)];
       const name = d ? d.club.name : known ? known.name : 'Club';
       let h = `<div class="top"><button class="back" data-act="back">‹</button>${d && +d.club.logo_at ? crest(id, name, d.club.logo_at) : ''}<div class="grow" style="min-width:0"><h1 class="ellipsis" style="font-size:22px">${esc(name)}</h1>
-        <div class="sub">${d ? plural(d.members.length, 'member') + (d.club.is_owner ? ' · you run this club' : '') : err ? '&nbsp;' : 'Loading…'}</div></div>
+        <div class="sub">${d ? plural(d.members.length, 'member') + (d.club.is_owner ? ' · you run it' : '') : err ? '&nbsp;' : 'Loading…'}</div></div>
         ${d ? `<button class="btn sm primary" data-act="clubInvite" data-id="${esc(id)}">Invite</button><button class="btn icon" data-act="clubMenu" data-id="${esc(id)}" aria-label="More">⋯</button>` : ''}</div>`;
       if (!d) return h + (err ? `<div class="card"><p class="small muted">${esc(err)}</p><button class="btn block mt12" data-act="clubRetry" data-id="${esc(id)}">Try again</button></div>` : SKEL);
       const nw = isNew(d), two = nw && twoParts(), part = two ? partOf(clubTab) : '';
@@ -22617,7 +22667,7 @@ try {
         if (d.club.descr) h += `<p class="small muted mb12" style="white-space:pre-wrap">${esc(d.club.descr)}</p>`;
         const p = C.profile();
         if (p && p.share === 'none') h += `<div class="card"><p class="small muted">You're sharing nothing with clubs, so your workouts don't count here. Change it in Settings → Account.</p></div>`;
-        h += liveStrip(id) + (nw ? plansHtml(d, id) : '') + challengeHtml(d) + (nw ? winnerHtml(d) : '') + boardHtml(d, id) + `<h3 class="mt16 mb8">Latest from the club</h3>` + feedHtml(d);
+        h += liveStrip(id) + (nw ? plansHtml(d, id) : '') + challengeHtml(d) + (nw ? winnerHtml(d) : '') + (nw ? liftHtml(d, id) : '') + boardHtml(d, id) + `<h3 class="mt16 mb8">Latest from the club</h3>` + feedHtml(d);
       }
       if (err) h += `<p class="xs dim">Showing what was loaded last. ${esc(err)}</p>`;
       return h;
@@ -22911,7 +22961,7 @@ try {
   const TITLES = [[0, 'Newcomer'], [5, 'Regular'], [15, 'Committed'], [30, 'Iron regular'], [60, 'Machine'], [120, 'Legend']];
   const titleOf = m => { let t = TITLES[0][1]; for (const x of TITLES) if ((+m.total || 0) >= x[0]) t = x[1]; return t; };
   function badgesOf(m) {
-    const b = [], vol = +m.volume_all || 0;
+    const b = [], vol = liftKg(m, 'lifted_all', 'volume_all');
     if (+m.wins > 0) b.push(['🏆', `Weekly winner${+m.wins > 1 ? ' ×' + m.wins : ''}`]);
     if (+m.streak >= 2) b.push(['🔥', `${m.streak} weeks in a row`]);
     if (+m.prs_all >= 10) b.push(['🎯', `${m.prs_all} records`]);
@@ -22924,28 +22974,32 @@ try {
   // A club mate's page, with "you and them" side by side
   // =====================================================================================================
   let memData = {}, memErr = {}, memAt = {};
-  function loadMember(u) {
+  function loadMember(u, id) {
     memAt[u] = Date.now();
+    loadLifted(id || (A.top().params || {}).id, true);
     C.clubs.member(u, weekStart(0).toISOString()).then(d => { memData[u] = d; memErr[u] = ''; if (onView('member')) soft(); })
       .catch(e => { memErr[u] = e.message; if (onView('member')) soft(); });
   }
+  // 1.48.1: lifted the way clubs count it: each ticked set's weight once
+  function sessLift(s) { let v = 0; for (const it of (s.items || [])) { if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex || ex.track === 'time') continue; for (const x of (it.sets || [])) if (x.done) v += S.loadOf(ex, x, s.start); } return v; }
   function sessVol(s) { let v = 0; for (const it of (s.items || [])) { if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex || ex.track === 'time') continue; for (const x of (it.sets || [])) if (x.done) v += S.volOf(ex, x, s.start); } return v; }
   function myStats() {
-    const ws = weekStart(0).getTime(), w4 = ws - 21 * 86400000, wk = 7 * 86400000; let week = 0, four = 0, vol4 = 0; const weeks = new Set();
+    const ws = weekStart(0).getTime(), w4 = ws - 21 * 86400000, wk = 7 * 86400000; let week = 0, four = 0, vol4 = 0, lift4 = 0; const weeks = new Set();
     for (const s of D.sessions) {
       if (s.start >= ws) week++;
-      if (s.start >= w4) { four++; vol4 += sessVol(s); }
+      if (s.start >= w4) { four++; vol4 += sessVol(s); lift4 += sessLift(s); }
       if (s.start < ws + wk) weeks.add(-Math.floor((s.start - ws) / wk));
     }
     let streak = 0, i = weeks.has(0) ? 0 : 1; while (weeks.has(i)) { streak++; i++; }
-    return { week, four, vol4: vol4 * perKg(), streak };
+    return { week, four, vol4: vol4 * perKg(), lift4: lift4 * perKg(), streak };
   }
   function compareCard(d) {
     const me = myStats(), rows = [];
     const row = (k, a, b, fa, fb) => rows.push(`<div class="vs-row"><span class="${a > b ? 'hi' : ''}">${fa === undefined ? a : fa}</span><span class="k">${k}</span><span class="${b > a ? 'hi' : ''}">${fb === undefined ? b : fb}</span></div>`);
     row('Workouts this week', me.week, +d.week.workouts || 0);
     row('Workouts, last 4 weeks', me.four, +d.four.workouts || 0);
-    row('Weight lifted, last 4 weeks', Math.round(me.vol4), Math.round(+d.four.volume || 0), big(me.vol4), big(d.four.volume));
+    if (has(d.four, 'lifted')) row('Weight lifted, last 4 weeks', Math.round(me.lift4), Math.round(+d.four.lifted || 0), big(me.lift4), big(d.four.lifted));
+    else row('Weight lifted, last 4 weeks', Math.round(me.vol4), Math.round(+d.four.volume || 0), big(me.vol4), big(d.four.volume));
     row('Weeks in a row', me.streak, +d.streak || 0);
     const lifts = (d.bests || []).map(b => { const ex = S.getEx(b.ex), r = ex ? A.recordsFor(b.ex).w : null; return ex && r ? { name: ex.name, mine: r.v * perKg(), theirs: +b.w } : null; }).filter(Boolean)
       .sort((a, b) => Math.max(b.mine, b.theirs) - Math.max(a.mine, a.theirs)).slice(0, 12);
@@ -22953,32 +23007,44 @@ try {
     return `<div class="card"><h3>You and ${esc(d.name)}</h3><div class="vs-row head"><span>You</span><span class="k"></span><span>${esc(d.name)}</span></div>${rows.join('')}
       <div class="xs dim mt8">${d.share === 'all' ? (lifts.length ? 'Lifts: the heaviest weight each of you has logged, for exercises you both do.' : 'You have no exercises in common yet.') : `${esc(d.name)} doesn't share weights, so single lifts can't be compared.`} Your side uses everything on this phone.</div></div>`;
   }
+  // 1.48.1: what this person lifted and what the club lifted together: this week, this month, in all
+  function memberLift(d, id) {
+    const L = id ? liftData[id] : null, t = L && !L.none ? L.total : null, m = t ? (L.members || []).find(x => x.user_id === d.user_id) : null;
+    const who = d.me ? 'You' : esc(String(d.name || '').split(' ')[0] || 'Them');
+    const rows = [['This week', m ? m.week : d.week.lifted, t && t.week], ['This month', m ? m.month : null, t && t.month], ['In all', m ? m.all : d.all.lifted, t && t.all]].filter(r => r[1] != null);
+    const pc = (a, b) => (+b > 0 ? Math.round((+a / +b) * 100) : 0);
+    return `<div class="card"><h3>Weight lifted</h3><div class="lift-tb mt8"><div class="lt-h"><span></span><span>${who}</span>${t ? '<span>Club together</span>' : ''}</div>
+      ${rows.map(r => `<div class="lt-r"><span class="k">${r[0]}</span><b>${big(r[1])}</b>${t ? `<span>${big(r[2])}${+r[2] > 0 ? ` <i class="dim">${pc(r[1], r[2])}%</i>` : ''}</span>` : ''}</div>`).join('')}</div>
+      <div class="xs dim mt8" data-act="why" data-why="lift">The weight of every set, added up. Reps aren't counted, so everyone is counted the same way. <span class="accent">How it's counted</span></div></div>`;
+  }
   VIEWS.member = {
     refresh(p) { ACT.memberRetry({ dataset: { u: p.u } }); },
     html({ u, id }) {
       const d = memData[u], cd = id ? (clubData[ckey(id)] || clubData[id + '|0']) : null, cm = cd ? cd.members.find(m => m.user_id === u) : null;
       const name = d ? d.name : cm ? cm.name : 'Club mate';
-      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow" style="min-width:0"><h1 class="ellipsis" style="font-size:22px">${esc(name)}</h1><div class="sub">Club mate</div></div></div>`;
+      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow" style="min-width:0"><h1 class="ellipsis" style="font-size:22px">${esc(name)}</h1><div class="sub">${(d && d.me) || (cm && cm.me) ? 'You' : 'Club mate'}</div></div></div>`;
       if (!d) return h + (memErr[u] ? `<div class="card"><p class="small muted">${esc(memErr[u])}</p><button class="btn block mt12" data-act="memberRetry" data-u="${esc(u)}">Try again</button></div>` : SKEL);
-      const st = { total: +d.all.workouts || 0, volume_all: +d.all.volume || 0, prs_all: +d.all.prs || 0, streak: +d.streak || 0, wins: cm ? +cm.wins || 0 : 0, is_owner: !!(cm && cm.is_owner) };
+      const st = { total: +d.all.workouts || 0, volume_all: liftKg(d.all, 'lifted', 'volume'), prs_all: +d.all.prs || 0, streak: +d.streak || 0, wins: cm ? +cm.wins || 0 : 0, is_owner: !!(cm && cm.is_owner) };
       const badges = badgesOf(st), since = new Date(d.since);
       h += `<div class="card"><div class="row">${face(u, d.name, d.avatar_at, 'xl')}<div class="grow" style="min-width:0"><div class="title ellipsis">${esc(d.name)}${d.me ? ' <span class="dim">(you)</span>' : ''}</div>
         <div class="small muted">${esc(titleOf(st))} · on GymDay since ${MON[since.getMonth()]} ${since.getFullYear()}</div></div></div>
         ${badges.length ? `<div class="badges">${badges.map(b => `<span class="pill">${b[0]} ${esc(b[1])}</span>`).join('')}</div>` : ''}</div>`;
       if (d.share === 'none') return h + `<div class="card"><p class="small muted">${d.me ? "You're" : esc(d.name) + ' is'} sharing nothing with clubs, so there is nothing more to show here.</p></div>`;
       const cell = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
-      h += `<div class="card"><h3>This week</h3><div class="mstats mt8">${cell(+d.week.workouts || 0, 'workouts')}${cell(A.fmtDur(+d.week.ms || 0), 'in the gym')}${cell(big(d.week.volume), 'lifted')}</div>
-        <h3 class="mt12">All shared workouts</h3><div class="mstats mt8">${cell(st.total, 'workouts')}${cell(big(st.volume_all), 'lifted')}${cell(st.prs_all, 'records')}</div></div>`;
+      const nl = has(d.week, 'lifted'), liftCell = kg => nl ? `<div class="stat why" data-act="why" data-why="lift"><div class="v">${bigN(kg)}</div><div class="k">${A.unit()} lifted</div></div>` : cell(big(kg), 'lifted');
+      h += `<div class="card"><h3>This week</h3><div class="mstats mt8">${cell(+d.week.workouts || 0, plural(+d.week.workouts || 0, 'workout').replace(/^\d+ /, ''))}${cell(durV(+d.week.ms || 0), 'gym time')}${liftCell(liftKg(d.week, 'lifted', 'volume'))}</div>
+        <h3 class="mt12">All shared workouts</h3><div class="mstats mt8">${cell(st.total, plural(st.total, 'workout').replace(/^\d+ /, ''))}${liftCell(st.volume_all)}${cell(st.prs_all, plural(st.prs_all, 'record').replace(/^\d+ /, ''))}</div></div>`;
+      if (nl) h += memberLift(d, id);
       if (!d.me) h += compareCard(d);
       if ((d.bests || []).length) h += `<div class="card"><h3>Best lifts</h3><div class="mt8">${d.bests.slice(0, 30).map(b => { const ex = S.getEx(b.ex); return `<div class="list-item"><div class="grow small ellipsis" style="font-weight:600">${esc(ex ? ex.name : (b.name || 'Exercise'))}</div><div class="small"><b>${wt(b.w)}</b>${+b.reps ? ` <span class="muted">× ${+b.reps}</span>` : ''}</div></div>`; }).join('')}</div></div>`;
       h += `<div class="card"><h3>Latest workouts</h3><div class="mt8">${(d.recent || []).length ? d.recent.map((w, i) => { const t = new Date(w.started_at).getTime();
-        return `<div class="list-item" data-act="memberWorkout" data-u="${esc(u)}" data-i="${i}"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(w.day_name || 'Workout')}${+w.prs ? ' 🏆' : ''}</div><div class="xs muted">${A.fmtDate(t)} · ${A.fmtDur(+w.gym_ms || 0)} · ${plural(w.set_count, 'set')}${+w.volume ? ' · ' + big(w.volume) : ''}</div></div>${w.detail ? '<span class="chev">›</span>' : ''}</div>`; }).join('') : `<p class="small muted">None shared yet.</p>`}</div></div>`;
+        return `<div class="list-item" data-act="memberWorkout" data-u="${esc(u)}" data-i="${i}"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(w.day_name || 'Workout')}${+w.prs ? ' 🏆' : ''}</div><div class="xs muted">${A.fmtDate(t)} · ${A.fmtDur(+w.gym_ms || 0)} · ${plural(w.set_count, 'set')}${liftKg(w, 'lifted', 'volume') ? ' · ' + big(liftKg(w, 'lifted', 'volume')) + (has(w, 'lifted') ? ' lifted' : '') : ''}</div></div>${w.detail ? '<span class="chev">›</span>' : ''}</div>`; }).join('') : `<p class="small muted">None shared yet.</p>`}</div></div>`;
       if (window.Safety) h += window.Safety.memberCard(u, d.name, d.me);          // 1.30: report and block (the app stores ask for these)
       return h;
     },
-    mount({ u }) { if (!memData[u] || Date.now() - (memAt[u] || 0) > 30000) loadMember(u); }
+    mount({ u, id }) { if (!memData[u] || Date.now() - (memAt[u] || 0) > 30000) loadMember(u, id); else loadLifted(id); }
   };
-  ACT.memberOpen = el => { const u = el.dataset.u; if (!u) return; if (!$('#sheet').classList.contains('hidden')) A.closeSheet(); A.go('member', { u, id: el.dataset.id || '' }); };
+  ACT.memberOpen = el => { const u = el.dataset.u; if (!u) return; if (!$('#sheet').classList.contains('hidden')) A.closeSheet(); A.go('member', { u, id: el.dataset.id || '' }); loadLifted(el.dataset.id || '', false); };
   ACT.memberRetry = el => { memErr[el.dataset.u] = ''; loadMember(el.dataset.u); A.rerender(); };
   ACT.memberWorkout = el => {
     const d = memData[el.dataset.u], w = d && d.recent[+el.dataset.i]; if (!w || !w.detail || !(w.detail.items || []).length) return;
