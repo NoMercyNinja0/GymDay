@@ -119,6 +119,9 @@ html[data-look="glass"] .empty .big { filter: drop-shadow(0 0 18px rgba(61, 155,
 
 /* ---------- rings and bars glow ---------- */
 html[data-look="glass"] .goal svg circle + circle, html[data-look="glass"] .kc-ring circle + circle, html[data-look="glass"] .ring-g { filter: var(--ring-glow); }
+/* 1.49: the glow may spill past the ring's own box. A ring that fills its box (the Today tiles, 46 px) had its glow cut off at
+   the box's edge, which showed as a square behind the Readiness ring. */
+html[data-look="glass"] svg.tring, html[data-look="glass"] .goal svg, html[data-look="glass"] svg.kc-ring { overflow: visible; }
 html[data-look="glass"]:not([data-theme="light"]) .bar > div, html[data-look="glass"]:not([data-theme="light"]) .meter > div { box-shadow: 0 0 10px rgba(34, 227, 255, .28); }
 
 /* ---------- motion: a softer, springier entrance (never with reduced motion) ---------- */
@@ -198,3 +201,7 @@ html[data-look="glass"] .sw-way { background: var(--g-solid); }
 
 /* 1.39 (64) · a sheet's Save row that stays at the bottom is solid, so the lines it passes over don't show through it */
 html[data-look="glass"] .sheet .panel .stick133 { background: var(--g-solid); box-shadow: 0 -10px 18px -6px var(--g-solid); }
+
+/* 1.55 (7): toasts are solid, in both looks and both themes, so the words under them don't show through */
+html .toast { background: var(--bg2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look="glass"] .toast { background: var(--g-solid, #0C1322); -webkit-backdrop-filter: none; backdrop-filter: none; }
