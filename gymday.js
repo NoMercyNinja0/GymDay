@@ -399,6 +399,29 @@ try {
     }
   }
   function tidyFood(d) { for (const k of ['food', 'myFoods', 'recipes', 'places']) tidyNums(d[k], 0); }
+  // 1.62 (audit run 2): ids. The app makes them from letters, digits and _ . : - only, and screens put them into attributes. A backup
+  // file (or data an older version took from one and synced) could carry any text there; such an id is replaced by one made from it,
+  // the same on every phone, so a sync still sees one entry, and a workout keeps its day (dayId gets the same treatment).
+  const ID_OK = /^[\w.:-]{1,80}$/;
+  const idOk = v => v == null || v === '' || (typeof v === 'string' && ID_OK.test(v)) || (typeof v === 'number' && isFinite(v));          // '' is a quick workout's day
+  function idFrom(v) {
+    const t = typeof v === 'string' ? v : (JSON.stringify(v) || String(v));
+    let h = 0x811c9dc5;
+    for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return 'x' + h.toString(36) + t.length.toString(36);
+  }
+  function idLists(d) { const out = [d.days, d.sessions]; for (const [k] of LISTS) out.push(d[k]); return out.filter(Array.isArray); }
+  function idsBad(d) {
+    if (!d || typeof d !== 'object') return false;
+    if (d.active && typeof d.active === 'object' && !idOk(d.active.dayId)) return true;
+    return idLists(d).some(l => l.some(o => o && typeof o === 'object' && (!idOk(o.id) || !idOk(o.dayId))));
+  }
+  function tidyIds(d) {
+    if (!idsBad(d)) return d;
+    for (const l of idLists(d)) for (const o of l) if (o && typeof o === 'object') { if (!idOk(o.id)) o.id = idFrom(o.id); if (!idOk(o.dayId)) o.dayId = idFrom(o.dayId); }
+    if (d.active && typeof d.active === 'object' && !idOk(d.active.dayId)) d.active.dayId = idFrom(d.active.dayId);
+    return d;
+  }
   const data = Object.assign({}, DEFAULT, loadRaw() || {});
   data.settings = tidySettings(Object.assign({}, DEFAULT.settings, data.settings || {}));
   tidyFood(data);
@@ -406,6 +429,7 @@ try {
   // lists that travel with the account besides days and workouts: [key in the data, prefix of its change stamps]
   const LISTS = [['body', 'b:'], ['meas', 'm:'], ['food', 'f:'], ['myFoods', 'y:'], ['recipes', 'r:'], ['supps', 'n:'], ['splans', 'q:'], ['slog', 'l:'], ['places', 'w:'], ['acts', 'a:'], ['checks', 'z:'], ['sports', 'p:']];      // v1.8: my recipes, pinned supplements; v1.10: supplement schedules and the days changed; v1.11: restaurants eaten at
   for (const [k] of LISTS) if (!Array.isArray(data[k])) data[k] = [];
+  tidyIds(data);
 
   // ---------- this device only: sign-in and sync bookkeeping (never part of the synced data) ----------
   function loadMeta() {
@@ -506,16 +530,29 @@ try {
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
   }
+  // 1.62 (B2): the AI permissions: photos and screenshots read by AI (aiOk), Ask (askOk), the photo reader told about the person
+  // (aiMe) and what GymDay remembers about their food sent with a meal (aiKnow). Set one only through setPerm, when the person
+  // chooses: the value goes in settings as before (every screen reads it there) and its own record keeps when it was chosen.
+  const PERMS = ['aiOk', 'askOk', 'aiMe', 'aiKnow', 'askLook', 'vxAi'];          // 1.63: askLook = Ask may send the result of a lookup in the log; vxAi = the words heard in a food box checked by AI (0 = not now)
+  function setPerm(k, v) {
+    if (!PERMS.includes(k)) return;
+    const off = v == null || v === false;
+    if (off) delete data.settings[k]; else data.settings[k] = v;
+    if (!data.perm || typeof data.perm !== 'object') data.perm = {};
+    data.perm[k] = { v: off ? null : v, t: Date.now() };
+  }
   // Everything except the workout in progress.
   function syncDoc() {
     stamp();
     const ex = {}; for (const id in data.ex) if (!exEmpty(data.ex[id])) ex[id] = data.ex[id];
-    return JSON.parse(JSON.stringify({ v: data.v || 1, settings: data.settings, ex, customEx: data.customEx, days: data.days, sessions: data.sessions, body: data.body || [], meas: data.meas || [], food: data.food || [], myFoods: data.myFoods || [], recipes: data.recipes || [], supps: data.supps || [], splans: data.splans || [], slog: data.slog || [], places: data.places || [], acts: data.acts || [], checks: data.checks || [], sports: data.sports || [], gone: data.gone || {} }));
+    return JSON.parse(JSON.stringify({ v: data.v || 1, settings: data.settings, perm: data.perm && typeof data.perm === 'object' ? data.perm : {}, ex, customEx: data.customEx, days: data.days, sessions: data.sessions, body: data.body || [], meas: data.meas || [], food: data.food || [], myFoods: data.myFoods || [], recipes: data.recipes || [], supps: data.supps || [], splans: data.splans || [], slog: data.slog || [], places: data.places || [], acts: data.acts || [], checks: data.checks || [], sports: data.sports || [], gone: data.gone || {} }));
   }
   // a = this device, b = the account. Record by record the newer one wins (the account's on a tie),
   // a record only one side has is kept, and a delete wins over anything older than it.
   function mergeDocs(a, b) {
     a = a || {}; b = b || {};
+    if (idsBad(a)) a = tidyIds(JSON.parse(JSON.stringify(a)));          // 1.62 (audit run 2)
+    if (idsBad(b)) b = tidyIds(JSON.parse(JSON.stringify(b)));
     const gone = Object.assign({}, b.gone || {});
     for (const k in (a.gone || {})) gone[k] = Math.max(gone[k] || 0, a.gone[k]);
     const alive = (k, rec) => !(gone[k] && gone[k] >= (rec.u || 0));
@@ -533,7 +570,20 @@ try {
     };
     const out = { v: Math.max(a.v || 1, b.v || 1) };
     const sa = a.settings || {}, sb = b.settings || {};
-    out.settings = (b.settings && (sb.u || 0) >= (sa.u || 0)) ? sb : sa;
+    out.settings = Object.assign({}, (b.settings && (sb.u || 0) >= (sa.u || 0)) ? sb : sa);
+    // 1.62 (B2): the AI permissions travel in a record of their own, one time per permission, and the latest deliberate choice wins
+    // on every phone. They are laid over whichever settings record won, so an unrelated settings change on a phone that had not
+    // heard of a withdrawal can never bring the permission back. (An older version drops this record when it saves; every 1.62
+    // phone still has its own copy and puts it back at its next sync.)
+    out.perm = {};
+    const pa = a.perm && typeof a.perm === 'object' ? a.perm : {}, pb = b.perm && typeof b.perm === 'object' ? b.perm : {};
+    const okP = x => !!x && typeof x === 'object' && isFinite(+x.t) && +x.t <= Date.now() + 864e5;          // (a time far in the future is no choice)
+    for (const k of PERMS) {
+      const x = okP(pa[k]) ? pa[k] : null, y = okP(pb[k]) ? pb[k] : null, w = x && y ? (+y.t >= +x.t ? y : x) : x || y;
+      if (!w) continue;
+      out.perm[k] = { v: w.v == null ? null : w.v, t: +w.t };
+      if (w.v == null) delete out.settings[k]; else out.settings[k] = w.v;
+    }
     out.ex = {};
     for (const id in (b.ex || {})) if (!exEmpty(b.ex[id])) out.ex[id] = b.ex[id];
     for (const id in (a.ex || {})) {
@@ -571,6 +621,7 @@ try {
     if (!data.gone) data.gone = {};
     for (const [k] of LISTS) if (!Array.isArray(data[k])) data[k] = [];
     data.active = active;
+    tidyIds(data);
     resnap();
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     write();
@@ -668,15 +719,36 @@ try {
     for (const id in data.ex) for (const p of (data.ex[id].photos || [])) { const d = loadPhoto(p) || loadPhoto('t_' + p); if (d) photos[p] = d; }
     return JSON.stringify({ app: 'gymday', exported: Date.now(), data, photos });
   }
+  // 1.62 (A3): a backup file is whatever someone put in it, so what comes out of it is rebuilt: an exercise of your own keeps only its
+  // plain fields (no pictures by address, ids and lengths in bounds) and a photo is kept only under a plain id and only if it is
+  // really a picture; names that could reach into the object's own parts ("__proto__") are dropped while it is read
+  const PHOTO_ID = /^[A-Za-z0-9_-]{1,64}$/, PHOTO_DATA = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+  const cutS = (v, n) => Array.from(String(v == null ? '' : v)).slice(0, n).join('');
+  const strsOf = (a, n, m) => (Array.isArray(a) ? a : []).filter(x => typeof x === 'string').slice(0, m).map(x => cutS(x, n));
+  function cleanCustomEx(list) {
+    return (Array.isArray(list) ? list : []).filter(c => c && typeof c === 'object' && typeof c.id === 'string' && /^c-[A-Za-z0-9_-]{1,60}$/.test(c.id) && typeof c.name === 'string' && c.name.trim()).slice(0, 1000).map(c => ({
+      id: c.id, name: cutS(c.name, 80), group: cutS(c.group, 40), primary: strsOf(c.primary, 40, 12), secondary: strsOf(c.secondary, 40, 12), equip: cutS(c.equip, 40), tip: cutS(c.tip, 400), mine: true,
+      track: ['weight', 'bw', 'time'].includes(c.track) ? c.track : 'weight', alt: strsOf(c.alt, 80, 12), img: [], steps: strsOf(c.steps, 300, 20) }));
+  }
   function importJSON(str) {
-    const obj = JSON.parse(str);
+    const obj = JSON.parse(str, (k, v) => (k === '__proto__' ? undefined : v));
     if (!obj || obj.app !== 'gymday' || !obj.data) throw new Error('Not a GymDay backup');
+    const keepP = {}; PERMS.forEach(k => { if (data.settings && data.settings[k] != null) keepP[k] = data.settings[k]; });          // 1.62 (B2): a backup file never changes the AI permissions
+    const keepR = data.perm && typeof data.perm === 'object' ? JSON.parse(JSON.stringify(data.perm)) : {};
     Object.keys(data).forEach(k => delete data[k]);
     Object.assign(data, JSON.parse(JSON.stringify(DEFAULT)), obj.data);
     data.settings = tidySettings(Object.assign({}, DEFAULT.settings, data.settings || {}));
+    PERMS.forEach(k => { if (keepP[k] != null) data.settings[k] = keepP[k]; else delete data.settings[k]; });
+    data.perm = keepR;
     tidyFood(data);
     if (!data.gone) data.gone = {};
-    for (const id in (obj.photos || {})) savePhoto(id, obj.photos[id]);
+    data.customEx = cleanCustomEx(data.customEx);
+    for (const [k] of LISTS) if (!Array.isArray(data[k])) data[k] = [];
+    if (!Array.isArray(data.days)) data.days = [];
+    if (!Array.isArray(data.sessions)) data.sessions = [];
+    tidyIds(data);          // 1.62 (audit run 2): a backup's ids never carry markup
+    for (const id in (data.ex || {})) { const x = data.ex[id]; if (x && Array.isArray(x.photos)) x.photos = x.photos.filter(p => typeof p === 'string' && PHOTO_ID.test(p)); }
+    for (const id in (obj.photos || {})) { const d = obj.photos[id]; if (PHOTO_ID.test(id) && typeof d === 'string' && PHOTO_DATA.test(d)) savePhoto(id, d); }
     binOff = true; try { save(true); } finally { binOff = false; }
   }
   function resetAll() {
@@ -738,7 +810,7 @@ try {
   const work = x => !!x.done && x.kind !== 'w';
   window.Store = { volOf, loadOf, isPair, bodyAt, BW_SHARE, DB_PAIR, CALM, CALM_HIDE, data, save, uid, isAndroid, gymMs, liveMs, work, GROUPS, EQUIP, allExercises, getEx, exData, addDay, getDay, deleteDay,
     sessionsFor, lastFor, bestFor, dayStats, savePhoto, loadPhoto, deletePhoto, dropFull, showPhoto, memPhoto, cachePhoto, exportJSON, importJSON, resetAll,
-    meta, saveMeta, exEmpty, stable, hash, syncDoc, mergeDocs, applyDoc, wipeLocal, hasData, bin };
+    meta, saveMeta, exEmpty, stable, hash, syncDoc, mergeDocs, applyDoc, wipeLocal, hasData, bin, setPerm, PERMS };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== look.js ==== */
@@ -769,6 +841,14 @@ try {
   const lookMode = () => (M.look === 'classic' ? 'classic' : 'glass');
   function applyLook() { document.documentElement.dataset.look = lookMode(); }
   applyLook();
+  // ---------------- the bottom bar (1.63, the owner's "keep pill as default and remove the feature from settings", 20 Dec) ----------------
+  // 1.62 had four bars to pick from (Store.meta.navStyle: lens, pill, hop, notch). Now the Pill is the only one: the open tab shows its
+  // name in a pill, and a finger sliding along the bar widens the pill to the name of the tab under it (motion.js). A choice saved by
+  // 1.62 is forgotten on start. html[data-bar="pill"] stays, because the pill's rules (anim162.css) hang on it.
+  const barMode = () => 'pill';
+  function applyBar() { document.documentElement.dataset.bar = 'pill'; if (window.NavBar162) window.NavBar162.restyle(); }
+  if (M && 'navStyle' in M) { delete M.navStyle; try { S.saveMeta(); } catch (e) { } }
+  applyBar();
   // ---------------- text size (1.21) ----------------
   const SIZES = [['phone', 'Same as phone'], ['S', 'Small'], ['M', 'Normal'], ['L', 'Large'], ['XL', 'Extra large']];
   const SCALE = { S: 0.9, M: 1, L: 1.15, XL: 1.3 };
@@ -800,12 +880,16 @@ try {
   }
   document.addEventListener('change', e => {
     const t = e.target; if (!t || !t.dataset) return;
-    if (t.dataset.bind === 'theme') { M.theme = t.value; S.saveMeta(); apply(); }
+    if (t.dataset.bind === 'theme') {
+      // 1.62 (7): when the page really changes from dark to light or back, the new colours spread out from where it was tapped (anim162.js)
+      const v = t.value, willLight = v === 'light' || (v === 'auto' && !!mq && mq.matches), go = () => { M.theme = v; S.saveMeta(); apply(); };
+      if (window.Reveal162 && willLight !== isLight()) window.Reveal162.run(go, t, willLight); else go();
+    }
     else if (t.dataset.bind === 'look') { M.look = t.value === 'classic' ? 'classic' : 'glass'; S.saveMeta(); applyLook(); if (window.App && window.App.rerender) window.App.rerender(); }
     else if (t.dataset.bind === 'textSize') { M.textSize = t.value; S.saveMeta(); applySize(); if (window.App && window.App.rerender) window.App.rerender(); }
     else if (t.dataset.bind === 'figure') { S.data.settings.figure = t.value === 'f' ? 'f' : 'm'; S.save(true); if (window.App && window.App.rerender) window.App.rerender(); }      // 1.35
   });
-  window.Look = { apply, mode, isLight, settingsCard, applySize, fsNow, sizeMode, lookMode, applyLook };
+  window.Look = { apply, mode, isLight, settingsCard, applySize, fsNow, sizeMode, lookMode, applyLook, barMode, applyBar };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== config.js ==== */
@@ -815,7 +899,7 @@ try {
 window.GYMDAY_CLOUD = window.GYMDAY_CLOUD || { url: 'https://nyvpzgenkzarhcnlttqa.supabase.co', key: 'sb_publishable_siOiIMqwygG1PeFd6tLO6A_sseZ5mAy' };
 
 // This build. Keep in step with versionCode / versionName in app/build.gradle.kts.
-window.GYMDAY_APP = { code: 92, name: '1.61.0' };
+window.GYMDAY_APP = { code: 95, name: '1.64.0' };
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== setkit.js ==== */
 try {
@@ -906,6 +990,8 @@ try {
   // ---------------- small event bus: 'status' | 'data' | 'auth' | 'photos' ----------------
   const listeners = [];
   const state = { status: 'idle', error: '', lastSync: M.lastSync || 0 };   // idle | syncing | ok | offline | error | signedout
+  // 1.62: what the one call when the app opens (gd_start) brought back, and who it is for (see "one call when the app opens" below)
+  const ST = { p: null, d: null, at: 0, asked: 0, off: false, since: '', uid: '', gen: 0, used: {} };
   function fire(ev) { listeners.forEach(fn => { try { fn(ev, state); } catch (e) { console.warn(e); } }); }
   function setStatus(s, err) { state.status = s; state.error = err || ''; fire('status'); }
 
@@ -916,6 +1002,7 @@ try {
     if (code === 'P0001' && msg) return msg;                       // our own messages from the server, written for people
     if (code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit' || status === 429) return 'Too many tries just now. Wait a minute, then try again.';
     if (code === 'otp_expired' || /expired or is invalid/i.test(msg)) return 'That code is wrong or has run out. Check it, or send a new one.';
+    if (code === 'captcha_failed' || /captcha/i.test(msg)) return "The check that you're a person didn't pass. Try again.";          // 1.62: the bot check
     if (code === 'validation_failed' || code === 'email_address_invalid' || /validate email|invalid format/i.test(msg)) return "That doesn't look like an email address.";
     if (code === 'otp_disabled' || code === 'signup_disabled' || code === 'email_provider_disabled') return 'Signing in by email code is switched off on the server.';
     if (code === 'PGRST202' || code === '42883') return "The GymDay server isn't set up yet (its setup file hasn't been run).";
@@ -943,29 +1030,68 @@ try {
 
   // ---------------- sign-in by emailed code ----------------
   const signedIn = () => configured && !!(M.session && M.session.refresh_token);
-  function keep(sess) {
-    M.session = { access_token: sess.access_token, refresh_token: sess.refresh_token,
-      expires_at: sess.expires_at || Math.floor(Date.now() / 1000) + (sess.expires_in || 3600),
-      user: { id: sess.user.id, email: sess.user.email } };
-    S.saveMeta();
+  const sessOf = sess => ({ access_token: sess.access_token, refresh_token: sess.refresh_token,
+    expires_at: sess.expires_at || Math.floor(Date.now() / 1000) + (sess.expires_in || 3600),
+    user: { id: sess.user.id, email: sess.user.email } });
+  function keep(sess) { M.session = sessOf(sess); S.saveMeta(); }
+  // 1.62 (B1): signing in to another account than the one whose workouts are on this phone. Until the person answers "start
+  // clean / add them / cancel" (cloudui.js), the new sign-in only waits (M.pending): signedIn() stays false, so nothing is saved
+  // to it, nothing is uploaded and nothing is read from it. The app opened again asks again (start below).
+  const otherOwner = uid => !!(M.owner && M.owner.id && M.owner.id !== uid && S.hasData());
+  function hold(sess) {
+    if (otherOwner(sess.user.id)) { M.pending = sessOf(sess); S.saveMeta(); }
+    else { M.pending = null; keep(sess); }
   }
+  const pending = () => (configured && M.pending && M.pending.refresh_token ? { email: M.pending.user.email, from: (M.owner || {}).email || '' } : null);
+  // the answer: 'clean' (this phone is emptied, then the account's own data comes in), 'add' (this phone's workouts go into the
+  // account) or 'cancel' (the waiting sign-in is ended on the server too)
+  async function settle(pick) {
+    const p = M.pending; if (!p) return false;
+    M.pending = null;
+    if (pick !== 'clean' && pick !== 'add') {
+      S.saveMeta();
+      try { await http('/auth/v1/logout?scope=local', { token: p.access_token, timeout: 6000 }); } catch (e) { }
+      setStatus('idle'); fire('auth'); return false;
+    }
+    if (pick === 'clean') S.wipeLocal();
+    M.session = p; M.rev = null; M.hash = null; M.owner = { id: p.user.id, email: p.user.email }; S.saveMeta();
+    setStatus('idle'); fire('auth');
+    return true;
+  }
+  // belt and braces: sync and the uploads never run for an account other than the one this phone's workouts belong to
+  const ownerOk = () => !(M.owner && M.owner.id && M.session && M.session.user && M.owner.id !== M.session.user.id);
   function forget() {
+    ST.gen++; ST.p = null; ST.d = null; ST.used = {};                                     // 1.62: nothing the opening call brought belongs to the next account
     Object.keys((M.pics || {}).u || {}).forEach(k => S.deletePhoto('av_' + k)); Object.keys((M.pics || {}).c || {}).forEach(k => S.deletePhoto('lg_' + k));
     Object.keys(M.mealPics || {}).forEach(k => S.deletePhoto('mp_' + k));                  // 1.48: photos of meals club mates put up
-    M.session = null; M.rev = null; M.hash = null; M.shared = {}; M.photos = {}; M.profile = null; M.pics = null; M.bestsHash = null; M.newsSeen = null; M.foodShared = {}; M.foodBase = null; M.foodAsked = 0; M.mealPics = null; S.saveMeta();
+    M.session = null; M.pending = null; M.rev = null; M.hash = null; M.shared = {}; M.photos = {}; M.profile = null; M.pics = null; M.bestsHash = null; M.newsSeen = null; M.foodShared = {}; M.foodBase = null; M.foodAsked = 0; M.mealPics = null; M.cc = null; M.blocked = {}; M.reportQ = []; M.blockQ = []; S.saveMeta();     // 1.62: M.cc = the last club pages kept on the phone
   }
-  async function sendCode(email) { await http('/auth/v1/otp', { body: { email, create_user: true } }); }
+  // 1.62: the bot check. When the server asks for one (Supabase's CAPTCHA switch, with Cloudflare Turnstile), sending a code and
+  // signing in with a password carry the token of the check. Which check (its site key) the server says (gd_bot, server v1.16): no
+  // key, or a server without gd_bot, means no check, exactly as before. The check itself is GymDay's own page on the website, which
+  // shows Turnstile. In the Android app it opens in a WebView of its own that has no bridge (BotCheck.java), never inside the app's
+  // WebView (frame-src 'none'); the website copy frames it. That page hands back only the token (cloudui.js botToken).
+  const BOT_PAGE = 'https://nomercyninja0.github.io/GymDay/check.html';
+  let botKey;                                                     // undefined: not asked yet in this run of the app; '': no check
+  async function botSite() {
+    if (botKey !== undefined) return botKey;
+    try { const v = await http('/rest/v1/rpc/gd_bot', { body: {}, timeout: 8000 }); botKey = typeof v === 'string' && /^[0-9A-Za-z_-]{10,80}$/.test(v) ? v : ''; }
+    catch (e) { if (e.offline) throw e; botKey = ''; }           // an older server (no gd_bot): no check
+    return botKey;
+  }
+  const withBot = (body, captcha) => (captcha ? Object.assign(body, { gotrue_meta_security: { captcha_token: String(captcha) } }) : body);
+  async function sendCode(email, captcha) { await http('/auth/v1/otp', { body: withBot({ email, create_user: true }, captcha) }); }
   async function verifyCode(email, token) {
     const s = await http('/auth/v1/verify', { body: { type: 'email', email, token } });
     if (!s || !s.access_token || !s.user) throw CloudError('Could not sign in. Send a new code and try again.');
-    forget(); keep(s); setStatus('idle'); fire('auth');
-    return M.session.user;
+    forget(); hold(s); setStatus('idle'); fire('auth');
+    return { id: s.user.id, email: s.user.email };
   }
   // 1.30: an account that was given a password in Supabase signs in with it. For app store reviewers, who cannot read the
   // emailed code: everyone else signs in by code as before (GymDay never asks anyone to make a password).
-  async function signInPassword(email, password) {
+  async function signInPassword(email, password, captcha) {
     let s;
-    try { s = await http('/auth/v1/token?grant_type=password', { body: { email, password } }); }
+    try { s = await http('/auth/v1/token?grant_type=password', { body: withBot({ email, password }, captcha) }); }
     catch (e) {
       if (window.__calm !== false) {          // 1.44.1: the reason said
         if (e.code === 'email_not_confirmed') throw CloudError("This account's email isn't confirmed yet. Sign in with the emailed code once.", { status: e.status, code: e.code });
@@ -974,13 +1100,19 @@ try {
       if (e.status === 400 || e.status === 401) throw CloudError('That email and password did not work.', { status: e.status }); throw e;
     }
     if (!s || !s.access_token || !s.user) throw CloudError('Could not sign in. Try again.');
-    forget(); keep(s); setStatus('idle'); fire('auth');
-    return M.session.user;
+    forget(); hold(s); setStatus('idle'); fire('auth');
+    return { id: s.user.id, email: s.user.email };
   }
   // 1.44.1: a password for the account that is signed in (with the emailed code): typed by the person, sent to the server, kept nowhere
-  async function setPassword(password) {
-    try { await authed(t => http('/auth/v1/user', { method: 'PUT', body: { password }, token: t })); }
+  // 1.64: with the current password when the account has one (Supabase "Require current password when updating"); its two refusals
+  // (the Auth server's codes: current_password_required, and current_password_invalid for a wrong one) say so in words and carry their
+  // code for the sheet, which knows them as current_password_required and current_password_mismatch
+  async function setPassword(password, current) {
+    const body = current ? { password, current_password: current } : { password };
+    try { await authed(t => http('/auth/v1/user', { method: 'PUT', body, token: t })); }
     catch (e) {
+      if (e.code === 'current_password_required') throw CloudError('Type your current password too.', { status: e.status, code: e.code });
+      if (e.code === 'current_password_invalid' || e.code === 'current_password_mismatch') throw CloudError("That isn't this account's current password.", { status: e.status, code: 'current_password_mismatch' });
       if (e.code === 'weak_password') throw CloudError('Too easy to guess. Use at least 8 characters, with letters and numbers.', { status: e.status });
       if (e.code === 'same_password') throw CloudError("That is this account's password already.", { status: e.status });
       if (e.code === 'reauthentication_needed' || e.code === 'reauth_nonce_missing') throw CloudError('For this, sign out and sign in again with the emailed code first.', { status: e.status });
@@ -1010,7 +1142,40 @@ try {
       throw e;
     }
   }
-  const rpc = (fn, args) => authed(t => http('/rest/v1/rpc/' + fn, { body: args || {}, token: t }));
+  const call = (fn, args) => authed(t => http('/rest/v1/rpc/' + fn, { body: args || {}, token: t }));
+  // ---------------- 1.62: one call when the app opens ----------------
+  // Opening the app used to ask the server about seven things, one call each: the account's revision (sync), the profile, the newest
+  // version, a notice, what's new in the clubs, shared days waiting, and blocked people. Server v1.15 answers all seven in one call,
+  // gd_start. It is asked when the app opens (and when the app comes back after a few minutes away). Each piece is handed on once,
+  // to the part of the app that was going to ask for it, if that asks within 30 seconds. Everything else, and everything on a server
+  // that has no gd_start yet (404), is asked for on its own, exactly as before; so is any piece that did not arrive.
+  const FROM_START = { gd_rev: 'rev', gd_profile: 'profile', gd_days_inbox: 'inbox', gd_blocks: 'blocks', gd_news: 'news' };
+  const ST_TTL = 30000, ST_WAIT = 3000, ST_AGAIN = 180000;
+  function within(p, ms) { return new Promise(res => { const t = setTimeout(res, ms); p.then(() => { clearTimeout(t); res(); }, () => { clearTimeout(t); res(); }); }); }
+  function startAsk() {
+    if (!signedIn() || ST.off) return;
+    const gen = ++ST.gen;
+    ST.d = null; ST.used = {}; ST.asked = ST.at = Date.now(); ST.uid = M.session.user.id; ST.since = new Date(Date.now() - 7 * 86400000).toISOString();
+    ST.p = call('gd_start', { p_since: ST.since }).then(d => { if (gen === ST.gen && d && d.v === 1) { ST.d = d; ST.at = Date.now(); } })
+      .catch(e => { if (e && ((e.status && e.status !== 401 && e.status !== 429) || /^(PGRST202|42883)$/.test(String(e.code || '')))) ST.off = true; });   // never fails: no answer means the separate calls. No gd_start (404) or a server error: not asked again until the app is opened again
+  }
+  // the piece called `key`, once, if the opening call has brought it and it is still fresh; else null
+  async function took(key, args) {
+    const p = ST.p; if (!p) return null;
+    await within(p, ST_WAIT);
+    const d = ST.d;
+    if (Date.now() - ST.at > ST_TTL) { if (ST.p === p) ST.p = null; return null; }
+    if (!d || ST.p !== p || !signedIn() || M.session.user.id !== ST.uid || ST.used[key] || !Object.prototype.hasOwnProperty.call(d, key)) return null;
+    if (key === 'news') { const s = Date.parse(args && args.p_since); if (!(Math.abs(s - Date.parse(ST.since)) < 120000)) return null; }      // only the same "since"
+    ST.used[key] = 1; return { v: d[key] };
+  }
+  const rpc = (fn, args) => {
+    const k = FROM_START[fn];
+    if (!k || !ST.p) return call(fn, args);
+    return took(k, args).then(r => (r ? r.v : call(fn, args)));
+  };
+  // coming back to the app after a few minutes: ask again, before the parts of the app that refresh themselves
+  const startAgain = () => { if (signedIn() && !document.hidden && Date.now() - ST.asked > ST_AGAIN) startAsk(); };
   // training now (v1.7): say that a workout is running (again every few minutes), and ask who in my clubs is training
   const live = (on, day) => rpc('gd_live', { p_on: !!on, p_day: day || '' });
   const liveNow = () => rpc('gd_live_all');
@@ -1032,7 +1197,7 @@ try {
         <ul class="small mt8 ai-ask-l"><li>Only what you choose is sent, nothing else about you.</li><li>It is used only to answer you. GymDay's server doesn't keep it.</li><li>Without it, you can still type everything yourself.</li></ul>
         <p class="xs dim mt8">You can change this any time in Settings → Food. <span class="accent" role="button" tabindex="0" data-ai="pp">Privacy policy</span></p>
         <div class="row mt16"><button class="btn grow" data-ai="no">Not now</button><button class="btn primary grow" data-ai="yes">Allow</button></div></div>`;
-      aiDone = ok => { d.remove(); aiWait = null; aiDone = null; if (ok) { S.data.settings.aiOk = Date.now(); S.save(); } res(!!ok); };
+      aiDone = ok => { d.remove(); aiWait = null; aiDone = null; if (ok) { S.setPerm('aiOk', Date.now()); S.save(); } res(!!ok); };          // 1.62 (B2): a choice with its own time
       d.addEventListener('click', e => {
         e.stopPropagation(); const b = e.target.closest('[data-ai]');
         if (!b) { if (e.target === d && aiDone) aiDone(false); return; }
@@ -1045,7 +1210,7 @@ try {
     return aiWait;
   }
   const aiDismiss = () => { if (!aiDone) return false; aiDone(false); return true; };          // the phone's Back button
-  const aiSet = on => { if (on) S.data.settings.aiOk = S.data.settings.aiOk || Date.now(); else delete S.data.settings.aiOk; S.save(); };
+  const aiSet = on => { S.setPerm('aiOk', on ? S.data.settings.aiOk || Date.now() : null); S.save(); };
   const NO_AI = 'Not sent: reading by AI is off. Type it instead, or turn it on in Settings → Food.';
   const aiCall = f => aiAsk().then(ok => (ok ? authed(f) : Promise.reject(CloudError(NO_AI, { aiNo: true }))));
   // a meal photo (base64 JPEG) read by the AI service set up on the server; answers { items: [{ name, kcal, protein }], note }
@@ -1088,6 +1253,9 @@ try {
   // 1.51: a question for the assistant, with the summary GymDay wrote and the chat so far. Answers { ask: { answer, points, next,
   // exercises, chips, off }, left }. It has its own "Before you ask" (ask.js), so it does not go through the photo-reading question.
   const ask = body => authed(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({}, body, { kind: 'ask' }), token: t, timeout: 45000 }));
+  // 1.63: what GymDay's listener heard in a food box, put right by the AI: only the words heard and GymDay's own attempt (never
+  // sound, nothing else about the person). Answers { heard: { text, unsure: [{ heard, guesses }], kept? } }. Its own permission (speech.js).
+  const heard = (said, fixed) => authed(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'heard', box: 'food', said: String(said || '').slice(0, 300), fixed: String(fixed || '').slice(0, 300) }, token: t, timeout: 12000 }));
   // 1.60: barcodes. GymDay's shared labels (anyone may look; signed in to share or report); USDA's branded foods through
   // GymDay's server (signed in; no AI); the web searched by the AI for the number (asks first, like every AI read).
   async function barcodeGet(forms) {
@@ -1117,6 +1285,13 @@ try {
     if (t) { try { await http('/auth/v1/logout?scope=local', { token: t, timeout: 6000 }); } catch (e) { } }
     forget(); setStatus('idle'); fire('auth');
   }
+  // 1.62 (B5): end every sign-in of this account, on every phone and computer (this one too). The server must hear it: if it
+  // can't be reached, nothing changes here and the error says so. Other phones find out at their next check (within an hour).
+  async function signOutAll() {
+    clearTimeout(timer); clearTimeout(retryT);
+    await authed(t => http('/auth/v1/logout?scope=global', { token: t, timeout: 10000 }));
+    forget(); setStatus('idle'); fire('auth');
+  }
 
   // ---------------- profile ----------------
   async function loadProfile() { const p = await rpc('gd_profile'); M.profile = p || null; S.saveMeta(); return M.profile; }
@@ -1132,7 +1307,8 @@ try {
 
   // ---------------- sync ----------------
   let busy = false, queued = false, queuedPull = false, timer = null, retryT = null, backoff = 0, lastPull = 0;
-  function touch() { if (!signedIn()) return; clearTimeout(timer); timer = setTimeout(() => sync(false), 2500); }
+  let leaving = false;                     // 1.62 (B3): the account is being deleted: no save and no upload starts meanwhile
+  function touch() { if (!signedIn() || leaving) return; clearTimeout(timer); timer = setTimeout(() => sync(false), 2500); }
   // r = { rev, data } from the account. No awaits in here, so nothing typed meanwhile can be lost.
   function mergeIn(r) {
     const local = S.syncDoc(), merged = S.mergeDocs(local, r.data), sm = S.stable(merged);
@@ -1143,7 +1319,7 @@ try {
     return changed;
   }
   async function sync(pull) {
-    if (!signedIn()) return false;
+    if (!signedIn() || leaving || !ownerOk()) return false;
     if (busy) { queued = true; queuedPull = queuedPull || !!pull; return false; }
     busy = true; clearTimeout(timer); clearTimeout(retryT); setStatus('syncing');
     let applied = false, ok = false;
@@ -1185,7 +1361,7 @@ try {
   // ---------------- after a sync: setup photos, and what club mates see ----------------
   let extraBusy = false, extraAgain = false;
   async function extras() {
-    if (!signedIn()) return;
+    if (!signedIn() || leaving || !ownerOk()) return;
     if (extraBusy) { extraAgain = true; return; }
     extraBusy = true;
     try { await syncPhotos(); await shareWorkouts(); await shareBests(); await shareFood(); }
@@ -1326,7 +1502,7 @@ try {
     const refs = photoRefs();
     let got = 0;
     for (const p of refs) {
-      if (!signedIn() || M.session.user.id !== uid) return;
+      if (!signedIn() || M.session.user.id !== uid || leaving) return;          // (1.62: and not while the account is being deleted)
       const local = S.loadPhoto(p);
       if (local) {
         if (!S.loadPhoto('t_' + p)) { try { S.savePhoto('t_' + p, await makeThumb(local)); } catch (e) { } }
@@ -1424,6 +1600,11 @@ try {
     remove: id => rpc('gd_delete_club', { p_club: id }),
     rename: (id, name) => rpc('gd_rename_club', { p_club: id, p_name: name }),
     removeMember: (id, user) => rpc('gd_remove_member', { p_club: id, p_user: user }),
+    // 1.62: the person who runs a club can make a new invite code (server v1.15). "Removed people" and "Let back in" need server v1.16:
+    // before it, banned() answers null and the app shows nothing for them
+    newCode: id => rpc('gd_club_new_code', { p_club: id }),
+    banned: id => rpc('gd_club_banned', { p_club: id }).catch(e => { if (e && /^(PGRST202|42883)$/.test(String(e.code || ''))) return null; throw e; }),
+    unban: (id, user) => rpc('gd_club_unban', { p_club: id, p_user: user }),
     setChallenge: (id, c) => rpc('gd_set_challenge', { p_club: id, p_title: c ? c.title : null, p_metric: c ? c.metric : null, p_target: c ? c.target : null, p_start: c ? c.start : null, p_end: c ? c.end : null }),
     cheer: (owner, workout, on) => rpc('gd_cheer', { p_owner: owner, p_workout: workout, p_on: !!on }),
     react: (owner, workout, kind) => rpc('gd_react', { p_owner: owner, p_workout: workout, p_kind: kind || null }),
@@ -1446,9 +1627,13 @@ try {
     pics: (users, clubIds) => rpc('gd_pics', { p_users: users || [], p_clubs: clubIds || [] }),
     // 1.30 (server v1.8): report and block, which the app stores ask for; the person who looks after GymDay deals with reports
     report: (kind, club, user, item, reason, note, body) => rpc('gd_report', { p_kind: kind, p_club: club || null, p_user: user || null, p_item: item || null, p_reason: reason, p_note: note || '', p_body: body || '' }),
-    block: (user, on) => rpc('gd_block', { p_user: user, p_on: !!on }),
+    block: (user, on) => rpc('gd_block', { p_user: user, p_on: !!on }).then(r => { ST.used.blocks = 1; return r; }),          // 1.62: the list the opening call brought is older than this change, so a later read of it asks the account
     blocks: () => rpc('gd_blocks'),
     reports: () => rpc('gd_reports_open'),
+    // 1.62: server v1.16 gives the reports oldest first, a page at a time ({ items, more }), and lets the person who looks after GymDay take down a
+    // reported person's picture or club's logo. Before v1.16 reportsPage() answers null and the app uses reports() as it always did.
+    reportsPage: after => rpc('gd_reports_page', { p_after: after || null, p_limit: 20 }).catch(e => { if (e && /^(PGRST202|42883)$/.test(String(e.code || ''))) return null; throw e; }),
+    reportPicture: id => rpc('gd_report_picture', { p_id: id }),
     reportDone: (id, action) => rpc('gd_report_done', { p_id: id, p_action: action || 'none' }),
     // 1.48 (server v1.9): food in clubs
     food: (id, day, week, today) => clubFood(id, day, week, today),
@@ -1456,6 +1641,9 @@ try {
     mealUnpost: id => rpc('gd_meal_unpost', { p_id: id }),
     mealPhotos: ids => rpc('gd_meal_photos', { p_ids: ids || [] }),
     mealReact: (post, kind) => rpc('gd_meal_react', { p_post: post, p_kind: kind || null }),
+    // 1.64 (server v1.20): "I ate this too" is kept on the server, so club mates see who; and the marks on a day's shared days
+    mealAte: (post, owner, day, meal, on) => rpc('gd_meal_ate', { p_post: post || null, p_owner: post ? null : owner || null, p_day: post ? null : day || null, p_meal: post ? null : meal || null, p_on: on !== false }),
+    mealAteDay: (club, day) => rpc('gd_meal_ate_day', { p_club: club, p_day: day }),
     mealComments: post => rpc('gd_meal_comments', { p_post: post }),
     mealComment: (post, body) => rpc('gd_meal_comment', { p_post: post, p_body: body }),
     mealCommentDelete: id => rpc('gd_meal_comment_delete', { p_id: id }),
@@ -1465,15 +1653,22 @@ try {
   };
   async function setAvatar(dataUrl) { const p = await rpc('gd_set_avatar', { p_avatar: dataUrl || null }); M.profile = p; S.saveMeta(); fire('auth'); return p; }
   // The newest version friends should have (anyone may ask, signed in or not). null when the server does not say.
+  // 1.62: gd_latest and gd_notice_now are public on the server, so they are asked without the sign-in token. Before, a token that
+  // had run out (it lasts an hour, so on most app opens) made both fail: the update banner hid for hours and a notice could vanish.
+  // The answer is the value, null when the server has none (or doesn't have the function yet), undefined when it couldn't be asked.
+  async function pub(fn) {
+    try { return await http('/rest/v1/rpc/' + fn, { body: {}, timeout: 12000 }); }
+    catch (e) { return e && (e.status === 404 || /^(PGRST202|42883)$/.test(String(e.code || ''))) ? null : undefined; }
+  }
   async function latest() {
-    try { return await http('/rest/v1/rpc/gd_latest', { body: {}, token: signedIn() ? M.session.access_token : null, timeout: 12000 }); }
-    catch (e) { return null; }
+    const t = signedIn() ? await took('latest') : null;                  // 1.62: with the opening call's answer, if there is one
+    const v = t ? t.v : await pub('gd_latest'); return v === undefined ? undefined : v || null;
   }
   const setLatest = (code, name, url, notes) => rpc('gd_set_latest', { p_code: code, p_name: name, p_url: url, p_notes: notes || '' });
   // 1.61: a notice from the person who looks after GymDay (server v1.14). null when none is on, or the server does not have it.
   async function notice() {
-    try { const v = await http('/rest/v1/rpc/gd_notice_now', { body: {}, token: signedIn() ? M.session.access_token : null, timeout: 12000 }); return v && typeof v === 'object' && v.title ? v : null; }
-    catch (e) { return null; }
+    const t = signedIn() ? await took('notice') : null;
+    const v = t ? t.v : await pub('gd_notice_now'); return v === undefined ? undefined : v && typeof v === 'object' && v.title ? v : null;
   }
   const noticeSet = (on, title, body, level, url) => rpc('gd_notice_set', { p_on: !!on, p_title: title || '', p_body: body || '', p_level: level || 'info', p_url: url || '' });
   const noticeAdmin = () => rpc('gd_notice_admin', {});
@@ -1491,32 +1686,68 @@ try {
   };
   const daysLink = code => base + '/rest/v1/rpc/gd_days_go?c=' + encodeURIComponent(code) + '&apikey=' + encodeURIComponent(cfg.key);
 
+  // 1.62 (B3): deleting the account removes every setup photo in its folder, listed by the photo store itself (not only the ones
+  // this phone knows about). Saves and uploads stop first. If the photos can't be removed for any reason but "no internet" or
+  // "not there", the account is not deleted and the message says so. (The database can't remove them itself: the photo store
+  // only takes deletes through its own interface.)
+  const DEL_FAIL = "Couldn't remove your setup photos from your account, so it wasn't deleted. Try again in a moment.";
+  const notThere = e => e.status === 404 || /not.?found/i.test(String(e.raw || ''));
+  async function myPhotoNames(uid) {
+    const out = [];
+    for (let offset = 0, n = 0; n < 50; n++) {
+      let page;
+      try { page = await authed(t => http(`/storage/v1/object/list/${BUCKET}`, { body: { prefix: uid + '/', limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } }, token: t })); }
+      catch (e) { if (e.offline || e.signedOut) throw e; if (notThere(e)) return out; throw CloudError(DEL_FAIL, { status: e.status }); }
+      const list = Array.isArray(page) ? page : [];
+      list.forEach(o => { if (o && o.id && typeof o.name === 'string' && o.name && !o.name.includes('/')) out.push(uid + '/' + o.name); });
+      if (list.length < 1000) break;
+      offset += list.length;
+    }
+    return out;
+  }
   async function deleteAccount() {
-    const uid = M.session.user.id, names = Object.keys(M.photos || {}).map(p => uid + '/' + p + '.jpg');
-    clearTimeout(timer); clearTimeout(retryT);
-    await fetchAllPhotos(true);                                  // the phone keeps its workouts, so give it its photos back first
-    if (names.length) { try { await authed(t => http(`/storage/v1/object/${BUCKET}`, { method: 'DELETE', body: { prefixes: names }, token: t })); } catch (e) { if (e.offline) throw e; } }
-    await rpc('gd_delete_account');
-    forget(); M.owner = null; S.saveMeta(); setStatus('idle'); fire('auth');
+    const uid = M.session.user.id;
+    leaving = true;
+    try {
+      clearTimeout(timer); clearTimeout(retryT);
+      for (let i = 0; i < 80 && (busy || extraBusy); i++) await new Promise(r => setTimeout(r, 125));          // a save or an upload already on its way ends first (10 s at most)
+      await fetchAllPhotos(true);                                  // the phone keeps its workouts, so give it its photos back first
+      const names = [...new Set(Object.keys(M.photos || {}).map(p => uid + '/' + p + '.jpg').concat(await myPhotoNames(uid)))];
+      for (let i = 0; i < names.length; i += 500) {
+        try { await authed(t => http(`/storage/v1/object/${BUCKET}`, { method: 'DELETE', body: { prefixes: names.slice(i, i + 500) }, token: t })); }
+        catch (e) { if (e.offline || e.signedOut) throw e; if (!notThere(e)) throw CloudError(DEL_FAIL, { status: e.status }); }
+      }
+      await rpc('gd_delete_account');
+      forget(); M.owner = null; S.saveMeta(); setStatus('idle'); fire('auth');
+    } finally { leaving = false; }
   }
 
   // ---------------- keeping up to date ----------------
   function wake() { if (signedIn() && !document.hidden && Date.now() - lastPull > 20000) sync(true); }
   function start() {
     if (!configured) return;
+    // 1.62 (B1): signed in to another account than the one whose workouts are on this phone, with no answer yet (the app was
+    // closed while it asked, or an older version left it so): the sign-in waits again and the question comes back (cloudui.js)
+    if (M.session && M.session.user && M.owner && M.owner.id && M.owner.id !== M.session.user.id) {
+      if (S.hasData()) { M.pending = M.session; M.session = null; }
+      else M.owner = { id: M.session.user.id, email: M.session.user.email };          // nothing here to mix up: it is this account's phone now
+      S.saveMeta();
+    }
+    document.addEventListener('visibilitychange', startAgain);           // 1.62: before wake, so the one opening call is on its way first
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', () => { if (signedIn()) sync(true); });
-    const resume0 = window.appResume; window.appResume = () => { if (resume0) resume0(); wake(); };
+    const resume0 = window.appResume; window.appResume = () => { startAgain(); if (resume0) resume0(); wake(); };
     setInterval(() => { if (signedIn() && !document.hidden && Date.now() - lastPull > 170000) sync(true); }, 60000);
-    if (signedIn()) { sync(true); if (!M.profile) loadProfile().then(() => { fire('auth'); extras(); }).catch(() => { }); }
+    if (signedIn()) { startAsk(); sync(true); if (!M.profile) loadProfile().then(() => { fire('auth'); extras(); }).catch(() => { }); }
   }
 
   const api = window.Cloud = {
     configured, manual: configured && !baked, host: base.replace(/^https?:\/\//, ''), signedIn, state, on: fn => listeners.push(fn),
-    user: () => (M.session ? M.session.user : null), profile: () => M.profile || null,
+    user: () => (M.session ? M.session.user : M.pending ? M.pending.user : null), profile: () => M.profile || null,
+    pending, settle, signOutAll, botSite, BOT_PAGE,
     sendCode, verifyCode, signInPassword, setPassword, signOut, loadProfile, setProfile, setAvatar, deleteAccount, latest, setLatest, notice, noticeSet, noticeAdmin, inviteLink, days, daysLink,
     foodOn, setFoodShare, shareFood, foodDay, foodItem, dayKey, noFood: false,
-    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
+    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
   };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
@@ -1568,7 +1799,7 @@ try {
   function thumb(ex, cls) {
     const pic = window.__calm !== false && window.GDMedia ? window.GDMedia.list(ex.id) : '';          // 1.52: ChatGPT's own picture of the exercise (media.js)
     if (pic) return `<img class="thumb pic3d gdm ${cls || ''}" src="${pic}" alt="" loading="lazy" decoding="async">`;
-    if (ex.img && ex.img.length) return `<img class="thumb ${cls || ''}" src="${ex.img[0]}" alt="" loading="lazy">`;
+    if (ex.img && ex.img.length) return `<img class="thumb ${cls || ''}" src="${esc(String(ex.img[0]))}" alt="" loading="lazy">`;
     const tl = window.__calm !== false && window.MuscleMenu ? window.MuscleMenu.tileFor(ex) : '';          // no picture (an exercise of your own): its main muscle's picture
     if (tl) return `<img class="thumb tile3d ${cls || ''}" src="${tl}" alt="" loading="lazy">`;
     return `<div class="thumb-ph ${cls || ''}">${esc(ex.name[0])}</div>`;
@@ -1871,24 +2102,24 @@ try {
         <div class="sub">${d.items.length} exercise${d.items.length === 1 ? '' : 's'} to choose from${st.count ? ` · done ${st.count}×` : ''}</div></div>${d.items.length ? `<button class="btn sm primary" data-act="startDay" data-id="${id}">▶ Start</button>` : ''}<button class="btn icon" data-act="pickFor" data-id="${id}" aria-label="Add exercises" style="font-size:24px;font-weight:700;color:var(--accent)">+</button></div>`;
       if (!d.items.length) h += `<div class="empty"><p>No exercises in this day yet.</p><div class="mt12"><button class="btn primary" data-act="pickFor" data-id="${id}">+ Add exercises</button></div></div>`;
       else {
-        h += `<div class="card" id="dayList">`;
+        h += (window.Pick ? window.Pick.header('day', id, d.items.length) : '') + `<div class="card" id="dayList">`;          // 1.62 (15): Select
         let n = 0;
         d.items.forEach((it, i) => {
           const ex = S.getEx(it.ex); if (!ex) return;
-          const xd = D.ex[ex.id] || {};
-          h += `<div class="day-row" data-i="${i}"><div class="grip" aria-label="Drag to reorder">≡</div>
-            <div class="th" data-act="openEx" data-id="${ex.id}">${thumb(ex)}<span class="no">${++n}</span></div>
-            <div class="grow" data-act="openEx" data-id="${ex.id}"><div class="nm">${esc(ex.name)}</div>
+          const xd = D.ex[ex.id] || {}, pk = window.Pick && window.Pick.rowAttrs('day', ex.id), op = pk ? '' : ` data-act="openEx" data-id="${ex.id}"`;
+          h += `<div class="day-row${pk ? pk.cls : ''}"${pk ? pk.attrs : ''} data-i="${i}">${pk ? pk.tick : ''}<div class="grip" aria-label="Drag to reorder">≡</div>
+            <div class="th"${op}>${thumb(ex)}<span class="no">${++n}</span></div>
+            <div class="grow"${op}><div class="nm">${esc(ex.name)}</div>
               <div class="xs muted ellipsis">${esc(ex.primary.join(', '))}</div>
               <div class="xs mt4 plan-ln"><span class="dim">${esc(planLine(it, ex))}</span>${bestBit(ex, xd)}</div></div>
             <button class="ib" data-act="planOpen" data-id="${id}" data-i="${i}" aria-label="Edit sets and reps">✎</button>
-            <button class="ib x" data-act="dayRemove" data-id="${id}" data-i="${i}" aria-label="Remove">✕</button></div>`;
+            <button class="ib x" data-act="dayRemove"${TOKA} data-id="${id}" data-i="${i}" aria-label="Remove">✕</button></div>`;
         });
         h += `</div><p class="xs dim" style="margin:-2px 2px 12px">Hold ≡ and drag to change the order. ▶ Start is at the top.</p>`;
       }
       if (ACT.daysShare && d.items.some(it => S.getEx(it.ex))) h += `<button class="btn block mt12" data-act="daysShare" data-d="${id}">Share this day</button>`;      // 1.57
-      h += `<button class="btn ghost block mt12" data-act="deleteDay" data-id="${id}">Delete this day</button>`;
-      return h;
+      h += `<button class="btn ghost block mt12" data-act="deleteDay"${TOKA} data-id="${id}">Delete this day</button>`;
+      return h + (window.Pick ? window.Pick.bar('day', id) : '');
     },
     mount({ id }) { dayDragMount(id); }
   };
@@ -2032,7 +2263,35 @@ try {
       return s + 2 * hit - 0.1 * Math.max(0, nameW.length - hit);
     };
   }
+  // 1.63: describe what you want ("upper chest no bench", "back with dumbbells", "legs at home"): ExMean (exmean.js) reads the words and takes over from
+  // the name search when they say more than a name; it shows what it read as chips (lib.xd: the ones left out) and keeps everything the filters above allow
+  let xmLast = null;
+  function libPool() {          // the exercises the Library's own filters allow, whatever the search says
+    const xd = id => D.ex[id] || {};
+    return S.allExercises().filter(e => {
+      if (xd(e.id).hide) return false;
+      if (window.Trainer && !window.Trainer.has(e) && !lib.all) return false;
+      const grp = libView() === 'mus' ? 'All' : lib.group, eqp = libView() === 'mus' ? 'All' : lib.equip;
+      if (grp === 'Fav') return !!xd(e.id).fav;
+      if (grp === 'Mine' && !e.mine) return false;
+      if (grp === 'Cal' || grp === 'Plyo') { if (e.kind !== (grp === 'Cal' ? 'cal' : 'plyo')) return false; }
+      else if (grp !== 'All' && grp !== 'Mine' && e.group !== grp) return false;
+      if (eqp !== 'All' && e.equip !== eqp) return false;
+      return true;
+    });
+  }
   function libraryFiltered(loose) {
+    xmLast = null;
+    if (!lib.q.trim()) lib.xd = [];          // an empty box forgets what was left out
+    if (!loose && window.__v163 !== false && window.__calm !== false && window.ExMean && lib.q.trim() && lib.group !== 'Hidden') {
+      let nl = null, r = null;
+      try { r = window.ExMean.run(lib.q, { get pool() { return libPool(); }, nameScore: exQuery, nameList: () => nl || (nl = libraryNames(false)), dropped: lib.xd || [] }); } catch (e) { r = null; }
+      if (r) { lib.xd = (lib.xd || []).filter(id => r.pieces.some(x => x.id === id)); xmLast = r; return r.list; }
+      lib.xd = [];
+    }
+    return libraryNames(loose);
+  }
+  function libraryNames(loose) {
     const toks = lib.q.trim().toLowerCase().split(/\s+/).filter(Boolean), calmQ = window.__calm !== false, qScore = loose ? exQueryLoose(lib.q) : calmQ && toks.length ? exQuery(lib.q) : null;
     const xd = id => D.ex[id] || {};
     const use = usage();
@@ -2089,6 +2348,18 @@ try {
     let h = T && T.on() && T.missing() ? `<div class="lib-gym"><span class="grow">${lib.all ? 'Showing everything' : `${T.missing()} left out: ${esc(T.gym().name)} does not have the equipment`}</span><button data-act="libAll">${lib.all ? 'Only what it has' : 'Show all'}</button></div>` : '';
     const lq = Array.isArray(S.meta.libQs) ? S.meta.libQs : [];          // 1.33: the last exercise searches, while the box is empty
     if (!lib.q && lq.length) h += `<div class="kc-rq lib-rq" role="group" aria-label="Your last searches"><span class="xs muted">Searched</span>${lq.map(x => `<button class="chip sm" data-act="libRq" data-v="${esc(x)}">${esc(x)}</button>`).join('')}<button class="chip sm ghost" data-act="libRqClear" aria-label="Forget these searches">✕</button></div>`;
+    if (xmLast) {          // 1.63: the search was read as a sentence: what it read (chips), then what fits all of it
+      const xm = xmLast, X = window.ExMean;
+      let body = `<div class="grid">${list.map(e => exCard(e, pickMode)).join('')}</div>`;
+      if (!list.length && xm.allOff) {          // every part left out: the words as a name search, with the closest names when it finds none (as before)
+        const near = lib.q.trim().split(/\s+/).length >= 2 ? libraryNames(true).slice(0, 12) : [];
+        body = near.length ? `<div class="empty lib-near"><p>Nothing has every word of “${esc(lib.q.trim())}”. The closest:</p></div><div class="grid">${near.map(e => exCard(e, pickMode)).join('')}</div>` : `<div class="empty"><p>Nothing matches.</p></div>`;
+      } else if (!list.length) {          // nothing fits: say so; with no "no" in it, the closest names help too (block pull: Rack Pull, Face Pull …)
+        const near = !xm.no && lib.q.trim().split(/\s+/).length >= 2 ? libraryNames(true).slice(0, 12) : [];
+        body = `<div class="empty xm-none"><p>Nothing fits all of that.</p><p class="xs muted">Tap ✕ on a part to leave it out.</p></div>` + (near.length ? `<h3 class="mm-sec">Names like it</h3><div class="grid">${near.map(e => exCard(e, pickMode)).join('')}</div>` : '');
+      }
+      return h + X.chipsHtml(xm) + body + X.askRow(xm);
+    }
     // 1.49: the muscle menu, one muscle's exercises, or a search that names a muscle (its exercises first, then names like it)
     const MM = window.MuscleMenu;
     if (MM && !lib.q.trim() && libView() === 'mus') {
@@ -2140,8 +2411,8 @@ try {
   // setup photos grid (exercise page and the setup panel inside a workout)
   function photosHtml(id) {
     const xd = S.exData(id);
-    return xd.photos.map(p => { const src = S.showPhoto(p); return `<div class="photo" data-act="viewPhoto" data-p="${p}">${src ? `<img src="${src}" alt="">` : `<div class="wait">loading…</div>`}<button class="del" data-act="delPhoto" data-id="${id}" data-p="${p}">✕</button></div>`; }).join('') +
-      `<div class="photo add" data-act="addPhoto" data-id="${id}"><span class="plus">+</span><span class="xs">Setup photo</span></div>`;
+    return xd.photos.map(p => { const src = S.showPhoto(p); return `<div class="photo" data-act="viewPhoto" data-p="${esc(p)}">${src ? `<img src="${esc(src)}" alt="">` : `<div class="wait">loading…</div>`}<button class="del" data-act="delPhoto" data-id="${esc(id)}" data-p="${esc(p)}">✕</button></div>`; }).join('') +
+      `<div class="photo add" data-act="addPhoto" data-id="${esc(id)}"><span class="plus">+</span><span class="xs">Setup photo</span></div>`;
   }
   let setupCtx = null; // exercise id while the setup panel is open inside a workout
   function setupLine(ex) {
@@ -2164,7 +2435,7 @@ try {
     // 1.52: ChatGPT's clip, played muted on repeat (the player is put in by mount); a hold has no clip and shows its picture
     if (med && med.v) return `<div class="hero3d gd-vidbox" id="hero3d" data-id="${esc(ex.id)}" role="img" aria-label="${esc(ex.name)}: ${window.GDMedia && window.GDMedia.once && window.GDMedia.once(ex.id) ? 'a video of getting into the position, which then stays on it' : 'a video of the movement, on repeat'}."><button class="h3-pp" id="h3pp" data-act="exAnimPause" aria-label="Pause" hidden>${IC_PAUSE}</button></div>`;
     if (med && med.h) return `<div class="hero3d gd-vidbox gd-hold" id="hero3d" data-id="${esc(ex.id)}" role="img" aria-label="${esc(ex.name)}: the position to hold."><img class="gd-vid" src="${med.h}" alt="" decoding="async"></div>`;
-    if (ex.img && ex.img.length) return `<div class="hero" data-act="heroTap"><img id="hero" src="${ex.img[0]}" alt="">${ex.img.length > 1 ? '<div class="frame" id="heroLbl">start → end</div>' : ''}</div>`;
+    if (ex.img && ex.img.length) return `<div class="hero" data-act="heroTap"><img id="hero" src="${esc(String(ex.img[0]))}" alt="">${ex.img.length > 1 ? '<div class="frame" id="heroLbl">start → end</div>' : ''}</div>`;
     return '';
   }
   // 1.49 (b): an assisted machine: its weight is the help, so less is stronger; no heaviest and no one-rep max
@@ -2230,7 +2501,7 @@ try {
         if (ex.steps && ex.steps.length) h += `<div class="card"><h3>How to do it</h3><ol class="steps">${ex.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>`;
         h += `<div class="row ex-do"><button class="btn grow" data-act="addToDay" data-id="${id}">+ Add to a day</button><button class="btn primary grow" data-act="exStartNow" data-id="${id}">${D.active ? '+ Add to this workout' : '▶ Start now'}</button></div>`;
         if (MM) h += MM.similarHtml(ex);
-        if (med && ex.img && ex.img.length) h += `<div class="card"><h3>Photos</h3><div class="ex-photos">${ex.img.map((src, i) => `<img src="${src}" alt="${i ? 'End position' : 'Start position'}" loading="lazy">`).join('')}</div></div>`;
+        if (med && ex.img && ex.img.length) h += `<div class="card"><h3>Photos</h3><div class="ex-photos">${ex.img.map((src, i) => `<img src="${esc(String(src))}" alt="${i ? 'End position' : 'Start position'}" loading="lazy">`).join('')}</div></div>`;
         h += `<div class="card"><h3>My setup</h3><p class="xs dim">Seat height, pin number, grip, bench angle… Shown under the exercise name during a workout.</p>
           <textarea class="input mt8" data-bind="notes" data-id="${id}" placeholder="e.g. seat 4, pin 7, handles at ear height">${esc(xd.notes)}</textarea>
           <div class="photos">${photosHtml(id)}</div></div>`;
@@ -2248,7 +2519,7 @@ try {
           h += `</div>`;
         }
       } else if (t === 'progress') {
-        h += (hist.length ? chartCard(ex, hist) : `<div class="empty"><div class="big">📈</div><h2>No progress to show yet</h2><p>Log ${esc(ex.name)} a few times and its chart grows here.</p></div>`) + liftNote(ex) + (window.Insights ? window.Insights.goalCard(ex) : '');
+        h += (hist.length ? chartCard(ex, hist) : `<div class="empty"><div class="big">📈</div><h2>No progress to show yet</h2><p>Log ${esc(ex.name)} a few times and its chart grows here.</p></div>`) + liftNote(ex) + (window.Insights ? window.Insights.goalCard(ex) + (window.Insights.rangeCard ? window.Insights.rangeCard(ex) : '') : '');
       } else if (t === 'records') {
         h += exRecordsHtml(ex, id, xd, best);
       } else if (t === 'club') {
@@ -2314,7 +2585,7 @@ try {
     if (ex.alt && ex.alt.length) h += `<div class="mt8">${ex.alt.map(a => `<span class="pill blue">${esc(a)}</span>`).join('')}</div>`;
     h += exRecordsHtml(ex, id, xd, best).replace(/<div class="card"><h3>Your records<\/h3>[\s\S]*$/, '').replace(/<div class="empty"><p>Log this exercise and your records show here\.<\/p><\/div>$/, '');
     let pCh = '', pSet = '', pVid = '', pHist = '', pHow = '';
-    pCh += chartCard(ex, hist) + liftNote(ex) + (window.Insights ? window.Insights.goalCard(ex) : '');
+    pCh += chartCard(ex, hist) + liftNote(ex) + (window.Insights ? window.Insights.goalCard(ex) + (window.Insights.rangeCard ? window.Insights.rangeCard(ex) : '') : '');
     pSet += `<div class="card"><h3>My setup</h3><p class="xs dim">Seat height, pin number, grip, bench angle… Shown under the exercise name during a workout.</p>
         <textarea class="input mt8" data-bind="notes" data-id="${id}" placeholder="e.g. seat 4, pin 7, handles at ear height">${esc(xd.notes)}</textarea>
         <div class="photos">${photosHtml(id)}</div></div>`;
@@ -2399,6 +2670,18 @@ try {
     if (ex.track === 'bw') return w ? `${ex.assist ? '−' : '+'}${fmtW(w)}${rr}` : (r && repsOn() ? `${fmtW(r)} reps` : '');
     return w ? `${fmtW(w)}${rr}` : (r && repsOn() ? `${fmtW(r)} reps` : '');
   }
+  // 1.62 (21): the tick that is drawn once when you tick (anim162.js); drawn in full everywhere else
+  // 1.62 (A2): guarded actions. Text that came from somewhere else (a club message, a shared day, a picture's name, an imported
+  // backup) could carry a button of its own with data-act="resetYes" or "clubLeaveYes", and the click dispatcher would run it when
+  // someone tapped it. The actions that delete more than one thing, end a session, change who can see a person's data, join or
+  // leave a club or grant a permission therefore run only from a <button> that carries this start's secret token. GymDay's own
+  // screens put it on their genuine buttons (A.tok); stored text cannot know it. Actions that run another action named in
+  // the data (readyGo, oddWYes) only run the few they were made for (audit run 2).
+  const TOK = (() => { try { const b = new Uint8Array(12); crypto.getRandomValues(b); return Array.from(b, x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return 'x' + Math.random().toString(36).slice(2) + Date.now().toString(36); } })();
+  const TOKA = ` data-tok="${TOK}"`;
+  const GUARD = new Set(['acctDeleteYes', 'resetYes', 'signOutWipe', 'signOutKeep', 'signOutAllYes', 'pkHistDel', 'pkDayRemove', 'clubUnban', 'deleteSession', 'sessionDelQuick', 'setDelAt', 'dayRemove', 'sxRemove', 'clubDeleteYes', 'clubNewCodeYes', 'repDo', 'repPicYes', 'clubKickYes', 'clubLeaveYes', 'clubChallengeEndYes', 'deleteDay', 'deleteDayYes', 'deleteSessionYes', 'dayRemoveYes', 'discardYes', 'sxRemoveYes', 'cfStopYes', 'cfShGo', 'dayShareGo', 'joinLinkGo', 'clubJoinGo', 'ugcBlockYes', 'ugcRulesOk', 'askYes', 'kcMeYes', 'cfAskYes', 'recapShareGo', 'askLookYes', 'vxAiYes', 'vxUpGo']);          // (1.63 audit L1: the voice AI check's OK; the bigger voice model's download)
+  const guardOk = el => !el || !el.dataset || !GUARD.has(el.dataset.act) || (el.tagName === 'BUTTON' && el.dataset.tok === TOK);
+  const TICK162 = '<svg class="tick162" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path pathLength="20" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const IC_TICK = '<svg class="ic" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   // 1.49: pick the next exercise. a.upNext is the picked exercise's key (it.nk) until it is started, done or removed.
   function upNextIdx(a, i) {
@@ -2484,8 +2767,27 @@ try {
     else if (next) { text = `Next: ${S.getEx(next.ex).name} · ${fin} of ${live.length} done`; chip = 'Next up'; }
     else { text = live.length ? `All ${live.length} exercises done` : 'No exercises yet'; chip = live.length ? 'Done' : ''; }
     if (a.pauseAt) chip = 'Paused';
-    return { a, cur, next, target, text, chip, total, done, segs: live.map(it => it.sets.length), fin, count: live.length,
-      paused: !!a.pauseAt, canTick: !!(target && left), canNext: !!(cur || next), nextLabel: cur && !next ? 'Finish exercise' : 'Next exercise', allDone: !cur && !next && live.length > 0 };
+    // 1.63 (the owner, 20 Dec): the lock screen card and the widgets say which set is next and what is in its boxes:
+    // "Next: set 3 of 4 · 60 kg × 8 · Bench Press" (the weight before the name, so a narrow line cuts the name, not the
+    // weight); "weight not entered" when its weight box is empty. Once every set of the exercise in hand is ticked, the
+    // next set is the next exercise's first, and Tick set moves on to it (the card has no Next exercise button now).
+    // Voice keeps `target` as it was.
+    const v3 = window.__v163 !== false;
+    const on = v3 && cur && next && !cur.sets.some(s => !s.done) ? next : target, onLeft = on ? on.sets.filter(s => !s.done).length : 0;
+    if (v3 && on) {
+      const k = on.sets.findIndex(s => !s.done), ex = S.getEx(on.ex);
+      if (k >= 0) text = `Next: set ${k + 1} of ${on.sets.length} · ${setWords(on.sets[k], ex)} · ${ex.name}`;
+    }
+    return { a, cur, next, target, tickOn: v3 ? on : target, text, chip, total, done, segs: live.map(it => it.sets.length), fin, count: live.length,
+      paused: !!a.pauseAt, canTick: v3 ? !!(on && onLeft) : !!(target && left), canNext: !!(cur || next), nextLabel: cur && !next ? 'Finish exercise' : 'Next exercise', allDone: !cur && !next && live.length > 0 };
+  }
+  // 1.63: what is in a set's boxes, in a few words: "60 kg × 8", "+10 kg × 6", "12 reps", "20 min"; a weight box left empty says so
+  function setWords(s, ex) {
+    const w = num(s.w), rs = String(s.r == null ? '' : s.r).trim(), reps = repsOn() && rs !== '' && num(rs) > 0, warm = s.kind === 'w' ? 'warm-up ' : '';
+    if (ex.track === 'time') return warm + (w > 0 ? `${fmtW(w)} min` : 'time not entered');
+    if (w > 0) return warm + `${ex.assist ? '−' : ex.track === 'bw' ? '+' : ''}${fmtW(w)} ${unit()}` + (reps ? ` × ${rs}` : '');
+    if (ex.track === 'bw') return warm + (reps ? `${rs} reps` : repsOn() ? 'reps not entered' : 'bodyweight');
+    return warm + 'weight not entered' + (reps ? ` · ${rs} reps` : '');
   }
   // what: 'tick' | 'next' | 'pause' | 'resume' | 'finish'. Returns a short word for what happened ('' = nothing to do).
   function quick(what) {
@@ -2498,7 +2800,9 @@ try {
     else if (what === 'tick') {
       if (!q.canTick) return '';
       if (a.pauseAt) { if (!q.cur) delete a.pauseEx; resumeWorkout(); }
-      const it = q.target; if (!it.run) begin(it);
+      const it = q.tickOn || q.target;
+      if (q.cur && it !== q.cur) { const c = q.cur; if (c.run) { c.ms = (c.ms || 0) + (Date.now() - c.run); c.run = null; } c.fin = true; c.finAt = Date.now(); c.open = false; }          // 1.63: on from an exercise whose sets are all ticked, as Next exercise did
+      if (!it.run) begin(it);
       const s = it.sets.find(x => !x.done), at = exMs(it), prev = it.sets.reduce((m, x) => (x.done && x.at != null) ? Math.max(m, x.at) : m, 0);
       s.done = true; s.t = now; s.at = at; s.ms = at - prev > 0 ? at - prev : null;
       did = 'ticked';
@@ -2520,7 +2824,7 @@ try {
   function isOpen(it, edit) { if (!edit && window.Focus && window.Focus.at(it)) return true; return edit ? it.open !== false : (it.open != null ? it.open : !!it.run); }
   function sessionExHtml(it, i) {
     const ex = S.getEx(it.ex);
-    if (!ex) return `<div class="sx" data-i="${i}"><div class="head"><div class="grow"><div class="name dim">Deleted exercise</div></div><button class="btn sm ghost" data-act="sxRemoveYes" data-i="${i}">Remove</button></div></div>`;
+    if (!ex) return `<div class="sx" data-i="${i}"><div class="head"><div class="grow"><div class="name dim">Deleted exercise</div></div><button class="btn sm ghost" data-act="sxRemoveYes"${TOKA} data-i="${i}">Remove</button></div></div>`;
     const edit = inEdit();
     const cols = trackCols(ex.track, ex), two = twoCols(ex.track);
     const doneN = it.sets.filter(s => s.done).length;
@@ -2561,17 +2865,17 @@ try {
           ${pvOn ? `<button class="pv" data-act="setPrev" data-si="${i}" data-ri="${r}"${pv && !s.done ? '' : ' aria-disabled="true"'} aria-label="${pv ? `Last time ${esc(pv)}${s.done ? '' : ', tap to use it'}` : 'Nothing here last time'}${s.done && s.ms ? `, this set took ${fmtShort(s.ms)}` : ''}"><span class="pvv">${pv ? esc(pv) : '–'}</span>${s.done && s.ms ? `<span class="pvt">${fmtShort(s.ms)}</span>` : ''}</button>` : ''}
           ${stp ? `<div class="wst"><button class="stb" data-act="wStep" data-si="${i}" data-ri="${r}" data-d="-1" aria-label="Less">−</button>${wIn}<button class="stb" data-act="wStep" data-si="${i}" data-ri="${r}" data-d="1" aria-label="More">+</button></div>` : wIn}
           ${two ? `<input class="input num" type="number" inputmode="decimal" step="any" placeholder="${cols[1]}" value="${s.r == null ? '' : esc(s.r)}" data-si="${i}" data-ri="${r}" data-f="r"${cmp ? ` aria-label="${esc(cols[1])}, set ${mk}"` : ''}>` : ''}
-          <button class="ok" data-act="setDone" data-si="${i}" data-ri="${r}"${cmp ? ` aria-label="${s.done ? `Set ${mk} ticked` : `Tick set ${mk}`}"` : ''}>${s.done ? (cmp ? '✓' : `<span>✓</span>${s.ms ? `<span class="st">${fmtShort(s.ms)}</span>` : ''}`) : '○'}</button></div>`;
+          <button class="ok" data-act="setDone" data-si="${i}" data-ri="${r}" aria-label="${s.done ? `Set ${mk} ticked` : `Tick set ${mk}`}">${s.done ? (cmp ? TICK162 : `<span>${TICK162}</span>${s.ms ? `<span class="st">${fmtShort(s.ms)}</span>` : ''}`) : '○'}</button></div>`;
         if (X) h += X.under(it, s, i, r, edit);
         if (window.NextSet) h += window.NextSet.under(it, s, i, r, edit);          // v1.23, Trainer mode: what to load for the next set
       });
       const fa = fillFrom(it, i), faTxt = fa ? `${fa.w != null && fa.w !== '' ? fmtW(+fa.w) + (ex.track === 'time' ? '' : ' ' + unit()) : ''}${two && fa.r != null && fa.r !== '' ? ' × ' + fmtW(+fa.r) : ''}`.trim() : '';
       if (fa) h += `<button class="sx-fill" data-act="setsAll" data-i="${i}" data-ri="${fa.ri}"><span aria-hidden="true">↧</span> ${esc(faTxt)} for the other sets</button>`;
       h += `</div><div class="actions"><button class="btn sm" data-act="addSet" data-i="${i}">+ Set</button><button class="btn sm ghost" data-act="removeSet" data-i="${i}">− Set</button>
-        <span class="grow"></span><button class="btn sm ghost" data-act="sxSwap" data-i="${i}">Swap</button><button class="btn sm ghost red" data-act="sxRemove" data-i="${i}">Remove</button></div>`;
+        <span class="grow"></span><button class="btn sm ghost" data-act="sxSwap" data-i="${i}">Swap</button><button class="btn sm ghost red" data-act="sxRemove"${TOKA} data-i="${i}">Remove</button></div>`;
       if (running && !(window.Focus && window.Focus.on && window.Focus.on())) h += upNextRow(D.active, i);          // 1.49: Up next · Change
     } else if (it.skipped) {
-      h += `<div class="actions"><button class="btn sm ghost" data-act="unskipEx" data-i="${i}">Skipped — undo</button><span class="grow"></span><button class="btn sm ghost red" data-act="sxRemoveYes" data-i="${i}">Remove</button></div>`;
+      h += `<div class="actions"><button class="btn sm ghost" data-act="unskipEx" data-i="${i}">Skipped — undo</button><span class="grow"></span><button class="btn sm ghost red" data-act="sxRemoveYes"${TOKA} data-i="${i}">Remove</button></div>`;
     }
     h += `</div>`;
     return h;
@@ -2610,16 +2914,16 @@ try {
       const dateV = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`, timeV = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
       const today = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
       let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Edit workout</h1><div class="sub">Saves as you go · only ticked sets count</div></div><button class="btn sm primary" data-act="back">Done</button></div>
-        <div class="card"><div class="field"><label class="lbl">Name</label><input class="input" data-bind="sessName" value="${esc(s.dayName)}"></div>
-          <div class="field"><label class="lbl">Date</label><input class="input" type="date" data-bind="sessDate" value="${dateV}" min="2000-01-01" max="${today}"></div>
-          <div class="row"><div class="grow"><label class="lbl">Start time</label><input class="input" type="time" data-bind="sessTime" value="${timeV}"></div>
-          <div class="grow"><label class="lbl">Gym time (min)</label><input class="input" type="number" inputmode="numeric" data-bind="sessDur" value="${Math.round(S.gymMs(s) / 60000)}"></div></div>
-          <div class="field mt12" style="margin-bottom:0"><label class="lbl">Note</label><textarea class="input" data-bind="sessNote" placeholder="Anything you want to remember about this workout" style="min-height:64px">${esc(s.note || '')}</textarea></div>
+        <div class="card">${fl({ id: 'sessName', label: 'Name', bind: 'sessName', value: s.dayName })}
+          ${fl({ id: 'sessDate', label: 'Date', kind: 'date', bind: 'sessDate', value: dateV, attrs: `min="2000-01-01" max="${today}"` })}
+          <div class="row"><div class="grow">${fl({ id: 'sessTime', label: 'Start time', kind: 'time', bind: 'sessTime', value: timeV })}</div>
+          <div class="grow">${fl({ id: 'sessDur', label: 'Gym time', suffix: 'min', kind: 'num', mode: 'numeric', bind: 'sessDur', value: Math.round(S.gymMs(s) / 60000) })}</div></div>
+          ${fl({ id: 'sessNote', label: 'Note', kind: 'area', bind: 'sessNote', value: s.note || '', ph: 'Anything you want to remember about this workout', cls: 'mb0' })}
           <div class="row mt12"><div class="grow small">Use these numbers as my starting point next time</div><input type="checkbox" data-bind="sessKeep" ${s.keep !== false ? 'checked' : ''} style="width:22px;height:22px"></div></div>`;
       if (!s.items.length) h += `<div class="empty"><p>No exercises in this workout.</p></div>`;
       s.items.forEach((it, i) => { h += sessionExHtml(it, i); });
       h += `<button class="btn block mt8" data-act="sxAdd">+ Add exercise</button>
-        <button class="btn ghost block mt12" data-act="deleteSession" data-id="${id}">Delete this workout</button>`;
+        <button class="btn ghost block mt12" data-act="deleteSession"${TOKA} data-id="${id}">Delete this workout</button>`;
       return h;
     },
     leave({ id }) { afterEdit(id); }
@@ -2827,13 +3131,14 @@ try {
   const prsHtml = prs => prs.map(p => { const ex = S.getEx(p.ex); return `<div class="pr">🏆 ${esc(ex ? ex.name : 'Exercise')} · ${esc(p.kind.toLowerCase())}: ${esc(p.text)}</div>`; }).join('');
   function summarySheet(s) {
     const st = sessStat(s), exN = s.items.filter(it => !it.skipped && it.sets.some(x => x.done)).length;
-    openSheet(`<h2>Workout saved 💪</h2>
+    openSheet(`<h2><span class="ws162">${TICK162}</span>Workout saved 💪</h2>
       <div class="stats"><div class="stat"><div class="v">${fmtDur(st.ms)}</div><div class="k">gym time</div></div><div class="stat"><div class="v">${exN}</div><div class="k">${exN === 1 ? 'exercise' : 'exercises'}</div></div><div class="stat"><div class="v">${st.sets}</div><div class="k">sets</div></div></div>
       ${s.prs && s.prs.length ? `<h3 class="mb8">New record${s.prs.length > 1 ? 's' : ''}</h3>${prsHtml(s.prs)}` : ''}
       ${window.Insights ? window.Insights.summaryExtra(s) : ''}
       ${compareHtml(s)}
       ${window.Stretch ? window.Stretch.sheetButton(s) : ''}
       <button class="btn primary block mt16" data-act="closeSheet">Done</button>`, null, () => rerender());      // redraw History: watch data may have arrived meanwhile
+    if (window.App.drawTick) window.App.drawTick($('#sheet .ws162'));          // 1.62 (21): the tick draws itself once
   }
   // A small line chart for one exercise.
   let chartMetric = 'top';
@@ -2863,7 +3168,8 @@ try {
   const hist = { mode: 'list', q: '', y: new Date().getFullYear(), m: new Date().getMonth() };
   function histItemHtml(s, extra) {
     const sets = s.items.reduce((t, it) => t + (it.skipped ? 0 : it.sets.filter(x => x.done).length), 0);
-    return `<div class="hist-item" data-act="openSession" data-id="${s.id}"><div class="dot"></div><div class="grow"><div style="font-weight:600">${esc(s.dayName)}${s.prs && s.prs.length ? ` <span class="xs">🏆${s.prs.length > 1 ? s.prs.length : ''}</span>` : ''}</div>
+    const pk = window.Pick && window.Pick.rowAttrs('hist', s.id);          // 1.62 (15): while ticking several, the row is a check box
+    return `<div class="hist-item${pk ? pk.cls : ''}"${pk ? pk.attrs : ' data-act="openSession"'} data-id="${s.id}">${pk ? pk.tick : ''}<div class="dot"></div><div class="grow"><div style="font-weight:600">${esc(s.dayName)}${s.prs && s.prs.length ? ` <span class="xs">🏆${s.prs.length > 1 ? s.prs.length : ''}</span>` : ''}</div>
       <div class="xs muted">${fmtDate(s.start)} · ${fmtClock(s.start)} · gym time ${fmtDur(S.gymMs(s))} · ${sets} set${sets === 1 ? '' : 's'}${s.hc && s.hc.avg ? ` · <span class="nw">♥ ${s.hc.avg}</span>` : s.shot && s.shot.avg ? ` · <span class="nw">♥ ${s.shot.avg}</span>` : ''}</div>${extra ? `<div class="xs accent mt4">${extra}</div>` : ''}</div>${window.Calories && window.Calories.shotBtn ? window.Calories.shotBtn(s) : ''}<span class="chev">›</span></div>`;
   }
   // Search: every word has to appear in the day name or an exercise name; a number means "a set at least this heavy".
@@ -2932,7 +3238,7 @@ try {
     return out.length ? `<p class="xs dim" style="margin:0 2px 8px">${out.length} workout${out.length > 1 ? 's' : ''} found</p><div class="card">${out.join('')}</div>`
       : `<div class="empty"><p>${W.used && !words.length ? 'No workouts on those dates.' : `Nothing matches. Try an exercise, a day name, a month, or a name with a weight, like “${esc(histHint().ex || 'bench 60')}”.`}</p></div>`;
   }
-  function histRefresh() { const l = $('#histList'); if (l) l.innerHTML = histListHtml(); const c = $('#histClr'); if (c) c.classList.toggle('hidden', !hist.q); }
+  function histRefresh() { const l = $('#histList'); if (l) l.innerHTML = histListHtml(); const c = $('#histClr'); if (c) c.classList.toggle('hidden', !hist.q); if (window.Pick) window.Pick.sync('hist'); }
   function calendarHtml() {
     const first = new Date(hist.y, hist.m, 1), days = new Date(hist.y, hist.m + 1, 0).getDate(), lead = (first.getDay() + 6) % 7, today = new Date();
     const by = {}; for (const s of D.sessions) { const d = new Date(s.start); if (d.getFullYear() === hist.y && d.getMonth() === hist.m) (by[d.getDate()] = by[d.getDate()] || []).push(s); }
@@ -2977,10 +3283,10 @@ try {
       else {
         // v1.9: the progress pages as labelled tiles in their own row, apart from how the list is shown
         const tile = (act, ic, lbl) => `<button class="ptile" data-act="${act}"><span class="ptile-ic">${ic}</span><span>${lbl}</span></button>`;
-        h += `<div class="sec-h"><span>Progress</span></div><div class="ptiles">${ACT.diOpen ? tile('diOpen', '📊', 'Insights') : ''}${tile('openRecords', '🏆', 'Records')}${tile('openMuscles', '💪', 'Muscles')}${tile('openRecovery', '🔋', 'Recovery')}${tile('openBalance', '⚖️', 'Balance')}${tile('openStrength', '📈', 'Strength')}${tile('openRecap', '🗓', 'This month')}${tile('openYear', '📅', 'Year')}${tile('openBadges', '🎖', 'Badges')}${window.Patterns ? tile('patOpen', '🔎', 'Patterns') : ''}${window.Calories && window.Calories.on() ? tile('openCalories', '🍽', 'Calories') + (window.Supps ? tile('spMicro', '💊', 'Vitamins') : '') : ''}${tile('openBody', '⚖', 'Body weight')}${tile('openMeasure', '📏', 'Measurements')}</div>
+        h += `<div class="sec-h"><span>Progress</span></div><div class="ptiles">${ACT.diOpen ? tile('diOpen', '📊', 'Insights') : ''}${tile('openRecords', '🏆', 'Records')}${tile('openMuscles', '💪', 'Muscles')}${tile('openRecovery', '🔋', 'Recovery')}${tile('openBalance', '⚖️', 'Balance')}${tile('openStrength', '📈', 'Strength')}${tile('openRecap', '🗓', 'This month')}${window.WeekRecap && window.__v163 !== false && ACT.weekRecapOpen ? tile('weekRecapOpen', '📋', 'Week recap') : ''}${tile('openYear', '📅', 'Year')}${tile('openBadges', '🎖', 'Badges')}${window.Patterns ? tile('patOpen', '🔎', 'Patterns') : ''}${window.Calories && window.Calories.on() ? tile('openCalories', '🍽', 'Calories') + (window.Supps ? tile('spMicro', '💊', 'Vitamins') : '') : ''}${tile('openBody', '⚖', 'Body weight')}${tile('openMeasure', '📏', 'Measurements')}</div>
           <div class="sec-h"><span>Workouts</span><span class="seg"><button class="chip ${hist.mode === 'list' ? 'on' : ''}" data-act="histMode" data-m="list">List</button><button class="chip ${hist.mode === 'cal' ? 'on' : ''}" data-act="histMode" data-m="cal">Calendar</button></span></div>`;
         if (hist.mode === 'cal') h += calendarHtml();
-        else h += `<div class="search"><span class="ic">⌕</span><input class="input" id="histq" placeholder="${esc((h0 => `Search: ${[h0.day, h0.ex, MONTHS_LONG[new Date().getMonth()].toLowerCase()].filter(Boolean).join(', ')}…`)(histHint()))}" aria-label="Search a day, an exercise, a month, or a weight like bench 60" value="${esc(hist.q)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="clr ${hist.q ? '' : 'hidden'}" id="histClr" data-act="histClear" aria-label="Clear search">✕</button></div><div id="histList">${histListHtml()}</div>`;
+        else h += (window.Pick ? window.Pick.header('hist', '', ss.length) : '') + `<div class="search"><span class="ic">⌕</span><input class="input" id="histq" placeholder="${esc((h0 => `Search: ${[h0.day, h0.ex, MONTHS_LONG[new Date().getMonth()].toLowerCase()].filter(Boolean).join(', ')}…`)(histHint()))}" aria-label="Search a day, an exercise, a month, or a weight like bench 60" value="${esc(hist.q)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="clr ${hist.q ? '' : 'hidden'}" id="histClr" data-act="histClear" aria-label="Clear search">✕</button></div><div id="histList">${histListHtml()}</div>`;
       }
       // exercise counts
       const counts = {};
@@ -2991,7 +3297,7 @@ try {
         for (const [id, n] of top) { const ex = S.getEx(id); if (!ex) continue; const b = S.bestFor(id); h += `<div class="list-item" data-act="openEx" data-id="${id}">${thumb(ex)}<div class="grow"><div class="small ellipsis" style="font-weight:600">${esc(ex.name)}</div><div class="xs muted">${n}× · best ${esc(bestText(b, ex))}</div></div><span class="chev">›</span></div>`; }
         h += `</div>`;
       }
-      return h;
+      return h + (window.Pick ? window.Pick.bar('hist') : '');
     },
     // the list is redrawn around the search box, never the box itself (it would restart the phone keyboard)
     mount() { const q = $('#histq'); if (q) q.addEventListener('input', () => { hist.q = q.value; histRefresh(); }); }
@@ -3024,7 +3330,7 @@ try {
         h += `<div class="list-item" data-act="openEx" data-id="${ex.id}">${thumb(ex)}<div class="grow"><div class="small ellipsis" style="font-weight:600">${esc(ex.name)}</div>
           <div class="xs ${it.skipped || !done.length ? 'dim' : 'muted'}">${it.skipped ? 'skipped' : (done.length ? esc(setsSummary(done, ex)) : 'no sets logged')}${!it.skipped && it.ms ? ` · <span class="accent">${fmtShort(it.ms)}</span>` : ''}</div></div><span class="chev">›</span></div>`;
       }
-      h += `</div>${calm ? hd + dx : ''}<button class="btn block mb8" data-act="shareCard" data-id="${id}">Share as a picture</button><button class="btn ghost block" data-act="deleteSession" data-id="${id}">Delete this workout</button>`;
+      h += `</div>${calm ? hd + dx : ''}<button class="btn block mb8" data-act="shareCard" data-id="${id}">Share as a picture</button><button class="btn ghost block" data-act="deleteSession"${TOKA} data-id="${id}">Delete this workout</button>`;
       return h;
     },
     mount({ id }) { if (window.Health) window.Health.opened(id); }
@@ -3041,7 +3347,7 @@ try {
           ${goRow('export', 'download', 'Export backup', 'Everything — days, logs, max weights, notes and photos — in one file. Save it to Drive now and then.')}${goRow('import', 'upload', 'Import backup', 'Bring everything back from a backup file')}${goRow('sheetExport', 'sheet', 'Export to a spreadsheet', 'Every set you have logged, as a file for Google Sheets or Excel.')}${window.Report ? goRow('reportOpen', 'trend', 'One-page report (PDF)', 'Your last 7 or 30 days on one page, for a coach, a doctor or your parents.') : ''}</div>
         <div class="card set-danger"><h3>${kit().ic('warn', 16)}Danger zone</h3><p class="xs dim mt4">Removes every day, workout, food entry and photo from this phone${window.Cloud && window.Cloud.signedIn() ? ' and your account' : ''}. It can't be undone.</p><button class="btn danger block mt12" data-act="reset">Delete all my data</button></div>`;
   const aboutCard = () => `<div class="card set-about"><span class="set-mark">${kit().ic('dumbbell', 30)}</span><h3>GymDay ${(window.GYMDAY_APP || {}).name || ''}</h3><p class="small muted mt4">Made by Venu Anand A, with Claude.</p></div>
-        <div class="card set-card set-list">${goRow('whatsNew', 'gift', "What's new in this version")}${goRow('tourOpen', 'play', 'See the short tour again')}${goRow('privacyOpen', 'eye', 'Privacy policy', 'What GymDay keeps, where, and who sees it')}${window.Safety && window.Safety.rulesOk ? goRow('ugcRules', 'scroll', 'Club rules') : ''}${goRow('feedback', 'mail', 'Contact', 'gymday89@gmail.com')}</div>
+        <div class="card set-card set-list">${goRow('whatsNew', 'gift', "What's new in this version")}${goRow('tourOpen', 'play', 'See the short tour again')}${goRow('privacyOpen', 'eye', 'Privacy policy', 'What GymDay keeps, where, and who sees it')}${window.Terms ? goRow('termsOpen', 'scroll', 'Terms of service', 'What you agree to, and how to complain') : ''}${window.Safety && window.Safety.rulesOk ? goRow('ugcRules', 'scroll', 'Club rules') : ''}${goRow('feedback', 'mail', 'Contact', 'gymday89@gmail.com')}</div>
         <div class="card"><h3>${kit().ic('scroll', 16)}Credits</h3><p class="credit mt8">Exercise photos are from the public-domain <i>free-exercise-db</i> project. The 3D body and muscles: BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International, shaped and animated for GymDay; drawn with three.js (MIT License, © 2010–2026 three.js authors). The muscle and equipment pictures in the Library were made for GymDay. Foods: the US Department of Agriculture's FoodData Central (FNDDS 2021–2023 and SR Legacy, and its Branded Foods for barcodes looked up online; public domain); the Indian Nutrient Databank (INDB) by Anuvaad; McCance and Widdowson's Composition of Foods Integrated Dataset 2021 (UK), which contains public sector information licensed under the Open Government Licence v3.0; AUSNUT 2023 by Food Standards Australia New Zealand (CC BY 4.0); and the FAO/INFOODS Food Composition Table for Western Africa 2019 (CC BY-NC-SA 3.0 IGO); finger millet (ragi) from the FAO's <i>Sorghum and millets in human nutrition</i> (1995). The food versions (rice by variety, rotis by flour and so on) are worked out by GymDay from these tables, each with a note saying how. About 8,900 Indian packets (and barcodes looked up online) come from Open Food Facts, © Open Food Facts contributors, made available under the Open Database Licence (ODbL). Some barcodes come from labels shared by people who use GymDay. McDonald's India's menu is from McDonald's India (North & East) published nutrition booklet; Pizza Hut's from its nutrition booklet; KFC, Burger King, Subway, Starbucks, La Pino'z, Wow! Momo and Third Wave Coffee from the numbers they list on Swiggy (November 2026); a few Domino's items from FatSecret India. Supplement labels were checked against each maker's own label pictures or pharmacy listings (November 2026). ${window.Cloud && window.Cloud.signedIn() ? 'Your workouts are saved on this phone and in your GymDay account. Club mates only see what you chose under Account.' : 'Your data stays on this phone unless you sign in to an account or export a backup.'} The icons on the Settings pages are from Lucide (ISC License). GymDay’s voice model (downloaded only if you choose it) is Moonshine’s English Small Streaming model and library, © Moonshine AI, MIT License, which use ONNX Runtime (MIT License, © Microsoft).</p>${window.CloudUI && window.CloudUI.aboutRow ? window.CloudUI.aboutRow() : ''}</div>`;
   const SETPAGES = {
     account: ['Account', 'Your name and picture, what club mates see, sign out', 'user', () => (window.CloudUI && window.CloudUI.accountPage ? window.CloudUI.accountPage() : '')],
@@ -3085,7 +3391,7 @@ try {
     closeSheet() { closeSheet(); },
     // 1.35.2: the name first, and the day is made only on Save (Cancel no longer leaves an empty "New day" behind)
     newDay() {
-      openSheet(`<h2>New day</h2><input class="input" id="dayNameIn" value="" placeholder="e.g. Push day, Leg day" enterkeyhint="done">
+      openSheet(`<h2>New day</h2>${fl({ id: 'dayNameIn', label: 'Name of the day', ph: 'e.g. Push day, Leg day', attrs: 'enterkeyhint="done" autocomplete="off"' })}
         <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="newDaySave">Save</button></div>`,
         () => { const i = $('#dayNameIn'); i.focus(); i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.newDaySave(); }); });
     },
@@ -3094,11 +3400,11 @@ try {
     openDay(el) { go('day', { id: el.dataset.id }); },
     renameDay(el) {
       const d = S.getDay(el.dataset.id); if (!d) return;
-      openSheet(`<h2>Day name</h2><input class="input" id="dayNameIn" value="${esc(d.name)}" placeholder="e.g. Arm day" enterkeyhint="done">
+      openSheet(`<h2>Day name</h2>${fl({ id: 'dayNameIn', label: 'Name of the day', value: d.name, ph: 'e.g. Arm day', attrs: 'enterkeyhint="done" autocomplete="off"' })}
         <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="saveDayName" data-id="${d.id}">Save</button></div>`,
         () => { const i = $('#dayNameIn'); i.focus(); i.select(); i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.saveDayName({ dataset: { id: d.id } }); }); });
     },
-    saveDayName(el) { const d = S.getDay(el.dataset.id); const inp = $('#dayNameIn'); const v = inp ? inp.value.trim() : ''; if (d && v) { d.name = v; S.save(); } closeSheet(); rerender(); },
+    saveDayName(el) { const d = S.getDay(el.dataset.id); const inp = $('#dayNameIn'); const v = inp ? inp.value.trim() : ''; if (d && !v) { fieldErr('dayNameIn', 'Type a name for the day.'); return; } if (d && v) { d.name = v; S.save(); } closeSheet(); rerender(); },
     planOpen(el) {
       const d = S.getDay(el.dataset.id); const i = +el.dataset.i; const it = d && d.items[i]; const ex = it && S.getEx(it.ex); if (!ex) return;
       const last = S.lastFor(ex.id);
@@ -3230,9 +3536,11 @@ try {
     },
     libGroup(el) { lib.group = el.dataset.g; libRefresh(); },
     libEquip(el) { lib.equip = el.dataset.g; libRefresh(); },
-    libClear() { lib.q = ''; const q = $('#libq'); if (q) { q.value = ''; q.focus(); } libRefresh(true); },
+    libClear() { lib.q = ''; lib.xd = []; const q = $('#libq'); if (q) { q.value = ''; q.focus(); } libRefresh(true); },
     openEx(el) { libKeepQ(); go('exercise', { id: el.dataset.id }); },
-    libRq(el) { lib.q = el.dataset.v || ''; const q = $('#libq'); if (q) q.value = lib.q; libRefresh(true); },
+    libRq(el) { lib.q = el.dataset.v || ''; lib.xd = []; const q = $('#libq'); if (q) q.value = lib.q; libRefresh(true); },
+    xmDrop(el) { const k = el.dataset.k; if (!k) return; const a = lib.xd || (lib.xd = []), i = a.indexOf(k); if (i >= 0) a.splice(i, 1); else a.push(k); libRefresh(true); },          // 1.63: leave a read part out / put it back
+    xmAsk() { const q = (lib.q || '').trim(); if (q && window.Ask && window.Ask.ON()) window.Ask.open(q); },
     libRqClear() { S.meta.libQs = []; S.saveMeta(); libRefresh(true); },
     openExFromSession(el) { go('exercise', { id: el.dataset.id }); },
     heroTap() { const ex = S.getEx(stack[stack.length - 1].params.id); const im = $('#hero'); if (!ex || !im || ex.img.length < 2) return; const f = im.src.endsWith(ex.img[0]) ? 1 : 0; im.src = ex.img[f]; },
@@ -3244,7 +3552,7 @@ try {
         : (timed ? 'Your longest time. It also updates itself the moment you tick a longer one.' : 'The heaviest weight you have ticked for a working set (warm-ups don\'t count). It also rises by itself the moment you tick a heavier set.');
       const est = k === 'orm' && !xd.orm && ex.track === 'weight' && repsOn() ? recordsFor(id).e : null, estV = est ? Math.round(est.v * 2) / 2 : 0;     // 1.36 (8)
       openSheet(`<h2>${title} — ${esc(ex.name)}</h2>
-        <div class="row"><input class="input" id="maxIn" type="number" inputmode="decimal" step="any" value="${xd[k] || estV || ''}" placeholder="0" style="font-size:24px;font-weight:800"><span class="muted">${timed ? 'min' : unit()}</span></div>
+        ${fl({ id: 'maxIn', label: timed ? 'Time' : 'Weight', kind: 'num', value: xd[k] || estV || '', suffix: timed ? 'min' : unit(), ph: '0' })}
         <p class="xs dim mt8">${hint}${estV ? ` It starts on GymDay's estimate, ${fmtW(estV)} ${unit()} from ${fmtW(est.w)} × ${est.r}: change it to what you really lifted.` : ''}</p>
         <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="saveMax" data-id="${id}" data-k="${k}">Save</button></div>`,
         () => { const i = $('#maxIn'); i.focus(); i.select(); i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.saveMax({ dataset: { id, k } }); }); });
@@ -3301,17 +3609,17 @@ try {
     },
     customEx() {
       openSheet(`<h2>Custom exercise</h2>
-        <div class="field"><label class="lbl">Name</label><input class="input" id="cxName" placeholder="e.g. Landmine press"></div>
-        <div class="field"><label class="lbl">Body part</label><select class="input" id="cxGroup">${S.GROUPS.map(g => `<option>${g}</option>`).join('')}</select></div>
+        ${fl({ id: 'cxName', label: 'Name', ph: 'e.g. Landmine press' })}
+        ${fl({ id: 'cxGroup', label: 'Body part', kind: 'select', options: S.GROUPS.map(g => `<option>${g}</option>`).join('') })}
         <div class="field"><label class="lbl">Muscles it works <span class="xs dim">(tap once: main · twice: helps)</span></label><div class="chips cx-mus" id="cxMusP">${CX_MUS.map(m => `<button class="chip" data-act="cxMus" data-v="${esc(m)}" aria-pressed="false">${esc(m)}</button>`).join('')}</div>
-          <div class="xs dim mt4">Main ones count in full on Muscles, ones it helps count half.</div>
-          <input class="input mt8" id="cxMus" placeholder="More main muscles, with commas"></div>
-        <div class="field"><label class="lbl">Equipment</label><select class="input" id="cxEquip">${S.EQUIP.map(g => `<option>${g}</option>`).join('')}</select></div>
-        <div class="field"><label class="lbl">How to log it</label><select class="input" id="cxTrack"><option value="weight">weight × reps</option><option value="bw">bodyweight (reps, optional added weight)</option><option value="time">time (minutes)</option></select></div>
+          <div class="xs dim mt4">Main ones count in full on Muscles, ones it helps count half.</div></div>
+        ${fl({ id: 'cxMus', label: 'More main muscles', ph: 'Separate them with commas' })}
+        ${fl({ id: 'cxEquip', label: 'Equipment', kind: 'select', options: S.EQUIP.map(g => `<option>${g}</option>`).join('') })}
+        ${fl({ id: 'cxTrack', label: 'How to log it', kind: 'select', options: '<option value="weight">weight × reps</option><option value="bw">bodyweight (reps, optional added weight)</option><option value="time">time (minutes)</option>' })}
         <div class="row"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="customExSave">Add</button></div>`, () => $('#cxName').focus());
     },
     customExSave() {
-      const name = $('#cxName').value.trim(); if (!name) { toast('Give it a name'); return; }
+      const name = $('#cxName').value.trim(); if (!name) { fieldErr('cxName', 'Give it a name.'); return; }
       const picked = $$('#cxMusP .chip.on').map(b => b.dataset.v), mus = [...new Set(picked.concat($('#cxMus').value.split(',').map(s => s.trim()).filter(Boolean)))];
       const helps = $$('#cxMusP .chip.on2').map(b => b.dataset.v).filter(m => !mus.includes(m));
       D.customEx.push({ id: 'c-' + S.uid(), name, group: $('#cxGroup').value, primary: mus.length ? mus : [$('#cxGroup').value], secondary: helps, equip: $('#cxEquip').value, tip: '', mine: true, track: $('#cxTrack').value, alt: [], img: [], steps: [] });
@@ -3462,6 +3770,12 @@ try {
       const x = it.sets.pop(); S.save(); refreshSx(i);
       if (x && (x.done || (x.w != null && x.w !== '') || (x.r != null && x.r !== ''))) undo(`Set ${it.sets.length + 1} removed`, () => { if (curSession() !== s) return; it.sets.push(x); S.save(); refreshSx(i); });
     },
+    // 1.62 (11): swipe a set: delete this one (any set but the only one), with a way back
+    setDelAt(el) {
+      const s = curSession(), i = +el.dataset.si, r = +el.dataset.ri, it = s && s.items[i]; if (!it || it.sets.length <= 1 || !it.sets[r]) return;
+      const x = it.sets.splice(r, 1)[0]; S.save(); refreshSx(i);
+      undo(`Set ${r + 1} removed`, () => { if (curSession() !== s) return; it.sets.splice(Math.min(r, it.sets.length), 0, x); S.save(); refreshSx(i); });
+    },
     unskipEx(el) { const s = curSession(); const it = s && s.items[+el.dataset.i]; if (!it) return; it.skipped = false; S.save(); refreshSx(+el.dataset.i); },
     sxMenu(el) {
       const s = curSession(); const i = +el.dataset.i; const it = s && s.items[i]; if (!it) return;
@@ -3471,7 +3785,7 @@ try {
         <button class="btn block" data-act="sxMove" data-i="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>▲&nbsp; Move up</button>
         <button class="btn block" data-act="sxMove" data-i="${i}" data-dir="1" ${i === s.items.length - 1 ? 'disabled' : ''}>▼&nbsp; Move down</button>
         <button class="btn block" data-act="sxSwap" data-i="${i}">⇄&nbsp; Swap for another exercise</button>
-        <button class="btn danger block" data-act="sxRemove" data-i="${i}">✕&nbsp; Remove from this workout</button></div>`);
+        <button class="btn danger block" data-act="sxRemove"${TOKA} data-i="${i}">✕&nbsp; Remove from this workout</button></div>`);
     },
     sxInfo(el) { closeSheet(); go('exercise', { id: el.dataset.id }); },
     sxMove(el) {
@@ -3517,7 +3831,7 @@ try {
     saveSession() { saveSession(); },
     pauseToggle() { const a = D.active; if (!a || inEdit()) return; if (a.pauseAt) { resumeWorkout(); toast('Carrying on'); } else { pauseWorkout(); toast('Paused'); } S.save(true); rerender(); },
     discard() {
-      openSheet(`<h2>Discard this workout?</h2><p class="muted">Nothing from it will be saved.</p><div class="row mt16"><button class="btn grow" data-act="closeSheet">Keep it</button><button class="btn danger grow" data-act="discardYes">Discard</button></div>`);
+      openSheet(`<h2>Discard this workout?</h2><p class="muted">Nothing from it will be saved.</p><div class="row mt16"><button class="btn grow" data-act="closeSheet">Keep it</button><button class="btn danger grow" data-act="discardYes"${TOKA}>Discard</button></div>`);
     },
     discardYes() { restoreTops(D.active); D.active = null; S.save(true); if (S.isAndroid) window.Android.keepAwake(false); closeSheet(); setRoot('days'); toast('Workout discarded'); },
     openSession(el) { closeSheet(); go('sessionDetail', { id: el.dataset.id }); },
@@ -3585,6 +3899,12 @@ try {
     },
     editSession(el) { go('sessionEdit', { id: el.dataset.id }); },
     deleteSession(el) { ACT.deleteSessionYes(el); },
+    // 1.62 (11): swipe a row in History: it goes where it is (the list stays), with a way back
+    sessionDelQuick(el) {
+      const x = D.sessions.find(s => s.id === el.dataset.id); if (!x) return;
+      D.sessions = D.sessions.filter(s => s.id !== x.id); S.save(true); rerender();
+      undo(`${x.dayName || 'Workout'} of ${fmtDate(x.start)} deleted`, () => { if (D.sessions.some(s => s.id === x.id)) return; D.sessions.push(x); D.sessions.sort((a, b) => a.start - b.start); S.save(true); rerender(); });
+    },
     deleteSessionYes(el) {
       const x = D.sessions.find(s => s.id === el.dataset.id); if (!x) return;
       D.sessions = D.sessions.filter(s => s.id !== x.id); S.save(true); closeSheet(); setRoot('history');
@@ -3616,10 +3936,10 @@ try {
     },
     reset() {
       openSheet(`<h2>Delete everything?</h2><p class="muted">Days, workout history, max weights, notes and photos${window.Cloud && window.Cloud.signedIn() ? ' — on this phone <b>and in your account</b>, so they disappear from your other devices and your clubs too' : ''}. This cannot be undone — export a backup first if you're not sure.</p>
-        <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="resetYes">Delete all</button></div>`);
+        <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="resetYes"${TOKA}>Delete all</button></div>`);
     },
     // signed in: the delete also reaches the account and other devices; signed out: only this phone is emptied
-    resetYes() { if (window.Cloud && window.Cloud.signedIn()) S.resetAll(); else S.wipeLocal(); closeSheet(); setRoot('days'); toast('All data deleted'); },
+    resetYes() { if (window.Cloud && window.Cloud.signedIn()) S.resetAll(); else S.wipeLocal(); if (window.CloudUI && window.CloudUI.forgetLast) window.CloudUI.forgetLast(); closeSheet(); setRoot('days'); toast('All data deleted'); },          // 1.62: "all of it" takes the remembered sign-in email too
   };
   window.onBackupImported = function (json) {
     try { S.importJSON(json); setRoot('days'); toast('Backup restored'); }
@@ -3666,7 +3986,7 @@ try {
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
     const fn = ACT[el.dataset.act];
-    if (fn) { e.preventDefault(); fn(el, e); }
+    if (fn) { e.preventDefault(); if (!guardOk(el)) return; fn(el, e); }
   });
   // 1.35.2: on iPhone (WebKit) a tap becomes a click only on an element that is, or sits inside, something with a click listener of
   // its own; the taps are handled on document, which doesn't count, so a tappable card, row or exercise (a div, not a button) did
@@ -3790,7 +4110,72 @@ try {
     const id = el.dataset.ex, m = D.settings.dbPair && typeof D.settings.dbPair === 'object' ? D.settings.dbPair : (D.settings.dbPair = {});
     m[id] = el.dataset.v === '1' ? 1 : 0; S.save(true); rerender(); toast(m[id] ? 'Total lifted counts both dumbbells' : 'Total lifted counts one dumbbell');
   };
-  window.App = { liftNote, sessStat, trackCols, weekDaysLeft, firstWeekShort, e1rm, okForE, saveSession, quick, quickState, pauseWorkout, resumeWorkout, fmtTimer, 
+  // 1.62 (25, 28): a wrong box says so right under itself. fieldErr(id, text) marks the box and its .fl frame, writes the words into
+  // the <p class="fl-msg" role="alert"> that follows the frame (made when the form has none), ties the two together for a screen
+  // reader and puts the cursor in the box. fieldOk(id) takes it all away again; so does the next thing typed or picked in the box.
+  const fieldEl = id => (typeof id === 'string' ? document.getElementById(id) : id);
+  const fieldBox = el => el.classList.contains('fl-group') ? el : (el.closest('.fl') || el.closest('.field') || el.parentNode);
+  const isCtl = el => /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);          // a group of chips (.fl-group) is not a control itself
+  // the box of a row of boxes (.fl-row > .grow > .fl) keeps its message under the whole row, where there is room to read it
+  // where the message goes: side by side boxes (a pair, a grid, a box with a button) get it under the whole row so it has the full width;
+  // a box that has the whole width (big text stacks them) gets it right under itself
+  const wideAs = (a, b) => a.getBoundingClientRect().width >= b.getBoundingClientRect().width * 0.9;
+  const msgHost = box => {
+    const g = box.parentNode, r = g && g.parentNode;
+    if (g && g.classList.contains('fl-grid')) return wideAs(box, g) ? box : g;
+    return g && r && g.classList.contains('grow') && r.classList.contains('fl-row') && !wideAs(g, r) ? r : box;
+  };
+  function msgOf(el, box, create) {
+    const host = msgHost(box), inRow = host !== box;
+    let msg = el.id ? document.getElementById(el.id + 'Msg') : null;
+    if (!msg && !inRow) { const n = box.nextElementSibling; if (n && n.classList.contains('fl-msg')) msg = n; }
+    if (!msg && create) {
+      msg = document.createElement('p'); msg.className = 'fl-msg'; msg.setAttribute('role', 'alert'); msg.id = (el.id || 'fld') + 'Msg';
+      let at = host; while (inRow && at.nextElementSibling && at.nextElementSibling.classList.contains('fl-msg')) at = at.nextElementSibling;
+      host.parentNode.insertBefore(msg, at.nextSibling);
+    }
+    return msg;
+  }
+  function fieldErr(id, text, o) {
+    const el = fieldEl(id); if (!el) return false;
+    const box = fieldBox(el); box.classList.add('err'); if (isCtl(el)) el.setAttribute('aria-invalid', 'true');
+    const msg = msgOf(el, box, true);
+    if (!msg.id) msg.id = (el.id || 'fld') + 'Msg';
+    msg.textContent = text; msg.hidden = false;
+    el.setAttribute('aria-describedby', msg.id);
+    const dt = el.closest && el.closest('details'); if (dt && !dt.open) dt.open = true;          // a box inside a folded "More" must be seen
+    const f = isCtl(el) ? el : (el.querySelector('button, input, select, textarea') || el);
+    if (!(o && o.focus === false) && document.activeElement !== f) { try { f.focus(); } catch (e) { /* a box that cannot take the cursor */ } }
+    try { if (!(o && o.focus === false)) { if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); if (msg.scrollIntoView) msg.scrollIntoView({ block: 'nearest' }); } } catch (e) { /* old WebView */ }
+    return true;
+  }
+  function fieldErrs(list) { let first = true; (list || []).forEach(([id, text]) => { if (fieldErr(id, text, { focus: first })) first = false; }); return !first; }
+  function fieldOk(id) {
+    const el = fieldEl(id); if (!el) return;
+    const box = fieldBox(el); box.classList.remove('err'); el.removeAttribute('aria-invalid');
+    const msg = msgOf(el, box, false);
+    if (msg) { if (el.getAttribute('aria-describedby') === msg.id) el.removeAttribute('aria-describedby'); msg.hidden = true; msg.textContent = ''; }
+  }
+  const fieldTouched = e => { const t = e.target; if (t && t.getAttribute && t.getAttribute('aria-invalid') === 'true') fieldOk(t); };
+  document.addEventListener('input', fieldTouched); document.addEventListener('change', fieldTouched);
+  /** 1.62 (25): one box with its label inside (.fl). fl({ id, label, kind: 'text' | 'num' | 'select' | 'area' | 'date' | 'time', value, ph (an example, shown
+      only while the box has the cursor), bind (data-bind), attrs (more attributes, as html), options (the html of a select's options), suffix (a unit at the
+      right), mode ('decimal' or 'numeric' for a number), cls }). The words of an error come under it from fieldErr (made on the spot when the form has none). */
+  function fl(o) {
+    const id = o.id, kind = o.kind || 'text', common = `class="input${o.inCls ? ' ' + o.inCls : ''}" id="${id}"${o.bind ? ` data-bind="${o.bind}"` : ''}${o.attrs ? ' ' + o.attrs : ''}`;
+    const ph = ` placeholder="${o.ph != null ? esc(o.ph) : ' '}"`;
+    let ctl;
+    if (kind === 'select') ctl = `<select ${common}>${o.options || ''}</select>`;
+    else if (kind === 'area') ctl = `<textarea ${common}${ph}>${esc(o.value == null ? '' : o.value)}</textarea>`;
+    else {
+      const type = kind === 'num' ? 'number' : kind === 'date' ? 'date' : kind === 'time' ? 'time' : (o.type || 'text');
+      const mode = kind === 'num' ? ` inputmode="${o.mode || 'decimal'}"${o.mode === 'numeric' ? '' : ' step="any"'}` : '';
+      ctl = `<input ${common} type="${type}"${mode}${ph}${o.value != null && o.value !== '' ? ` value="${esc(o.value)}"` : ''}>`;
+    }
+    return `<div class="fl${o.suffix && String(o.suffix).length <= 2 ? ' fl-s' : ''}${o.cls ? ' ' + o.cls : ''}">${ctl}<label for="${id}">${esc(o.label)}</label>${o.suffix ? `<span class="fl-suffix">${esc(o.suffix)}</span>` : ''}</div>`;
+  }
+
+  window.App = { tok: TOKA, guardOk, tick162: TICK162, fl, fieldErr, fieldErrs, fieldOk, liftNote, sessStat, trackCols, weekDaysLeft, firstWeekShort, e1rm, okForE, saveSession, quick, quickState, setWords, pauseWorkout, resumeWorkout, fmtTimer, 
     VIEWS, ACT, $, $$, esc, go, back, setRoot, render, rerender, openSheet, closeSheet, later,
     clockOf, fmtDate, fmtClock, fmtDur, setsSummary, fmtW, fmtBig, num, unit, repsOn, thumb, weekStartOf, doneIn, recordsFor, whenText, sinceText, refreshSx, curSession, inEdit,
     MONTHS_LONG, afterRender: null,
@@ -3950,7 +4335,7 @@ try {
     [/\blats?\b|trap|rhomboid|back|erector|teres|neck/i, 'Back'], [/quad|thigh/i, 'Quads'], [/hamstring/i, 'Hamstrings'], [/glute|hip/i, 'Glutes'], [/calf|calves|soleus|shin/i, 'Calves'], [/\babs?\b|core|oblique/i, 'Core']];
   function areasOf(name) {
     const k = String(name || '').trim().toLowerCase(); if (!k) return [];
-    if (NAMES[k]) return NAMES[k];
+    if (Object.prototype.hasOwnProperty.call(NAMES, k)) return NAMES[k];          // 1.62 (A4): "constructor" is not a muscle
     for (const [re, g] of GUESS) if (re.test(k)) return inGroup(g);
     return [];
   }
@@ -4282,23 +4667,69 @@ try {
     if (!g) return `<div class="card" id="goalCard"><div class="row"><div class="grow"><h3>Goal</h3><div class="xs muted mt4">Pick a weight to work towards.</div></div><button class="btn sm" data-act="goalSet" data-id="${ex.id}">Set a goal</button></div></div>`;
     return `<div class="card" id="goalCard"><div class="row"><h3 class="grow">Goal: ${A.fmtW(g.w)} ${A.unit()}${g.by ? ` <span class="xs muted" style="font-weight:400">by ${dm(g.by)}</span>` : ''}</h3><button class="btn sm ghost" data-act="goalSet" data-id="${ex.id}">Change</button></div>${goalBar(g, topOf(ex.id))}${window.Patterns && window.Patterns.liftLine(ex.id) ? `<p class="xs muted mt8 goal-eta">${window.Patterns.liftLine(ex.id)}</p>` : ''}</div>`;
   }
+  // 1.63 (spec 9): "In 12 weeks": where the heaviest set could be, as a likely range (Patterns.liftRange replays the log 2,000 times)
+  const rgW = v => A.fmtW(v);
+  function rangeChart(ex, r) {
+    const W = 320, H = 150, L = 8, R = 8, T = 10, B = 20, u = r.unit, now = r.now, t0 = now - 56 * DAY, t1 = r.last + 84 * DAY;
+    const vals = r.dots.map(p => p.v).concat(r.wk.map(w => w.lo), r.wk.map(w => w.hi), [r.startR]);
+    const tk = A.ticks3(Math.min(...vals), Math.max(...vals), false), lo = tk[0], hi = tk[2], span = hi - lo || 1;
+    const x = t => L + (W - L - R) * ((t - t0) / (t1 - t0)), y = v => T + (H - T - B) * (1 - (v - lo) / span), f = v => String(Math.round(v * 100) / 100);
+    const at = [{ t: r.last, lo: r.start, mid: r.start, hi: r.start }].concat(r.wk.map(w => ({ t: r.last + w.w * 7 * DAY, lo: w.lo, mid: w.mid, hi: w.hi })));
+    const up = at.map(p => `${x(p.t).toFixed(1)},${y(p.hi).toFixed(1)}`), dn = at.slice().reverse().map(p => `${x(p.t).toFixed(1)},${y(p.lo).toFixed(1)}`);
+    const pts = r.dots.map(p => [x(p.t), y(p.v), A.fmtDate(p.t), `${rgW(p.v)} ${u}`]).concat(r.wk.map((w, i) => [x(r.last + w.w * 7 * DAY), y(w.mid), `In ${w.w} weeks`, r.one && i === 2 ? `about ${rgW(w.mid)} ${u}` : `${rgW(w.lo)} to ${rgW(w.hi)} ${u}`]));
+    const lastDot = r.dots[r.dots.length - 1];
+    return A.withY(`<svg class="chart rg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Your heaviest sets over the last 8 weeks, then where they could be in 12 weeks: ${r.one ? 'about ' + rgW(r.mid) : rgW(r.lo) + ' to ' + rgW(r.hi)} ${u}`)}"${A.ptsAttr(pts)}>${A.gridY(tk, y, L, W - R)}
+      <line class="rg-now" x1="${x(now).toFixed(1)}" x2="${x(now).toFixed(1)}" y1="${T}" y2="${H - B}"/>
+      <polygon class="rg-band" points="${up.concat(dn).join(' ')}"/>
+      <polyline class="rg-mid" fill="none" points="${at.map(p => `${x(p.t).toFixed(1)},${y(p.mid).toFixed(1)}`).join(' ')}"/>
+      ${r.dots.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${p === lastDot ? 4.5 : 3}" fill="${p === lastDot ? 'var(--accent)' : 'var(--bg2)'}" stroke="var(--accent)" stroke-width="2"/>`).join('')}
+      <text x="${L}" y="${H - 4}" font-size="11" fill="var(--dim)">${esc(dm(t0))}</text><text x="${x(now).toFixed(1)}" y="${H - 4}" font-size="11" fill="var(--dim)" text-anchor="middle">Today</text><text x="${W - R}" y="${H - 4}" font-size="11" fill="var(--dim)" text-anchor="end">${esc(dm(t1))}</text>
+      </svg>`, tk, y, H, v => f(v), 'mt8');
+  }
+  function rangeCard(ex) {
+    if (window.__v163 === false || !ex || ex.track !== 'weight' || !window.Patterns || !window.Patterns.liftRange) return '';
+    const r = window.Patterns.liftRange(ex.id); if (r.kind === 'none') return '';
+    const head = `<div class="row"><h3 class="grow">In 12 weeks</h3></div>`;
+    if (r.kind === 'few') return `<div class="card rg-card" id="rangeCard">${head}<p class="small muted mt8">Do this exercise in 6 workouts over 4 weeks and GymDay will show where it could be in 12 weeks.</p></div>`;
+    if (r.kind === 'old') return `<div class="card rg-card" id="rangeCard">${head}<p class="small muted mt8">This was last done on ${esc(dm(r.last))}, so there is nothing recent to go on. Do it again and GymDay will show where it could be in 12 weeks.</p></div>`;
+    const u = r.unit, g = r.goal;
+    const head2 = r.one ? (r.flat ? `At this pace it stays around <b>${rgW(r.mid)} ${u}</b>` : r.down ? `At this pace it slips to about <b>${rgW(r.mid)} ${u}</b>` : `Likely about <b>${rgW(r.mid)} ${u}</b>`)
+      : r.flat ? `At this pace it stays around <b>${rgW(r.mid)} ${u}</b>` : r.down ? `At this pace it slips to about <b>${rgW(r.mid)} ${u}</b>` : `Likely <b>${rgW(r.lo)} to ${rgW(r.hi)} ${u}</b>, most likely about <b>${rgW(r.mid)}</b>`;
+    const sub = !r.one && (r.flat || r.down) ? `<p class="small muted mt4">Likely ${rgW(r.lo)} to ${rgW(r.hi)} ${u}, most likely about ${rgW(r.mid)}.</p>` : '';
+    const goalLine = g ? `<p class="small mt8 rg-goal">${g.tens <= 0 ? 'Hardly any runs' : g.tens >= 10 ? 'Nearly every run' : `About <b>${g.tens} in 10</b> runs`} ${g.tens >= 10 ? 'reaches' : 'reach'} <b>${rgW(g.w)} ${u}</b> by ${g.by ? esc(dm(g.by)) : 'then'}.</p>` : '';
+    return `<div class="card rg-card" id="rangeCard">${head}<p class="rg-big mt8">${head2}</p>${sub}${rangeChart(ex, r)}${goalLine}<p class="xs muted mt8">A range, not a promise: it replays how your heaviest set and your gaps between workouts went, 2,000 times.</p><button class="btn sm ghost mt8" data-act="rangeHow" data-id="${esc(ex.id)}">How this is worked out</button></div>`;
+  }
+  ACT.rangeHow = el => {
+    const ex = S.getEx(el.dataset.id), r = ex && window.Patterns ? window.Patterns.liftRange(ex.id) : null; if (!r || r.kind !== 'range') return;
+    const u = r.unit, wk = n => Math.round(n / 7);
+    A.openSheet(`<div class="here-h"><span class="here-ic" aria-hidden="true">📈</span><h2>In 12 weeks</h2></div>
+      <p class="small">GymDay took the heaviest working set of each of your <b>${r.n} workouts</b> with ${esc(ex.name)} from ${esc(dm(r.first))} to ${esc(dm(r.last))}. Your latest is <b>${rgW(r.start)} ${u}</b>.</p>
+      <p class="small mt8">Then it played the next 12 weeks forward <b>2,000 times</b>. Each time it keeps adding a gap between workouts and a change in weight, both picked from your own log (a typical gap here is about ${Math.max(1, Math.round(r.how.gap))} day${Math.round(r.how.gap) === 1 ? '' : 's'}, and the changes run from ${rgW(Math.round(r.how.chgLo * 100) / 100)} to ${rgW(Math.round(r.how.chgHi * 100) / 100)} ${u}). It never goes under 70% or over 160% of where you are now.</p>
+      <p class="small mt8">The range is the middle 8 of every 10 runs, rounded to ${rgW(r.step)} ${u}. "Most likely" is the middle run. The same log gives the same numbers every time you look.</p>
+      <p class="small muted mt8">It cannot know about a rest week, an injury, a new plan or a bad month. Use it as a rough guide. Nothing here leaves your phone.</p>
+      <div class="row mt16"><button class="btn primary grow" data-act="closeSheet">Got it</button></div>`);
+  };
   ACT.goalSet = el => {
     const id = el.dataset.id, ex = S.getEx(id); if (!ex) return; const g = (D.ex[id] || {}).goal, now = new Date();
     const iso = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
     A.openSheet(`<h2>Goal for ${esc(ex.name)}</h2>
-      <div class="field"><label class="lbl">Weight to reach (${A.unit()})</label><input class="input" id="goalW" type="number" inputmode="decimal" step="any" value="${g ? A.fmtW(g.w) : ''}" placeholder="e.g. 80" style="font-size:22px;font-weight:800"></div>
-      <div class="field"><label class="lbl">By when (optional)</label><input class="input" id="goalBy" type="date" min="${iso(now)}" value="${g && g.by ? iso(g.by) : ''}"></div>
+      ${A.fl({ id: 'goalW', label: 'Weight to reach', kind: 'num', value: g ? A.fmtW(g.w) : '', suffix: A.unit(), ph: 'e.g. 80' })}
+      ${A.fl({ id: 'goalBy', label: 'By when (optional)', kind: 'date', value: g && g.by ? iso(g.by) : '', attrs: `min="${iso(now)}"`, cls: 'up' })}
       <p class="xs dim mb12">Your heaviest logged set so far: ${topOf(id) ? A.fmtW(topOf(id)) + ' ' + A.unit() : 'none yet'}.</p>
       <div class="row"><button class="btn grow" data-act="${g ? 'goalDel' : 'closeSheet'}" data-id="${id}">${g ? 'Remove goal' : 'Cancel'}</button><button class="btn primary grow" data-act="goalSave" data-id="${id}">Save</button></div>`);
   };
   ACT.goalSave = el => {
-    const w = A.num($('#goalW').value), by = $('#goalBy').value; if (!(w > 0)) { toast('Type the weight you want to reach'); return; }
+    const w = A.num($('#goalW').value), by = $('#goalBy').value; if (!(w > 0)) { A.fieldErr('goalW', 'Type the weight you want to reach.'); return; }
     const xd = S.exData(el.dataset.id), old = xd.goal;
     xd.goal = { w, from: old && old.w === w ? old.from : topOf(el.dataset.id), at: Date.now() };
     if (by) { const [y, m, d] = by.split('-').map(Number); xd.goal.by = new Date(y, m - 1, d, 23, 59).getTime(); }
     S.save(); A.closeSheet(); A.rerender(); toast('Goal saved');
   };
-  ACT.goalDel = el => { const xd = S.exData(el.dataset.id); delete xd.goal; S.save(); A.closeSheet(); A.rerender(); toast('Goal removed'); };
+  ACT.goalDel = el => {
+    const id = el.dataset.id, xd = S.exData(id), was = xd.goal; delete xd.goal; S.save(); A.closeSheet(); A.rerender();
+    const back = () => { const x = S.exData(id); if (!x.goal && was) { x.goal = was; S.save(true); A.rerender(); } };      // 1.62 (12): with a way back
+    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Goal removed', back); else toast('Goal removed');
+  };
   const goalIds = () => Object.keys(D.ex).filter(id => D.ex[id].goal && S.getEx(id));
   function goalsHome() {
     const ids = goalIds(); if (!ids.length) return '';
@@ -4339,7 +4770,7 @@ try {
     html() {
       const list = (D.body || []).slice().sort((a, b) => b.t - a.t);
       let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Body weight</h1><div class="sub">${list.length ? plural(list.length, 'entry').replace('entrys', 'entries') : 'Only you see this'}</div></div></div>
-        <div class="card"><div class="row"><input class="input grow" id="bodyIn" type="text" inputmode="decimal" autocomplete="off" placeholder="Today's weight in ${A.unit()}" enterkeyhint="done"><button class="btn primary" data-act="bodyAdd">Add</button></div>
+        <div class="card"><div class="row fl-row"><div class="grow">${A.fl({ id: 'bodyIn', label: 'Today’s weight', suffix: A.unit(), attrs: 'inputmode="decimal" autocomplete="off" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="bodyAdd">Add</button></div>
         ${window.Health && window.Health.weightButton ? window.Health.weightButton() : ''}</div>`;
       if (list.length >= 2) {
         const pts = list.slice(0, 60).reverse(), tk = A.ticks3(Math.min(...pts.map(p => p.kg)), Math.max(...pts.map(p => p.kg)), true), lo = tk[0], hi = tk[2], span = hi - lo || 1, W = 320, H = 120;      // 1.33: round numbers on the left
@@ -4351,7 +4782,7 @@ try {
       }
       // 1.39 (64): two weigh-ins on one day each say their time (both said "Today")
       const dk = t => new Date(t).toDateString(), nOn = {}; list.forEach(b => { nOn[dk(b.t)] = (nOn[dk(b.t)] || 0) + 1; });
-      if (list.length) h += `<div class="card">${list.map(b => `<div class="list-item"><div class="grow"><div class="small" style="font-weight:600">${A.fmtW(b.kg)} ${A.unit()}</div><div class="xs muted">${A.fmtDate(b.t)}${nOn[dk(b.t)] > 1 ? ' · ' + A.fmtClock(b.t) : ''}${b.src ? ' · from Health Connect' : ''}</div></div><button class="ib x" data-act="bodyDel" data-id="${esc(b.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`;
+      if (list.length) h += `<div class="card">${list.map(b => `<div class="list-item wi162"><div class="grow"><div class="small" style="font-weight:600">${A.fmtW(b.kg)} ${A.unit()}</div><div class="xs muted">${A.fmtDate(b.t)}${nOn[dk(b.t)] > 1 ? ' · ' + A.fmtClock(b.t) : ''}${b.src ? ' · from Health Connect' : ''}</div></div><button class="ib x" data-act="bodyDel" data-id="${esc(b.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`;
       else h += `<div class="empty"><p>Add your weight now and then to see how it moves.</p></div>`;
       return h;
     },
@@ -4365,7 +4796,7 @@ try {
     D.body.push(e); S.save(true); return true;
   }
   ACT.openBody = () => A.go('body');
-  ACT.bodyAdd = () => { const raw = (($('#bodyIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 0)) { toast(raw ? `That isn't a weight. Type it in ${A.unit()}, like ${A.unit() === 'lb' ? '160' : '72.5'}` : 'Type your weight first'); return; } if (v > (A.unit() === 'lb' ? 1100 : 500)) { toast(`${A.fmtW(v)} ${A.unit()} is more than anyone weighs. Check the number.`); return; } addWeight(v, Date.now()); A.rerender(); toast('Added'); };
+  ACT.bodyAdd = () => { const raw = (($('#bodyIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 0)) { A.fieldErr('bodyIn', raw ? `That isn't a weight. Type it in ${A.unit()}, like ${A.unit() === 'lb' ? '160' : '72.5'}.` : 'Type your weight first.'); return; } if (v > (A.unit() === 'lb' ? 1100 : 500)) { A.fieldErr('bodyIn', `${A.fmtW(v)} ${A.unit()} is more than anyone weighs. Check the number.`); return; } addWeight(v, Date.now()); A.rerender(); toast('Added'); };
   ACT.bodyDel = el => { const b = (D.body || []).find(x => x.id === el.dataset.id); if (!b) return; D.body = D.body.filter(x => x !== b); S.save(true); A.rerender();
     if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Weigh-in removed', () => { if (!(D.body || []).includes(b)) { (D.body = D.body || []).push(b); D.body.sort((x, y) => x.t - y.t); S.save(true); A.rerender(); } }); else toast('Removed'); };
 
@@ -4423,6 +4854,7 @@ try {
     return `<div id="extrasCard"><p class="small dim" style="margin:0 4px 12px">${only === 'food' ? 'What the Food tab counts, shows and remembers. Each one says what it does.' : 'Switch on the extras you want. Each one says what it does.'}</p>${grouped(`
       ${sw('optSchedule', st.schedule, 'Weekly schedule', 'Give each weekday a day; the Today page shows what is on today')}
       ${st.schedule ? `<div class="sched">${[1, 2, 3, 4, 5, 6, 0].map(n => `<div class="row"><span class="small" style="width:92px">${WD[n]}</span><select class="input grow" data-bind="schedDay" data-n="${n}"><option value="">Rest</option>${D.days.map(d => `<option value="${d.id}" ${wk[n] === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}
+      ${window.WeekSim && window.__v163 !== false ? `<div class="ws-try"><button class="linkish" data-act="weekSimOpen">Try a week ›</button></div>` : ''}
       ${sw('optPlans', st.plans, 'Ready-made plans', 'Adds a Plans button above your days on the Today page')}
       ${window.Extras ? window.Extras.settingsRows() : ''}
       ${(window.SettingsRows || []).map(f => f()).join('')}
@@ -4457,7 +4889,7 @@ try {
   let tourI = 0;
   const askWatch = () => !!window.Watch && !window.Watch.answered();
   function tourSheet() {
-    const n = TOUR.length + (askWatch() || tourI === TOUR.length ? 1 : 0), dots = `<div class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i === tourI ? 'on' : ''}"></i>`).join('')}</div>`;
+    const n = TOUR.length + (askWatch() || tourI === TOUR.length ? 1 : 0), dots = A.steps162 ? A.steps162('tour', tourI, n) : `<div class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i === tourI ? 'on' : ''}"></i>`).join('')}</div>`;      // 1.62 (8): joined by a line that fills
     if (tourI >= TOUR.length) {
       A.openSheet(`<div class="tour" id="tourWatch"><div class="big">⌚</div><h2>Do you wear a smartwatch?</h2><p class="muted">GymDay can bring in your sleep, heart rate and steps from a watch or band. No watch? Those parts stay out of your way. You can change this in Settings.</p>${dots}</div>
         <div class="row mt16"><button class="btn grow" data-act="tourWatch" data-v="0">No watch</button><button class="btn primary grow" data-act="tourWatch" data-v="1">Yes, I have one</button></div>`);
@@ -4541,11 +4973,13 @@ try {
     let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
+  let csvOnly = null;          // 1.62 (15): the workouts ticked in History (a Set of ids); null = all of them
   function historyCsv() {
-    const p2 = n => String(n).padStart(2, '0'), rows = [];
+    const p2 = n => String(n).padStart(2, '0'), rows = [], only = csvOnly;
     const head = ['Date', 'Start time', 'Day', 'Exercise', 'Body part', 'Set', `Weight (${A.unit()})`, 'Reps', 'Minutes', 'Km or level', 'Set time (seconds)', 'Gym time (minutes)'];
     let sets = 0, workouts = 0;
     for (const s of D.sessions.slice().sort((a, b) => a.start - b.start)) {              // oldest first
+      if (only && !only.has(s.id)) continue;
       const d = new Date(s.start), date = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, time = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
       const gym = Math.round(S.gymMs(s) / 60000); let any = false;
       for (const it of (s.items || [])) {
@@ -4574,8 +5008,9 @@ try {
       ${NB ? `<div class="row mt16"><button class="btn primary grow" data-act="sheetShare">Share</button><button class="btn grow" data-act="sheetSave">Save on this phone</button></div>
         <p class="xs dim mt8">Share sends it to Drive, WhatsApp, email or any other app, and keeps a copy in Downloads → GymDay.</p>`
         : `<button class="btn primary block mt16" data-act="sheetSave">Download the file</button>`}
-      <button class="btn block mt8" data-act="closeSheet">Cancel</button>`, null, () => { csvOut = null; });
+      <button class="btn block mt8" data-act="closeSheet">Cancel</button>`, null, () => { csvOut = null; csvOnly = null; });
   };
+  ACT.sheetExportOnly = ids => { csvOnly = new Set(ids); ACT.sheetExport(); if (!csvOut) csvOnly = null; };          // 1.62 (15): only the workouts ticked in History
   ACT.sheetShare = () => {
     if (!csvOut) return; let ok = false;
     try { ok = !!(NB && NB.shareFile && NB.shareFile(csvName(), 'text/csv', csvOut.text)); } catch (e) { }
@@ -4595,7 +5030,7 @@ try {
   };
 
   const summaryExtra = s => summaryExtra0(s) + sessionBody(s), detailExtra = s => sessionBody(s) + detailExtra0(s);
-  window.Insights = { exerciseBody, sessionBody, sessionSets, partsOf, exAreas, areaSets, bodies, monthStats, historyCsv, homeCards, goalCard, summaryExtra, detailExtra, settingsCard, autoFeel, feelHtml, addWeight, muscleStats };
+  window.Insights = { exerciseBody, sessionBody, sessionSets, partsOf, exAreas, areaSets, bodies, monthStats, historyCsv, homeCards, goalCard, rangeCard, summaryExtra, detailExtra, settingsCard, autoFeel, feelHtml, addWeight, muscleStats };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== live3d.js ==== */
@@ -5215,7 +5650,329 @@ try {
       ${(ex.secondary || []).length ? `<div class="tm-row"><i class="tm-dot blue" aria-hidden="true"></i><div><div class="tm-k">Also works</div>${named(ex.secondary)}</div></div>` : ''}</div>`;
   }
 
-  window.MuscleMenu = { MUS, tileFor, match, gridHtml, listHtml, listFor, listsFor, role, similar, similarHtml, clubHtml, musSets, targetNamesHtml, WORDS };
+  window.MuscleMenu = { MUS, tileFor, match, gridHtml, listHtml, listFor, listsFor, role, similar, similarHtml, clubHtml, musSets, targetNamesHtml, WORDS, useCounts };
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== exmean.js ==== */
+try {
+/* GymDay 1.63 · describe what you want: the exercise search that reads a sentence (exmean.js).
+   "upper chest no bench", "back with dumbbells", "legs at home", "triceps cable one arm", "posture", "abs no equipment", "pull no machine".
+   ExMean.parse(q) reads a search into parts: muscles wanted (or not), equipment wanted (or not), things an exercise needs (bench, rack,
+   pull-up bar, box, wall), a place (home), a kind (plyo, calisthenics), one side at a time, a goal (posture, bigger arms) and the words
+   it did not understand. ExMean.run(q, ctx) finds and puts in order the exercises that fit every part.
+   It takes over from the name search only when the search has a "no" word, a place, a goal, push / pull / legs, a kind, one side with
+   something else, or a muscle part that no exercise name has; or when the name search finds nothing and the words are understood.
+   A search that matches names well stays a name search (the words are one exercise's name; one muscle on its own is the muscle menu's).
+   The page (app.js) shows what was understood as chips under the search box; the cross on a chip leaves that part out (and the plus
+   puts it back). The order: what the exercise is mainly for first, then what it also works well; inside each, favourites, the ones
+   done most in the last 90 days, the gym's usual ones, the bigger lifts, then by name. */
+(function () {
+  const A = window.App, S = window.Store;
+  if (!A || !S) return;
+  const D = S.data;
+  const MM = () => window.MuscleMenu, BF = () => window.BodyFig;
+  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const sing = w => (w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^su]s$/.test(w) ? w.slice(0, -1) : w);          // as the name search does (app.js exSing)
+  const keyOf = t => norm(t).split(' ').filter(Boolean).map(sing).join(' ');
+  const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+  const list = s => s.split(',').map(x => x.trim()).filter(Boolean);
+
+  // ---------------- the words ----------------
+  const NEG = new Set(['no', 'without', 'not', 'except', 'excluding', 'avoid', 'minus']);
+  const SKIP = new Set(['a', 'an', 'the', 'any', 'much', 'more', 'of']);                          // between "no" and what it leaves out
+  const FILL = new Set(list('for, with, exercise, workout, move, something, good, best, great, top, that, this, those, these, hit, work, target, i, want, need, to, my, a, an, the, and, or, only, using, use, on, in, at, of, some, any, me, give, show, find, idea, stuff, please, can, do, you, what, day, get, make, gym, s, t, d, m, ll, ve, re').map(keyOf));
+  // equipment: [id, what the chip says, the words, how an exercise fits]
+  const EQ = [
+    ['barbell', 'Barbell', 'barbell, bb, bar, olympic bar, olympic barbell', { eq: ['Barbell'] }],
+    ['dumbbell', 'Dumbbells', 'dumbbell, db, dumbell, dumbel', { eq: ['Dumbbell'] }],
+    ['cable', 'Cable', 'cable, pulley, cable machine, cable station', { eq: ['Cable'] }],
+    ['machine', 'Machine', 'machine', { eq: ['Machine'] }],
+    ['smith', 'Smith machine', 'smith, smith machine, smith bar', { eq: ['Smith'] }],
+    ['bodyweight', 'Bodyweight', 'bodyweight, body weight, bw, bodyweight only', { eq: ['Bodyweight'] }],
+    ['freew', 'Free weights', 'free weight, free weights', { eq: ['Barbell', 'Dumbbell'] }],
+    ['kettlebell', 'Kettlebell', 'kettlebell, kb, kettle bell', { re: /\bkettlebell/ }],
+    ['band', 'Bands', 'band, resistance band, elastic band, loop band', { re: /\bbands?\b/ }],
+    ['rings', 'Rings', 'ring, gymnastic ring, gym ring', { re: /\brings?\b/ }],
+    ['ezbar', 'EZ bar', 'ez bar, ez curl bar, e z bar, ez', { re: /\bez\b/ }],
+    ['trapbar', 'Trap bar', 'trap bar, hex bar, hexbar', { re: /\b(trap|hex) bar\b/ }],
+    ['trx', 'TRX', 'trx, suspension trainer, suspension', { re: /\b(trx|suspension)\b/ }],
+    ['medball', 'Medicine ball', 'medicine ball, med ball, medball', { re: /\b(medicine|med) ball\b/ }],
+    ['swiss', 'Stability ball', 'stability ball, swiss ball, exercise ball, gym ball', { re: /\b(stability|swiss|exercise) ball\b|\bon a ball\b/ }],
+    ['sled', 'Sled', 'sled, prowler', { re: /\b(sled|prowler)\b/ }],
+    ['landmine', 'Landmine', 'landmine', { re: /\blandmine\b/ }],
+    ['plate', 'Plate', 'plate, weight plate', { re: /\bplates?\b/ }],
+  ];
+  // what an exercise needs, read once from its name and its first two steps (info() below); the last words only count after "no"
+  const NEED = [
+    ['bench', 'bench', 'bench, flat bench, incline bench, decline bench, preacher bench, weight bench', 'incline, decline, preacher'],
+    ['rack', 'rack', 'rack, squat rack, power rack, power cage, cage, squat stand', ''],
+    ['bar', 'pull-up bar', 'pull up bar, pullup bar, chin up bar, chinup bar, hanging bar, doorway bar, door bar', ''],
+    ['box', 'box', 'box, plyo box, jump box', ''],
+    ['wall', 'wall', 'wall', ''],
+  ];
+  const PLACE = list('home, at home, house, hotel, hotel room, apartment');
+  const KIND = [['plyo', 'Plyometrics', 'plyo, plyometric, plyometrics, jumping, jump, hop'], ['cal', 'Calisthenics', 'calisthenics, calisthenic, callisthenics, street workout']];
+  const SIDE = [['arm', 'one arm', 'one arm, single arm, one hand, single hand, 1 arm, one armed, single armed'], ['leg', 'one leg', 'one leg, single leg, 1 leg, one legged, single legged'], ['any', 'one side', 'unilateral, one side, one sided, single side, one at a time']];
+  const HEADS = [['long head', ['bicepsLong', 'tricepsLong']], ['short head', ['bicepsShort']], ['lateral head', ['tricepsLat']], ['outer head', ['tricepsLat']], ['medial head', ['tricepsMed']]];
+
+  // groups of parts (the ids of body.js); push, pull and legs are the parts of the muscles they name
+  const P = {
+    chest: ['upperChest', 'midChest', 'lowerChest'], tri: ['tricepsLong', 'tricepsLat', 'tricepsMed'], bi: ['bicepsLong', 'bicepsShort', 'brachialis'],
+    back: ['latsUpper', 'latsLower', 'rhomboids', 'midTraps', 'lowerTraps', 'teres'], quads: ['rectusFem', 'vastusLat', 'vastusMed'], hams: ['hamsOuter', 'hamsInner'],
+    glutes: ['gluteMain', 'gluteSide'], calves: ['gastroMed', 'gastroLat', 'soleus'], core: ['absUpper', 'absLower', 'obliques'], fore: ['brachiorad', 'foreFlex', 'foreExt'],
+  };
+  P.push = P.chest.concat(['frontDelt', 'sideDelt'], P.tri); P.pull = P.back.concat(['rearDelt', 'upperTraps'], P.bi);
+  P.legs = P.quads.concat(P.hams, P.glutes, P.calves); P.upper = P.push.concat(P.pull);
+  const CATS = [
+    ['push', 'Push', 'push, push day', P.push], ['pull', 'Pull', 'pull, pull day', P.pull], ['legs', 'Legs', 'legs, leg day, lower body', P.legs], ['upper', 'Upper body', 'upper body', P.upper],
+    ['core', 'Core', 'core', P.core],
+  ];
+  const GOALS = [
+    ['posture', 'Posture', 'posture, better posture, fix posture, good posture, slouching', ['rearDelt', 'midTraps', 'lowerTraps', 'rhomboids', 'lowerBack']],
+    ['arms', 'Bigger arms', 'bigger arms, big arms, arms, arm size', P.bi.concat(P.tri, P.fore)],
+    ['wide', 'Wider back', 'wider back, wide back, back width, v taper, vtaper, width', ['latsUpper', 'latsLower', 'sideDelt']],
+    ['capped', 'Round shoulders', 'round shoulders, capped shoulders, boulder shoulders', ['sideDelt']],
+    ['glutes', 'Glutes', 'booty', P.glutes],
+    ['jump', 'Jump higher', 'jump higher, higher jump, vertical, vertical jump, jump height', P.quads.concat(P.glutes, P.calves), { kind: 'plyo' }],
+  ];
+  const RAWONLY = new Set(['legs', 'arms', 'push', 'pull']);                                           // "leg" and "arm" are words of exercise names; "push" and "pull" are read as they are
+
+  // every phrase and what it means: looked up as typed first, then with plurals taken off
+  const OWN = new Map();
+  function add(words, d) { for (const w of list(words)) { const raw = norm(w); OWN.set('r:' + raw, d); if (!RAWONLY.has(raw)) OWN.set('s:' + keyOf(w), d); } }
+  const lookup = (raw, sg) => OWN.get('r:' + raw) || OWN.get('s:' + sg) || null;
+  for (const [id, label, say, f] of EQ) add(say, { t: 'eq', id, label, f });
+  for (const [id, label, say] of NEED) add(say, { t: 'need', id, label });
+  const NEGONLY = new Map();                                                                                     // words that mean a need only after "no"
+  for (const [id, label, , negSay] of NEED) for (const w of list(negSay)) NEGONLY.set(keyOf(w), { t: 'need', id, label });
+  for (const w of PLACE) add(w, { t: 'place', id: 'home' });
+  for (const [id, label, say] of KIND) add(say, { t: 'kind', id, label });
+  for (const [id, label, say] of SIDE) add(say, { t: 'side', id, label });
+  for (const [id, label, say, parts] of CATS) add(say, { t: 'cat', id, label, parts });
+  for (const [id, label, say, parts, x] of GOALS) add(say, { t: 'goal', id, label, parts, x });
+  for (const [w, parts] of HEADS) add(w, { t: 'head', id: keyOf(w), parts });
+  add('cardio, conditioning', { t: 'cardio', id: 'cardio', label: 'Cardio' });
+  add('equipment, weight', { t: 'noeq', id: 'noeq', label: 'No equipment' });                                    // only after "no" (or before "free")
+  add('gym', { t: 'nogym', id: 'nogym', label: 'No gym' });
+  const GRIPPY = new Set(['close', 'wide', 'narrow', 'reverse', 'neutral', 'overhand', 'underhand', 'pronated', 'supinated', 'hammer', 'medium', 'v', 'staggered', 'mixed']);   // "close grip": a grip, not the forearm
+
+  // ---------------- the exercise names, as phrases ----------------
+  let gramSig = '', grams = new Set(), gramList = [];
+  function nameGrams() {
+    const all = S.allExercises(), sig = all.length + ':' + (all[all.length - 1] || {}).id;
+    if (sig === gramSig) return grams;
+    const g = new Set(), arr = [];
+    for (const e of all) for (const nm of [e.name].concat(e.aka || [])) {
+      const w = norm(nm).split(' ').filter(Boolean).map(sing);
+      for (let i = 0; i < w.length; i++) for (let n = 1; i + n <= w.length; n++) { const k = w.slice(i, i + n).join(' '); if (!g.has(k)) { g.add(k); arr.push(k); } }
+    }
+    gramSig = sig; grams = g; gramList = arr; return g;
+  }
+  // do these words (a phrase) stand together in some exercise's name or other name? the last word may be half typed
+  function inNames(k, half) {
+    const g = nameGrams(); if (g.has(k)) return true;
+    return half ? gramList.some(x => x.startsWith(k)) : false;
+  }
+
+  // ---------------- what each exercise needs, which side it is for ----------------
+  const INFO = new WeakMap();
+  function info(e) {
+    let r = INFO.get(e); if (r) return r;
+    const nm = ' ' + norm(e.name) + ' ', ak = (e.aka || []).map(norm).join(' '), st = ' ' + norm((e.steps || []).slice(0, 2).join(' ')) + ' ', hay = nm + ak + ' ';
+    const cardio = e.equip === 'Cardio', need = new Set();
+    if ((!cardio && /\b(bench|benches|incline|decline|preacher)\b/.test(nm)) || /\b(bench|benches|preacher)\b/.test(st)) need.add('bench');
+    if (/\brack\b/.test(nm) || /\b(squat rack|power rack|rack|cage)\b/.test(st)) need.add('rack');
+    if ((e.equip !== 'Machine' && e.equip !== 'Cable' && /\b(pull up|pullup|chin up|chinup|chin|hanging|toes to bar|muscle up|dead hang|front lever|back lever|skin the cat)\b/.test(nm)) || /\b(pull up bar|chin up bar|hang from a (\w+ )?bar|hang from the (\w+ )?bar|overhead bar|high bar|sturdy bar)\b/.test(st)) need.add('bar');
+    if (/\b(box|plyo box)\b/.test(nm) || /\b(box|platform)\b/.test(st)) need.add('box');
+    if (/\bwall\b/.test(nm) || /\bwall\b/.test(st)) need.add('wall');
+    const arm = /\b(one|single|1) (arm|hand)\b|\bunilateral\b|\barcher\b|\bsuitcase\b/.test(hay), leg = /\b(one|single|1) leg\b|\bunilateral\b|\bpistol\b|\bsplit squat\b|\blunges?\b|\bstep (ups?|downs?)\b|\bcurtsy\b|\bhop\b/.test(hay), side = /\b(one|single|1) side\b/.test(hay);
+    r = { hay, need, one: { arm, leg, any: arm || leg || side }, words: new Set(hay.split(' ').filter(Boolean).map(sing)), lv: null };
+    INFO.set(e, r); return r;
+  }
+  const levelsOf = e => { const i = info(e); return i.lv || (i.lv = (BF() && BF().levels(e)) || {}); };
+  // how an exercise uses these parts: 2 = what it is for, 1 = it also works them well, 0 = no
+  function roleOf(e, parts) {
+    const lv = levelsOf(e), vals = Object.values(lv); if (!vals.length) return 0;
+    const top = Math.max(...vals), mine = Math.max(0, ...parts.map(p => lv[p] | 0));
+    return mine === 0 ? 0 : mine === top ? 2 : mine >= 2 ? 1 : 0;
+  }
+
+  // ---------------- reading a search ----------------
+  function muscleAt(raw) {
+    const m = MM() && MM().match; if (!m) return null;
+    const r = m(raw); return r && r.parts && r.parts.length ? r : null;
+  }
+  function parse(q) {
+    const raw = norm(q).split(' ').filter(Boolean), key = raw.map(sing), key2 = raw.map(w => (w.length >= 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : sing(w))), N = raw.length, pieces = [], left = [], seen = new Set();   // left: the words that mean nothing of their own, { w, at }
+    let fill = 0;                                                                              // little words skipped (for, with, and, on): the search is a sentence
+    const put = p => { if (!seen.has(p.id)) { seen.add(p.id); pieces.push(p); } return p; };
+    // what the words from i are: a target of "no" (equipment, need, "equipment", "gym", a muscle) or a piece of their own
+    function readAt(i, neg) {
+      for (let n = Math.min(4, N - i); n >= 1; n--) {
+        const r = raw.slice(i, i + n).join(' '), k = key.slice(i, i + n).join(' ');
+        let d = lookup(r, k);
+        const free = key[i + n] === 'free';                                                    // "barbell free", "weights free"
+        if (d && !neg && !free && (d.t === 'noeq' || d.t === 'nogym')) d = null;                // "equipment" and "gym" alone mean nothing
+        if (!d && neg) d = NEGONLY.get(k) || null;
+        // push, pull and legs inside the name of an exercise (pull up, push press, legs on a ball) are words, not the day's muscles
+        if (d && d.t === 'cat' && (d.id === 'push' || d.id === 'pull' || d.id === 'legs') && n === 1) {
+          const before = i > 0 ? key[i - 1] + ' ' + key[i] : '', after = i + 1 < N ? key[i] + ' ' + key[i + 1] : '', before2 = i > 0 ? key2[i - 1] + ' ' + key2[i] : '', after2 = i + 1 < N ? key2[i] + ' ' + key2[i + 1] : '';
+          if ((before && inNames(before)) || (after && inNames(after, i + 1 >= N - 1)) || (before2 && inNames(before2)) || (after2 && inNames(after2, i + 1 >= N - 1))) d = null;
+        }
+        if (d) return { n, d, r, free };
+        const m = muscleAt(r);
+        if (m) {
+          if (n === 1 && raw[i] === 'grip' && i > 0 && GRIPPY.has(key[i - 1])) continue;       // "close grip" is a grip, not the forearm
+          if (n === 1 && raw[i] === 'back' && i + 1 < N && ['squat', 'extension'].includes(key[i + 1])) continue;   // "back squat", "back extension"
+          return { n, m, r };
+        }
+      }
+      return null;
+    }
+    let i = 0;
+    while (i < N) {
+      if (NEG.has(key[i])) {                                                                   // no X, without X, not X, except X
+        let j = i + 1; while (j < N && SKIP.has(key[j])) j++;
+        const hit = j < N ? readAt(j, true) : null;
+        if (hit) {
+          if (hit.m) { put({ id: 'nm:' + hit.m.parts.join('+'), kind: 'nm', label: 'No ' + hit.r, parts: hit.m.parts, hard: true }); i = j + hit.n; continue; }
+          if (negPiece(hit.d, hit.r, put)) { i = j + hit.n; continue; }
+        }
+        left.push({ w: raw[i], at: i }); i++; continue;
+      }
+      const hit = readAt(i, false);
+      if (hit) {
+        if (hit.free && hit.d && ['eq', 'need', 'noeq'].includes(hit.d.t)) { negPiece(hit.d, hit.r, put); i += hit.n + 1; continue; }
+        if (hit.d && hit.d.t === 'need') { for (let k = 0; k < hit.n; k++) left.push({ w: raw[i + k], at: i + k }); i += hit.n; continue; }   // bench, rack, box, wall: only "no bench" says something; wanted, they are words of a name (bench press)
+        if (hit.d) { posPiece(hit.d, hit.r, put); i += hit.n; continue; }
+        const m = hit.m, parts = m.parts.slice();
+        if (m.key === 'abs') parts.push('obliques');                                           // abs: the abs and the obliques
+        put({ id: 'm:' + keyOf(hit.r), kind: 'muscle', label: cap(hit.r), parts, part: !!m.part, words: norm(hit.r).split(' ').map(sing) });
+        i += hit.n; continue;
+      }
+      if (FILL.has(key[i])) { fill++; i++; continue; }
+      left.push({ w: raw[i], at: i }); i++;
+    }
+    // a head ("long head") with biceps or triceps: that head of that muscle
+    const heads = pieces.filter(x => x.head);
+    for (const h of heads) {
+      const mate = pieces.find(x => x.kind === 'muscle' && !x.head && x.parts.some(pp => h.parts.includes(pp)));
+      if (mate) { mate.parts = mate.parts.filter(pp => h.parts.includes(pp)); mate.label += ' ' + h.label.toLowerCase(); mate.id += '+' + h.id; mate.part = true; pieces.splice(pieces.indexOf(h), 1); }
+    }
+    for (let a = 0; a < left.length;) {                                                         // words side by side are one piece (“close grip bench press”)
+      let b = a; while (b + 1 < left.length && left[b + 1].at === left[b].at + 1) b++;
+      const text = left.slice(a, b + 1).map(x => x.w).join(' ');
+      put({ id: 'w:' + text, kind: 'word', label: '“' + text + '”', word: text }); a = b + 1;
+    }
+    return { raw, key, key2, pieces, N, fill };
+  }
+  function negPiece(d, r, put) {
+    if (d.t === 'eq') put({ id: 'ne:' + d.id, kind: 'ne', label: 'No ' + d.label.toLowerCase(), f: d.f, hard: true });
+    else if (d.t === 'need') put({ id: 'nn:' + d.id, kind: 'nn', label: 'No ' + (d.id === 'bar' ? 'pull-up bar' : r), need: d.id, hard: true });
+    else if (d.t === 'noeq') put({ id: 'e:bodyweight', kind: 'eq', label: 'No ' + r, f: { eq: ['Bodyweight'] }, hard: true });
+    else if (d.t === 'nogym') put({ id: 'p:home', kind: 'place', label: 'No gym', hard: true });
+    else if (d.t === 'kind') put({ id: 'nk:' + d.id, kind: 'nk', label: 'No ' + r, kindv: d.id, hard: true });
+    else if (d.t === 'cardio') put({ id: 'nc:cardio', kind: 'nc', label: 'No ' + r, hard: true });
+    else return false;
+    return true;
+  }
+  function posPiece(d, r, put) {
+    if (d.t === 'eq') put({ id: 'e:' + d.id, kind: 'eq', label: d.label, f: d.f });
+    else if (d.t === 'need') put({ id: 'n:' + d.id, kind: 'need', label: cap(r), need: d.id });
+    else if (d.t === 'place') put({ id: 'p:home', kind: 'place', label: cap(r), hard: true });
+    else if (d.t === 'kind') put({ id: 'k:' + d.id, kind: 'kind', label: cap(r), kindv: d.id, hard: !/^(jump|jumps|jumping|hop|hops|hopping)$/.test(r) });   // "jump" on its own is still a name search
+    else if (d.t === 'side') put({ id: 's:' + d.id, kind: 'side', label: cap(r), side: d.id, hard: 'side' });
+    else if (d.t === 'cat') put({ id: 'c:' + d.id, kind: 'cat', label: cap(r), parts: d.parts, hard: d.id === 'push' || d.id === 'pull' || d.id === 'legs' });   // core and upper body only when the name search finds nothing
+    else if (d.t === 'goal') put({ id: 'g:' + d.id, kind: 'goal', label: cap(r), parts: d.parts, x: d.x || null, hard: true });
+    else if (d.t === 'head') put({ id: 'm:' + d.id, kind: 'muscle', label: cap(r), parts: d.parts, part: true, words: [], head: true });
+    else if (d.t === 'cardio') put({ id: 'c:cardio', kind: 'cardio', label: cap(r) });
+  }
+
+  // ---------------- finding and putting in order ----------------
+  function useCounts() {
+    const f = MM() && MM().useCounts; if (f) return f();
+    const m = {}, from = Date.now() - 90 * 86400000;
+    for (const s of D.sessions) if (s.start >= from) for (const it of s.items || []) if ((it.sets || []).some(x => x.done)) m[it.ex] = (m[it.ex] || 0) + 1;
+    return m;
+  }
+  const HOME = e => e.equip === 'Bodyweight' || e.equip === 'Dumbbell';
+  const fits = (f, e, i) => (f.eq && f.eq.includes(e.equip)) || (f.re && f.re.test(i.hay));
+  // ctx: { pool: the exercises the page's filters allow, nameScore: the name search (app.js exQuery), nameList: () => what the name search finds, dropped: [chip ids] }
+  // returns null (a name search), or { took, pieces: [{id, label, off}], list, nWords }
+  function run(q, ctx) {
+    const p = parse(q); if (!p.pieces.length) return null;
+    // some words are the name of one exercise ("pull up", "legs on a ball", "one arm dumbbell row"): a name search
+    if (p.N >= 2 && (inNames(p.key.join(' '), true) || inNames(p.key2.join(' '), true))) return null;
+    const mm = MM(); if (mm && mm.match && mm.match(q)) return null;                              // one muscle on its own: the muscle menu's search
+    if (!p.pieces.some(x => x.kind !== 'word')) return null;                                       // nothing but words: a name search
+    const nameFound = () => ctx.nameList().length > 0;
+    const hasOther = p.pieces.some(x => x.kind !== 'side');
+    const hard = p.fill > 0 || p.pieces.some(x => x.hard === true || (x.hard === 'side' && hasOther) || (x.kind === 'muscle' && x.part && !inNames(keyOf(x.label))));
+    if (!hard && nameFound()) return null;                                                         // the name search finds it: leave it
+    const dropped = new Set(ctx.dropped || []);
+    const pieces = p.pieces.map(x => ({ id: x.id, label: x.label, off: dropped.has(x.id) })), on = p.pieces.filter(x => !dropped.has(x.id));
+    if (!on.some(x => x.kind !== 'word')) return { took: true, pieces, list: ctx.nameList(), nWords: p.N, allOff: true };   // every reading left out: the words as a name search
+    const w = { eq: [], noEq: [], need: [], noNeed: [], kinds: [], noKinds: [], sides: [], parts: [], noParts: [], words: [], cardio: false, noCardio: false, home: false, x: null };
+    for (const x of on) {
+      if (x.kind === 'eq') w.eq.push(x.f); else if (x.kind === 'ne') w.noEq.push(x.f);
+      else if (x.kind === 'need') w.need.push(x.need); else if (x.kind === 'nn') w.noNeed.push(x.need);
+      else if (x.kind === 'place') w.home = true;
+      else if (x.kind === 'kind') w.kinds.push(x.kindv); else if (x.kind === 'nk') w.noKinds.push(x.kindv);
+      else if (x.kind === 'side') w.sides.push(x.side);
+      else if (x.kind === 'cardio') w.cardio = true; else if (x.kind === 'nc') w.noCardio = true;
+      else if (x.kind === 'cat' || x.kind === 'muscle') w.parts.push(x);
+      else if (x.kind === 'goal') { w.parts.push(x); if (x.x) w.x = x.x; }
+      else if (x.kind === 'nm') w.noParts.push(x);
+      else if (x.kind === 'word') w.words.push(x.word);
+    }
+    const leftScore = w.words.length ? ctx.nameScore(w.words.join(' ')) : null;
+    const used = useCounts(), xd = id => D.ex[id] || {}, found = [];
+    const catWords = w.parts.filter(x => x.kind === 'cat' && /^[a-z]+$/.test(x.label.toLowerCase())).map(x => sing(x.label.toLowerCase()));   // push, pull, legs: the exercises named that come first
+    for (const e of ctx.pool) {
+      const i = info(e);
+      if (w.eq.length && !w.eq.some(f => fits(f, e, i))) continue;                                 // any of the equipment wanted (barbell or dumbbell)
+      if (w.noEq.some(f => fits(f, e, i) || (f.eq && f.eq.some(n => i.words.has(sing(n.toLowerCase())))))) continue;
+      if (w.need.some(n => !i.need.has(n)) || w.noNeed.some(n => i.need.has(n))) continue;
+      if (w.home && !(HOME(e) || /\b(bands?|kettlebells?)\b/.test(i.hay))) continue;
+      if (w.cardio && e.equip !== 'Cardio' && e.group !== 'Cardio') continue;
+      if (w.noCardio && (e.equip === 'Cardio' || e.group === 'Cardio')) continue;
+      if (w.kinds.length && !w.kinds.includes(e.kind)) continue;
+      if (w.noKinds.includes(e.kind)) continue;
+      if (w.sides.length && !w.sides.some(s => i.one[s])) continue;
+      if (leftScore && !(leftScore(e) > 0)) continue;
+      let role = w.parts.length ? 0 : 2, lvw = 0, share = 0;
+      if (w.parts.length) {
+        const lv = levelsOf(e), top = Math.max(0, ...Object.values(lv)), tops = Object.keys(lv).filter(pp => lv[pp] === top), mine = new Set();
+        for (const x of w.parts) {
+          let r = roleOf(e, x.parts);
+          if (x.kind !== 'muscle' && r === 1) r = 0;                                                // push, pull, legs and goals name many muscles: only what it is mainly for
+          if (!r && w.words.length && x.kind === 'muscle' && x.words.length && x.words.every(t => i.words.has(t))) r = 1;      // "chest supported row": chest is in the name
+          if (r > role) role = r;
+          for (const pp of x.parts) { mine.add(pp); const l = lv[pp] | 0; if (l > lvw) lvw = l; }
+        }
+        if (w.x && w.x.kind === e.kind) role = 3;                                                  // jump higher: the plyo exercises first
+        if (role === 0) continue;
+        share = tops.length ? tops.filter(pp => mine.has(pp)).length / tops.length : 0;           // how much of what it is mainly for is what was asked
+      }
+      if (w.noParts.some(x => roleOf(e, x.parts) === 2)) continue;
+      found.push({ e, role, nb: catWords.some(t => i.words.has(t)) ? 1 : 0, lvw, band: share >= 0.7 ? 2 : share >= 0.4 ? 1 : 0, f: xd(e.id).fav ? 0 : 1, u: used[e.id] || 0, m: e.mine ? 1 : 0, s: Object.values(levelsOf(e)).reduce((t, l) => t + l, 0) });
+    }
+    // what it is mainly for first, then what also works it (the stronger the better); inside each, the ones made for what was asked (most of their main work is it)
+    // before the bit-of-everything ones; then favourites, the ones done most (last 90 days), the gym's usual ones, the bigger lifts, then by name
+    found.sort((a, b) => b.role - a.role || b.nb - a.nb || (a.role === 1 ? b.lvw - a.lvw : 0) || b.band - a.band || a.f - b.f || b.u - a.u || b.m - a.m || b.s - a.s || a.e.name.localeCompare(b.e.name));
+    if (!found.length && !hard && !dropped.size) return null;                                      // nothing found and not asked for: the name search's closest names help more
+    return { took: true, pieces, list: found.map(r => r.e), nWords: p.N, no: on.some(x => /^No /.test(x.label)) };
+  }
+
+  // ---------------- what the page shows ----------------
+  function chipsHtml(r) {
+    const esc = A.esc;
+    const c = r.pieces.map(p => `<button class="chip sm xm-chip${p.off ? ' off' : ''}" data-act="xmDrop" data-k="${esc(p.id)}" aria-pressed="${p.off ? 'false' : 'true'}" title="${p.off ? 'Tap to put it back' : 'Tap to leave it out'}">${esc(p.label)}<span class="xm-x" aria-hidden="true"></span></button>`).join('');
+    return `<div class="kc-rq xm-read" role="group" aria-label="Read as"><span class="xs muted">Read as</span>${c}</div>`;
+  }
+  const askRow = r => (window.Ask && window.Ask.ON && window.Ask.ON() && r.nWords >= 3 ? `<button class="btn block xm-ask" data-act="xmAsk">Ask about this ›</button>` : '');
+
+  window.ExMean = { parse, run, chipsHtml, askRow, info };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== bodyzoom.js ==== */
@@ -5519,18 +6276,48 @@ try {
     if (fresh.length || first || moved) S.save();
     return fresh;
   }
+  // 1.62 (22, the owner's "build them all", 20 Dec): the badges as a carousel with depth (the card in the middle is full size, the
+  // ones beside it smaller and paler), earned ones first (newest first), then the nearest to earn. The grid is one tap away
+  // (Store.meta.badgeView: 'car' | 'grid', kept on this phone).
+  const calmNow = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   VIEWS.badges = {
     html() {
-      checkBadges(); const have = D.settings.badges || {}, t = totals(), got = BADGES.filter(b => have[b[0]]).length;
-      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Badges</h1><div class="sub">${got} of ${BADGES.length} earned</div></div></div><div class="bgrid">`;
-      for (const b of BADGES) {
+      checkBadges(); const have = D.settings.badges || {}, t = totals(), got = BADGES.filter(b => have[b[0]]).length, grid = M.badgeView === 'grid';
+      const card = b => {
         const [v, need] = b[4](t), on = !!have[b[0]];
-        h += `<div class="bdg ${on ? 'on' : ''}"><div class="em">${b[1]}</div><div class="nm">${b[2]}</div><div class="xs ${on ? 'muted' : 'dim'}">${on ? 'Earned ' + onDay(have[b[0]]) : esc(b[3])}</div>
+        return `<div class="bdg ${on ? 'on' : ''}"${grid ? '' : ' role="listitem"'}><div class="em" aria-hidden="true">${b[1]}</div><div class="nm">${b[2]}</div><div class="xs ${on ? 'muted' : 'dim'}">${on ? 'Earned ' + onDay(have[b[0]]) : esc(b[3])}</div>
           ${on ? '' : `<div class="meter"><div style="width:${Math.min(100, (v / need) * 100)}%"></div></div><div class="xs dim">${big(Math.min(v, need))} of ${big(need)}</div>`}</div>`;
-      }
-      return h + `</div><p class="xs dim mt12">Badges count everything on this phone, with or without a club.</p>`;
-    }
+      };
+      const share = b => { const [v, need] = b[4](t); return need ? Math.min(1, v / need) : 0; };
+      const order = grid ? BADGES : BADGES.filter(b => have[b[0]]).sort((x, y) => have[y[0]] - have[x[0]]).concat(BADGES.filter(b => !have[b[0]]).sort((x, y) => share(y) - share(x)));
+      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Badges</h1><div class="sub">${got} of ${BADGES.length} earned</div></div></div>
+        <div class="bview162 chips" role="group" aria-label="Show the badges as"><button class="chip ${grid ? '' : 'on'}" data-act="bView" data-v="car" aria-pressed="${!grid}">Carousel</button><button class="chip ${grid ? 'on' : ''}" data-act="bView" data-v="grid" aria-pressed="${grid}">Grid</button></div>`;
+      h += grid ? `<div class="bgrid">${order.map(card).join('')}</div>`
+        : `<div class="bcar162" role="list" aria-label="Badges, earned ones first" tabindex="0">${order.map(card).join('')}</div><div class="bcar162-n xs dim" aria-hidden="true">1 of ${order.length}</div>`;
+      return h + `<p class="xs dim mt12">Badges count everything on this phone, with or without a club.</p>`;
+    },
+    mount() {
+      const row = $('#view .bcar162'); if (!row) return;
+      const n = $('#view .bcar162-n'), cards = [...row.children];
+      let raf = 0;
+      const apply = () => {
+        raf = 0; const r = row.getBoundingClientRect(); if (!r.width) return;
+        const mid = r.left + r.width / 2, calm = calmNow();
+        let best = 0, bestD = 1e9;
+        cards.forEach((c, i) => {
+          const cr = c.getBoundingClientRect(), d = (cr.left + cr.width / 2 - mid) / (cr.width + 12), ad = Math.min(1.6, Math.abs(d));
+          if (Math.abs(d) < bestD) { bestD = Math.abs(d); best = i; }
+          if (calm) { c.style.transform = ''; c.style.opacity = ''; return; }
+          c.style.transform = `perspective(900px) rotateY(${(-Math.max(-1, Math.min(1, d)) * 16).toFixed(1)}deg) scale(${(1 - ad * 0.13).toFixed(3)})`;
+          c.style.opacity = (1 - ad * 0.36).toFixed(2);
+        });
+        if (n) n.textContent = `${best + 1} of ${cards.length}`;
+      };
+      row.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(apply); }, { passive: true });
+      apply();
+    },
   };
+  ACT.bView = el => { M.badgeView = el && el.dataset.v === 'grid' ? 'grid' : 'car'; S.saveMeta(); A.rerender(); };
   ACT.openBadges = () => A.go('badges');
   // new badges show on the "Workout saved" summary
   let lastNew = { id: null, list: [] };
@@ -6531,7 +7318,7 @@ try {
     html() {
       const all = (D.meas || []).slice().sort((a, b) => b.t - a.t), list = all.filter(m => m.site === site);
       let h = top('Measurements', 'Only you see this') + `<div class="chips">${SITES.map(x => `<button class="chip ${x === site ? 'on' : ''}" data-act="measSite" data-v="${x}">${x}${all.some(m => m.site === x) ? '' : ''}</button>`).join('')}</div>
-        <div class="card"><div class="row"><input class="input grow" id="measIn" type="number" inputmode="decimal" step="any" placeholder="${site} in ${lenUnit()}" enterkeyhint="done"><button class="btn primary" data-act="measAdd">Add</button></div>
+        <div class="card"><div class="row fl-row"><div class="grow">${A.fl({ id: 'measIn', label: site, kind: 'num', suffix: lenUnit(), attrs: 'enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="measAdd">Add</button></div>
         <div class="row mt8"><span class="xs muted grow">Measure at the same spot each time, relaxed, at the same time of day.</span>${window.SetKit ? window.SetKit.seg('lenUnit', lenUnit() === 'in' ? 'in' : 'cm', [['cm', 'cm'], ['in', 'inches']], 'Unit for measurements') : '<select class="input" data-bind="lenUnit"><option value="cm">cm</option><option value="in">inches</option></select>'}</div></div>`;
       if (list.length >= 2) {
         const pts = list.slice(0, 60).reverse(), tk = A.ticks3(Math.min(...pts.map(p => p.v)), Math.max(...pts.map(p => p.v)), true), lo = tk[0], hi = tk[2], span = hi - lo || 1, W = 320, H = 120;      // 1.33: round numbers on the left
@@ -6541,7 +7328,7 @@ try {
           <text x="8" y="${H - 4}" font-size="11" fill="var(--dim)">${dm(pts[0].t)}</text><text x="${W - 8}" y="${H - 4}" font-size="11" fill="var(--dim)" text-anchor="end">${dm(pts[pts.length - 1].t)}</text></svg>`, tk, y, H, t => A.fmtW(t))}
           <p class="xs muted">${site} now <b>${A.fmtW(pts[pts.length - 1].v)} ${lenUnit()}</b> · ${d ? `${d > 0 ? '+' : '−'}${A.fmtW(Math.abs(d))} ${lenUnit()} since ${dm(pts[0].t)}` : 'no change since ' + dm(pts[0].t)}</p></div>`;
       }
-      if (list.length) h += `<div class="card">${list.map(m => `<div class="list-item"><div class="grow"><div class="small" style="font-weight:600">${A.fmtW(m.v)} ${lenUnit()}</div><div class="xs muted">${A.fmtDate(m.t)}</div></div><button class="ib x" data-act="measDel" data-id="${esc(m.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`;
+      if (list.length) h += `<div class="card">${list.map(m => `<div class="list-item ms162"><div class="grow"><div class="small" style="font-weight:600">${A.fmtW(m.v)} ${lenUnit()}</div><div class="xs muted">${A.fmtDate(m.t)}</div></div><button class="ib x" data-act="measDel" data-id="${esc(m.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`;
       else h += `<div class="empty"><p>Nothing for ${site.toLowerCase()} yet.</p></div>`;
       const have = SITES.filter(x => all.some(m => m.site === x));
       if (have.length > 1) h += `<div class="card"><h3>Latest</h3>${have.map(x => { const l = all.filter(m => m.site === x), d = l.length > 1 ? Math.round((l[0].v - l[l.length - 1].v) * 10) / 10 : 0; return `<div class="cmp-row"><span class="grow muted">${x}</span><span>${A.fmtW(l[0].v)} ${lenUnit()}${d ? ` <span class="dim">(${d > 0 ? '+' : '−'}${A.fmtW(Math.abs(d))})</span>` : ''}</span></div>`; }).join('')}</div>`;
@@ -6552,7 +7339,7 @@ try {
   ACT.openMeasure = () => A.go('measure');
   ACT.measSite = el => { site = el.dataset.v; A.rerender(); };
   ACT.measAdd = () => {
-    const v = parseFloat(($('#measIn') || {}).value); if (!(v > 0) || v > 500) { toast('Type a number first'); return; }
+    const v = parseFloat(($('#measIn') || {}).value); if (!(v > 0) || v > 500) { A.fieldErr('measIn', v > 500 ? 'That is too big for a measurement. Check the number.' : 'Type a number first.'); return; }
     if (!D.meas) D.meas = [];
     D.meas.push({ id: S.uid(), t: Date.now(), site, v: Math.round(v * 10) / 10 }); S.save(true); A.rerender(); toast(site + ' saved');
   };
@@ -6779,24 +7566,24 @@ try {
   ACT.rcTrendN = el => { trendN = +el.dataset.n === 30 ? 30 : 7; rcAt = 0; A.rerender(); };
   // ---- every number for a night, typed
   let sf = null;              // { t } the morning the night ended
-  const numIn = (id, v, lbl, unit, min, max, step) => `<label class="rc-f"><span class="xs muted">${lbl}</span><span class="rc-fi"><input class="input" id="${id}" type="number" inputmode="${step && step < 1 ? 'decimal' : 'numeric'}" min="${min}" max="${max}" step="${step || 1}" value="${v || v === 0 ? v : ''}">${unit ? `<small>${unit}</small>` : ''}</span></label>`;
-  const tIn = (id, m, lbl) => `<label class="rc-f"><span class="xs muted">${lbl}</span><input class="input" id="${id}" type="time" value="${m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`}"></label>`;
+  const numIn = (id, v, lbl, unit, min, max, step) => A.fl({ id, label: lbl, kind: 'num', mode: step && step < 1 ? 'decimal' : 'numeric', value: v || v === 0 ? v : '', suffix: unit, attrs: `min="${min}" max="${max}" step="${step || 1}"` });
+  const tIn = (id, m, lbl) => A.fl({ id, label: lbl, kind: 'time', value: m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` });
   function sfSheet() {
     const o = sf; if (!o) return; const t = o.t, c = checkOf(t) || {}, sl = sleepOf(t), n = nightOf(t), today = keyOf(t) === keyOf(Date.now());
     const asleep = sl ? sl.min : 0;
     const w = wOn();
     A.openSheet(`<h2>${w ? 'Sleep &amp; heart' : 'Sleep'}</h2>
-      <label class="rc-f"><span class="xs muted">The night that ended on</span><input class="input" id="rcSfDay" type="date" max="${keyOf(Date.now())}" value="${keyOf(t)}"></label>
+      <div class="mt8">${A.fl({ id: 'rcSfDay', label: 'The night that ended on', kind: 'date', value: keyOf(t), attrs: `max="${keyOf(Date.now())}"` })}</div>
       <div class="sp-sub">Sleep</div>
-      <div class="rc-fg">${tIn('rcSfBed', sl && sl.bed != null ? sl.bed : c.bed != null ? c.bed : null, 'Went to bed')}${tIn('rcSfWake', sl && sl.wake != null ? sl.wake : c.wake != null ? c.wake : null, 'Woke up')}</div>
-      <div class="rc-fg">${numIn('rcSfH', asleep ? Math.floor(asleep / 60) : '', 'Asleep: hours', 'h', 0, 16)}${numIn('rcSfM', asleep ? asleep % 60 : '', 'and minutes', 'min', 0, 59)}</div>
+      <div class="rc-fg fl-grid">${tIn('rcSfBed', sl && sl.bed != null ? sl.bed : c.bed != null ? c.bed : null, 'Went to bed')}${tIn('rcSfWake', sl && sl.wake != null ? sl.wake : c.wake != null ? c.wake : null, 'Woke up')}</div>
+      <div class="rc-fg fl-grid">${numIn('rcSfH', asleep ? Math.floor(asleep / 60) : '', 'Asleep: hours', 'h', 0, 16)}${numIn('rcSfM', asleep ? asleep % 60 : '', 'and minutes', 'min', 0, 59)}</div>
       <p class="xs dim" id="rcSfHint">${sl && sl.bed != null && sl.wake != null ? `${hm(inBed(sl.bed, sl.wake))} in bed.` : 'Time asleep, not only in bed. Leave it empty to count the time in bed less the time awake.'}</p>
-      ${!w ? '' : `<details class="rc-more"${window.__calm === false || c.sscore || c.deep || c.rem || c.light || c.awake || c.rest || c.hrv || c.spo2 || c.br ? ' open' : ''}><summary>More from your watch <span class="xs dim">score, stages, heart</span></summary>${numIn('rcSfSc', c.sscore || '', 'Sleep score (from your watch)', '/ 100', 0, 100)}
+      ${!w ? '' : `<details class="rc-more"${window.__calm === false || c.sscore || c.deep || c.rem || c.light || c.awake || c.rest || c.hrv || c.spo2 || c.br ? ' open' : ''}><summary>More from your watch <span class="xs dim">score, stages, heart</span></summary>${numIn('rcSfSc', c.sscore || '', 'Sleep score', '/ 100', 0, 100)}
       <div class="sp-sub">Stages <span class="xs muted">(minutes)</span></div>
-      <div class="rc-fg rc-fg4">${numIn('rcSfDp', c.deep || '', 'Deep', '', 0, 600)}${numIn('rcSfRm', c.rem || '', 'REM', '', 0, 600)}${numIn('rcSfLt', c.light || '', 'Light', '', 0, 900)}${numIn('rcSfAw', c.awake || '', 'Awake', '', 0, 600)}</div>
-      <div class="sp-sub">Heart, oxygen and breathing</div>
-      <div class="rc-fg">${numIn('rcSfHr', c.rest || n.rest || '', 'Resting heart rate', 'bpm', 25, 130)}${numIn('rcSfHv', c.hrv || n.hrv || '', 'HRV', 'ms', 5, 300)}</div>
-      <div class="rc-fg">${numIn('rcSfOx', c.spo2 || '', 'Blood oxygen while asleep', '%', 70, 100)}${numIn('rcSfBr', c.br || '', 'Breathing while asleep', '/min', 5, 40, 0.1)}</div>
+      <div class="rc-fg rc-fg4 fl-grid">${numIn('rcSfDp', c.deep || '', 'Deep', '', 0, 600)}${numIn('rcSfRm', c.rem || '', 'REM', '', 0, 600)}${numIn('rcSfLt', c.light || '', 'Light', '', 0, 900)}${numIn('rcSfAw', c.awake || '', 'Awake', '', 0, 600)}</div>
+      <div class="sp-sub">Heart, oxygen and breathing <span class="xs muted">(while asleep)</span></div>
+      <div class="rc-fg fl-grid">${numIn('rcSfHr', c.rest || n.rest || '', 'Resting heart rate', 'bpm', 25, 130)}${numIn('rcSfHv', c.hrv || n.hrv || '', 'HRV', 'ms', 5, 300)}</div>
+      <div class="rc-fg fl-grid">${numIn('rcSfOx', c.spo2 || '', 'Blood oxygen', '%', 70, 100)}${numIn('rcSfBr', c.br || '', 'Breathing', '/min', 5, 40, 0.1)}</div>
       <p class="xs dim mt8">Leave out what your watch doesn't show. ${today ? 'Recovery counts last night\'s sleep, heart rate and HRV.' : ''}</p></details>`}
       <div class="row mt16" style="gap:8px">${checkOf(t) && (c.sleep || (w && (c.rest || c.hrv || c.spo2 || c.br))) ? '<button class="btn" data-act="rcSfClear">Clear</button>' : ''}<button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="rcSfSave">Save</button></div>`, null, () => { if (sf === o) sf = null; });
     sf = o;
@@ -6810,12 +7597,13 @@ try {
     const bed = tval('rcSfBed'), wake = tval('rcSfWake'), h = val('rcSfH'), m = val('rcSfM'), sc = val('rcSfSc'), dp = val('rcSfDp'), rm = val('rcSfRm'), lt = val('rcSfLt'), aw = val('rcSfAw'),
       hr = val('rcSfHr'), hv = val('rcSfHv'), ox = val('rcSfOx'), br = val('rcSfBr');
     const bad = (v, a, b) => v != null && (isNaN(v) || v < a || v > b);
-    const checks = [[h, 0, 16, 'hours asleep'], [m, 0, 59, 'minutes'], [sc, 0, 100, 'sleep score'], [dp, 0, 600, 'deep sleep'], [rm, 0, 600, 'REM sleep'], [lt, 0, 900, 'light sleep'], [aw, 0, 600, 'time awake'],
-      [hr, 25, 130, 'resting heart rate (25 to 130)'], [hv, 5, 300, 'HRV (5 to 300 ms)'], [ox, 70, 100, 'blood oxygen (70 to 100%)'], [br, 5, 40, 'breathing (5 to 40 a minute)']];
-    const wrong = checks.find(([v, a, b]) => bad(v, a, b)); if (wrong) { toast(`Check the ${wrong[3]}`); return; }
+    const checks = [[h, 0, 16, 'hours asleep', 'rcSfH'], [m, 0, 59, 'minutes', 'rcSfM'], [sc, 0, 100, 'sleep score', 'rcSfSc'], [dp, 0, 600, 'deep sleep', 'rcSfDp'], [rm, 0, 600, 'REM sleep', 'rcSfRm'], [lt, 0, 900, 'light sleep', 'rcSfLt'], [aw, 0, 600, 'time awake', 'rcSfAw'],
+      [hr, 25, 130, 'resting heart rate (25 to 130)', 'rcSfHr'], [hv, 5, 300, 'HRV (5 to 300 ms)', 'rcSfHv'], [ox, 70, 100, 'blood oxygen (70 to 100%)', 'rcSfOx'], [br, 5, 40, 'breathing (5 to 40 a minute)', 'rcSfBr']];
+    const wrong = checks.filter(([v, a, b]) => bad(v, a, b));
+    if (wrong.length) { A.fieldErrs(wrong.map(w => [w[4], `Check the ${w[3]}.`])); return; }
     let asleep = h != null || m != null ? Math.round((h || 0) * 60 + (m || 0)) : null;
     if (asleep == null && bed != null && wake != null) asleep = Math.max(0, inBed(bed, wake) - (aw || 0));
-    if (asleep != null && (asleep < 30 || asleep > 16 * 60)) { toast('Check the time asleep'); return; }
+    if (asleep != null && (asleep < 30 || asleep > 16 * 60)) { A.fieldErr(h != null ? 'rcSfH' : m != null ? 'rcSfM' : 'rcSfBed', 'Check the time asleep: it is between 30 minutes and 16 hours.'); return; }
     const sl0 = sleepOf(o.t), c = checkFor(o.t), was = c.sleep;
     // the time asleep as it was shown (from the watch) stays the watch's; a new one is yours
     if (asleep != null && asleep !== was) { const same = !!sl0 && sl0.min === asleep; c.sleep = asleep; c.sby = same ? sl0.by : 'you'; if (same && sl0.app) c.sapp = sl0.app; else if (!same) delete c.sapp; }
@@ -6863,7 +7651,7 @@ try {
     const Fd = window.Food, n = o.pics.length, d = o.res && o.res.day;
     const strip = Fd && Fd.photoStrip ? Fd.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'rcSlPicDel', add: o.busy ? '' : 'rcSlMore', addText: 'Add a screenshot' }) : '';
     let body = '';
-    if (o.busy) body = `<div class="kc-ai"><span class="kc-spin"></span> Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…<div class="xs dim mt4">Time asleep, sleep score, deep and REM sleep, resting heart rate and HRV. They are sent to the AI service set up for your account, only to be read, and are not kept.</div></div>`;
+    if (o.busy) body = `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`, 'Time asleep, sleep score, deep and REM sleep, resting heart rate and HRV. They are sent to the AI service set up for your account, only to be read, and are not kept.')}</div>`;
     else if (o.err) body = `<p class="small mt8">${esc(o.err)}</p><div class="row mt12" style="gap:8px"><button class="btn grow" data-act="closeSheet">Close</button><button class="btn primary grow" data-act="rcSlAgain">Try again</button></div>`;
     else if (d) {
       const rows = [d.sleep_min ? ['Asleep', hm(d.sleep_min)] : null, d.sleep_score ? ['Sleep score', d.sleep_score] : null, d.deep_min ? ['Deep sleep', hm(d.deep_min)] : null, d.rem_min ? ['REM sleep', hm(d.rem_min)] : null,
@@ -7875,7 +8663,7 @@ try {
   function sgSheet() {
     A.openSheet(`<h2>Your weekly sets</h2><p class="small muted">How many sets a week you want for each body part. Balance my week and the Muscles page use these. Many lifters aim for 10 to 20.</p>
       <div class="card mt12 sg-card">${SG_BODY.map((g, i) => `<div class="row sg-row"><span class="grow small" style="font-weight:600">${g}</span><button class="stp-b" data-act="sgStep" data-i="${i}" data-d="-1" aria-label="Fewer sets for ${g}">−</button><b class="sg-v" id="sgV${i}">${tgt(g)}</b><button class="stp-b" data-act="sgStep" data-i="${i}" data-d="1" aria-label="More sets for ${g}">+</button></div>`).join('')}</div>
-      <div class="row mt12"><button class="btn grow" data-act="sgReset">All back to ${LOW}</button><button class="btn primary grow" data-act="closeSheet">Done</button></div>`, null, () => { if (A.top().name === 'muscles' || A.top().name === 'days') A.rerender(); });
+      <div class="row mt12"><button class="btn grow" data-act="sgReset">All back to ${LOW}</button><button class="btn primary grow" data-act="closeSheet">Done</button></div>`, null, () => { if (['muscles', 'days', 'weeksim'].includes(A.top().name)) A.rerender(); });
   }
   ACT.setsGoalOpen = () => sgSheet();
   ACT.sgStep = el => {
@@ -7932,7 +8720,7 @@ try {
     A.openSheet(`<h2>Rep range for ${esc(ex.name)}</h2>
       <p class="small muted">Stay at one weight until every working set reaches the top of the range. Then the next workout starts ${A.fmtW(A.wStepSize(ex))} ${A.unit()} heavier, back at the bottom of the range.</p>
       <div class="kc-opts mt12" role="group" aria-label="Rep range">${RANGES.map(([a, b]) => `<button class="chip ${lo === a && hi === b ? 'on' : ''}" data-act="rrPick" data-a="${a}" data-b="${b}" aria-pressed="${lo === a && hi === b}">${a}–${b}<span class="sub">${b <= 6 ? 'strength' : b <= 8 ? 'strength and size' : b <= 12 ? 'size' : b <= 15 ? 'size, lighter' : 'endurance'}</span></button>`).join('')}</div>
-      <div class="row mt12" style="gap:10px"><div class="field grow"><label class="lbl" for="rrLo">From</label><input class="input" id="rrLo" type="number" inputmode="numeric" min="1" max="50" value="${lo || ''}"></div><div class="field grow"><label class="lbl" for="rrHi">To</label><input class="input" id="rrHi" type="number" inputmode="numeric" min="2" max="60" value="${hi || ''}"></div></div>
+      <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'rrLo', label: 'From', kind: 'num', mode: 'numeric', value: lo || '', attrs: 'min="1" max="50"', suffix: 'reps' })}</div><div class="grow">${A.fl({ id: 'rrHi', label: 'To', kind: 'num', mode: 'numeric', value: hi || '', attrs: 'min="2" max="60"', suffix: 'reps' })}</div></div>
       ${others ? `<label class="row mt12" style="gap:10px"><input type="checkbox" id="rrAll" style="width:22px;height:22px"><span class="small grow">Use it for the ${plural(others, 'other weight exercise')} in my days that have no range yet</span></label>` : ''}
       <div class="row mt16">${cur ? `<button class="btn danger" data-act="rrOff">Turn off</button>` : `<button class="btn" data-act="closeSheet">Cancel</button>`}<button class="btn primary grow" data-act="rrSave">Save</button></div>`);
   }
@@ -7941,7 +8729,7 @@ try {
   ACT.rrSave = () => {
     if (!rrCtx) return;
     const lo = Math.round(num(($('#rrLo') || {}).value)), hi = Math.round(num(($('#rrHi') || {}).value));
-    if (!(lo >= 1 && hi > lo && hi <= 60)) { toast('The top of the range has to be higher than the bottom'); return; }
+    if (!(lo >= 1 && hi > lo && hi <= 60)) { const bad = !(lo >= 1) ? ['rrLo', 'The bottom of the range has to be 1 or more.'] : hi > 60 ? ['rrHi', 'The top of the range can be 60 at most.'] : ['rrHi', 'The top of the range has to be higher than the bottom.']; A.fieldErr(bad[0], bad[1]); return; }
     const all = $('#rrAll'), ids = [rrCtx.id];
     if (all && all.checked) for (const id of new Set(D.days.flatMap(d => d.items.map(it => it.ex)))) if (id !== rrCtx.id && canRange(S.getEx(id)) && !rangeOf(id)) ids.push(id);
     ids.forEach(id => { S.exData(id).rr = [lo, hi]; });
@@ -7991,8 +8779,8 @@ try {
     const ex = S.getEx(el.dataset.id); if (!ex) return;
     A.openSheet(`<h2>Cue for ${esc(ex.name)}</h2>
       <p class="small muted">One short reminder, shown big while you lift. Write the thing you most often forget.</p>
-      <div class="field mt8"><label class="lbl" for="cueIn">Your cue</label><input class="input" id="cueIn" maxlength="40" value="${esc(ownCue(ex))}" placeholder="${esc(appCue(ex))}" autocomplete="off" enterkeyhint="done"></div>
-      <div class="xs dim mt4">Left empty, GymDay’s cue is used: “${esc(appCue(ex))}”.</div>
+      <div class="mt8">${A.fl({ id: 'cueIn', label: 'Your cue', value: ownCue(ex), ph: appCue(ex), attrs: 'maxlength="40" autocomplete="off" enterkeyhint="done"', cls: 'mb4' })}</div>
+      <div class="xs dim">Left empty, GymDay’s cue is used: “${esc(appCue(ex))}”.</div>
       ${ex.tip ? `<div class="card mt12"><div class="k2">The form tip</div><p class="small mt4">${esc(ex.tip)}</p></div>` : ''}
       <div class="row mt16"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="cueSave" data-id="${esc(ex.id)}">Save</button></div>`);
   };
@@ -8503,7 +9291,7 @@ try {
     const gross = (x.how === 'typed' || x.how === 'shot' ? kcal : estKcal(num(x.met), x.aid, mins, x.t)) + (kind === 'active' ? restMin * mins : 0);
     return { kcal, gross, mins, src: x.how || 'est', kind, kg, guess: !w && (x.how || 'est') === 'est', restMin, per: everyPerMin(x.t) };
   }
-  const srcText = b => b.src === 'typed' ? 'typed by you' : b.src === 'watch' ? 'from your watch' : b.src === 'shot' ? `from your screenshots${b.app ? ' · ' + b.app : ''}` : b.src === 'est'
+  const srcText = b => b.src === 'typed' ? 'typed by you' : b.src === 'watch' ? 'from your watch' : b.src === 'shot' ? `from your screenshots${b.app ? ' · ' + A.esc(String(b.app)) : ''}` : b.src === 'est'
     ? `estimate: ${Math.round(b.mins)} min${b.feel ? ' that felt ' + FEELS[b.feel] : ''} at ${A.fmtW(Math.round(b.kg))} kg${b.guess ? ' (log your body weight for a closer number)' : ''}` : 'no time recorded';
 
   function dayOf(t0) {
@@ -8689,10 +9477,10 @@ try {
   // 1.42 (67): the last weight under the box ("Last: 72.4 kg · Yesterday"), so a new one can be checked against it
   const lastWeighed = () => { const b = (D.body || []).filter(x => x.kg > 0).sort((x, y) => x.t - y.t), l = b[b.length - 1]; return l && window.__calm !== false ? `<p class="xs dim mt8 kc-wlast">Last: ${A.fmtW(l.kg)} ${A.unit()} · ${dayLabel(dayStart(l.t))}</p>` : ''; };
   ACT.kcWeigh = () => A.openSheet(`<h2>Body weight</h2><p class="small muted">Weigh yourself at the same time of day each time, ideally in the morning.</p>
-    <div class="row mt12" style="gap:10px"><input class="input grow" id="kcWIn" type="text" inputmode="decimal" autocomplete="off" placeholder="Today's weight in ${A.unit()}"><button class="btn primary" data-act="kcWeighSave">Save</button></div>${lastWeighed()}`,
+    <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'kcWIn', label: 'Today’s weight', suffix: A.unit(), attrs: 'inputmode="decimal" autocomplete="off" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="kcWeighSave">Save</button></div>${lastWeighed()}`,
     sh => { const i = sh.querySelector('#kcWIn'); if (i) setTimeout(() => i.focus(), 200); });
   ACT.kcWeighSave = () => {
-    const raw = (($('#kcWIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 20 && v < 400)) { toast(!raw ? 'Type your weight first' : v >= 400 ? `${A.fmtW(v)} is more than anyone weighs. Check the number.` : `That isn't a weight. Type it in ${A.unit()}, like 72.5`); return; }      // 1.35.2: 72,5 works; a clear word for 0 or 9999
+    const raw = (($('#kcWIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 20 && v < 400)) { A.fieldErr('kcWIn', !raw ? 'Type your weight first.' : v >= 400 ? `${A.fmtW(v)} is more than anyone weighs. Check the number.` : `That isn't a weight. Type it in ${A.unit()}, like 72.5.`); return; }      // 1.35.2: 72,5 works; a clear word for 0 or 9999
     if (window.Insights && window.Insights.addWeight) window.Insights.addWeight(v, Date.now()); else { (D.body = D.body || []).push({ id: 'b' + S.uid(), t: Date.now(), kg: v }); S.save(true); }
     A.closeSheet(); toast('Weight saved'); A.rerender();
   };
@@ -8880,9 +9668,9 @@ try {
   const realAi = () => { const C = window.Cloud; return !!(C && C.configured && C.signedIn && C.signedIn()); };
   const meAskOn = () => window.__calm !== false && !!shot && shot.ai && !shot.editId && !shot.busy && !shot.typed && st().aiMe == null && realAi();
   const meAskHtml = () => (meAskOn() ? `<div class="kc-me" id="kcMe"><div class="small"><b>Sharper reads?</b> With each meal photo, GymDay can also tell the AI which meal it is, whether you eat vegetarian, your own bowl and glass sizes, and the foods you log most. It helps it tell look-alike foods apart and size your portions.</div>
-      <div class="row mt8" style="gap:8px"><button class="btn sm grow" data-act="kcMeNo">No thanks</button><button class="btn sm primary grow" data-act="kcMeYes">Allow</button></div></div>` : '');
-  ACT.kcMeYes = () => { st().aiMe = 1; S.save(true); const c = $('#kcMe'); if (c) c.outerHTML = '<div class="xs dim" id="kcMe" style="margin:0 0 8px">✓ From your next meal photo. You can change it in Settings → Food.</div>'; };
-  ACT.kcMeNo = () => { st().aiMe = 0; S.save(true); const c = $('#kcMe'); if (c) c.remove(); };
+      <div class="row mt8" style="gap:8px"><button class="btn sm grow" data-act="kcMeNo">No thanks</button><button class="btn sm primary grow" data-act="kcMeYes"${A.tok}>Allow</button></div></div>` : '');
+  ACT.kcMeYes = () => { S.setPerm('aiMe', 1); S.save(true); const c = $('#kcMe'); if (c) c.outerHTML = '<div class="xs dim" id="kcMe" style="margin:0 0 8px">✓ From your next meal photo. You can change it in Settings → Food.</div>'; };
+  ACT.kcMeNo = () => { S.setPerm('aiMe', 0); S.save(true); const c = $('#kcMe'); if (c) c.remove(); };
   // Photo check. The reader's grams are an estimate; a food the person weighed says how far off it reads for them (settings.pchk:
   // [time, weighed ÷ read], the last 30). From 4 checks on, the middle ratio of the last 12 (pulled towards 1 while the checks are
   // few, never beyond 0.75 to 1.35, and only when it is 5% or more) sizes every estimated line of a new read. A pack's label and
@@ -8929,7 +9717,9 @@ try {
   // come, typed or read from a photo, and is not asked about again (settings.picks: { words: [food id, or 'n' = keep the numbers
   // worked out from its nutrients, time] }, the newest 300)
   const PK_DROP = new Set('g gm gms gram grams kg ml l litre litres liter liters cup cups bowl bowls katori katoris glass glasses plate plates piece pieces pc pcs slice slices tbsp tsp no nos x of a an one two three four five six half quarter small medium large big'.split(' '));
-  const pickKey = nm => fold(String(nm || '').replace(/\([^)]*\)/g, ' ').replace(/,.*$/, '')).split(' ').filter(w => w && !PK_DROP.has(w) && !/^[\d.½¼¾⅓⅔\/%]+[a-z]{0,3}$/.test(w)).join(' ');
+  const pickKey0 = nm => fold(String(nm || '').replace(/\([^)]*\)/g, ' ').replace(/,.*$/, '')).split(' ').filter(w => w && !PK_DROP.has(w) && !/^[\d.½¼¾⅓⅔\/%]+[a-z]{0,3}$/.test(w)).join(' ');
+  // 1.63 (22): another name of a dish ("mosaranna") is remembered under the plain one ("curd rice"), so both share the pick
+  const pickKey = nm => { const k = pickKey0(nm), F = window.Food, p = k && window.__v163 !== false && F && F.plainOf ? F.plainOf(k) : ''; return p ? fold(p) : k; };
   function pickFor(name) { if (window.__calm === false) return ''; const k = pickKey(name), p = k && st().picks && typeof st().picks === 'object' ? st().picks[k] : null; return Array.isArray(p) && p[0] ? String(p[0]) : ''; }
   function pickKeep(name, fid) {
     const k = pickKey(name); if (!k || !fid) return;
@@ -9025,7 +9815,7 @@ try {
     const head = pics && pics.length > 1 && F && F.photoStrip ? F.photoStrip(pics, { what: 'Photo', del: edit || shot.busy ? '' : 'kcShotPicDel', add: more ? 'kcShotMore' : '', addText: 'Add a photo' })
       : shot.big ? `<img class="kc-shot" src="${shot.big}" alt="Your meal">${more ? `<button class="kc-addpic" data-act="kcShotMore">+ Add another photo of this meal <span class="xs muted">· all of them are read together</span></button>` : ''}` : '';
     A.openSheet(`<h2>${edit ? 'Change this meal' : shot.typed ? esc(shot.title || 'What you ate') : pics && pics.length > 1 ? `Meal photos · ${pics.length}` : 'Meal photo'}</h2>${head}${shot.typed && !edit && shot.meal && MEAL_N[shot.meal] ? `<div class="xs muted" style="margin:-4px 0 8px">${MEAL_N[shot.meal]}</div>` : ''}${!edit && !shot.t0 && !shot.busy && !shot.off ? whenRow(shot.meal || (window.Food && window.Food.mealFor ? window.Food.mealFor() : ''), true) : ''}
-      <div id="kcAi" class="kc-ai">${shot.busy ? `<span class="kc-spin"></span> ${shot.again ? 'Reading it again with your answers…' : pics && pics.length > 1 ? `Reading the ${pics.length} photos together…` : 'Reading the photo…'}<div class="xs dim mt4">The picture is sent to the AI service set up for your account, only to be read.</div>` : shot.note ? `<span class="xs muted">${esc(shot.note)}</span>` : ''}${!shot.busy && shot.told ? `<div class="xs dim mt4">Your answers: ${esc(shot.told)}</div>` : ''}</div>
+      <div id="kcAi" class="kc-ai">${shot.busy ? A.aiWait(shot.again ? 'Reading it again with your answers…' : pics && pics.length > 1 ? `Reading the ${pics.length} photos together…` : 'Reading the photo…', 'The picture is sent to the AI service set up for your account, only to be read.') : shot.note ? `<span class="xs muted">${esc(shot.note)}</span>` : ''}${!shot.busy && shot.told ? `<div class="xs dim mt4">Your answers: ${esc(shot.told)}</div>` : ''}</div>
       ${meAskHtml() || pchkHint()}${shot.off && !edit ? `<div class="kc-off" id="kcOff"><div class="small"><b>No signal.</b> ${shot.wait ? 'This photo keeps waiting. Open it again when the phone is online, or type the meal below.' : 'Keep this photo and it is read when you are back online, or type the meal below.'}</div>
         <div class="row mt8">${shot.wait ? `<button class="btn grow" data-act="kcWaitDrop" data-id="${esc(shot.wait)}">Remove this photo</button>` : `<button class="btn primary grow" data-act="kcShotLater">Read it when I’m online</button>`}</div></div>`
     : shot.wait && !edit ? `<div class="xs muted" id="kcWaited" style="margin:0 0 8px">Taken ${dayLabel(dayStart(shot.t0)).toLowerCase()} at ${clock(shot.t0)}; it is logged for that time. <button class="kc-lk" data-act="kcWaitDrop" data-id="${esc(shot.wait)}">Remove this photo</button></div>` : ''}
@@ -9213,16 +10003,17 @@ try {
     const ch = window.__calm !== false && x.tl && F.chainOf ? F.chainOf(x.name) : ''; if (ch) out = true;
     let t = F.lineFood(x.name, num(x.g), { out: !!out, ai }), generic = false;
     if (ch && (!t || !F.isChain(t.fid))) { const t2 = F.lineFood(F.sansChain(x.name, ch), num(x.g), { out: true, ai }); if (t2) { t = t2; generic = true; } }
-    delete x.pick; delete x.pk; delete x.fn;
+    delete x.pick; delete x.pk; delete x.fn; delete x.tw;
     // no grams from the AI: the amount in its name ("Rice, 1 cup"). 1.35.2 (59): a typed "2 rotis" whose food matched surely isn't
     // asked about just because it has an amount (every typed line with an amount said "Check this")
-    if (t && !(num(x.g) > 0)) { const gn = gramsFromName(x.name, t.fid, !!out); if (gn > 0) t = Object.assign(F.valuesAt(t.fid, gn), { sure: false, match: window.__calm !== false ? t.match : undefined }); }
+    if (t && !(num(x.g) > 0)) { const gn = gramsFromName(x.name, t.fid, !!out); if (gn > 0) t = Object.assign(F.valuesAt(t.fid, gn), { sure: false, match: window.__calm !== false ? t.match : undefined, tw: t.tw }); }
     if (t && generic) { t.sure = false; t.match = false; }
     if (!t && window.__calm !== false && F.dym) { const d = F.dym(x.name, 0); if (d) { const t2 = F.lineFood(d, num(x.g), { out: !!out, ai }); if (t2) { t = Object.assign(t2, { sure: false, match: false }); if (!(num(x.g) > 0)) { const gn = gramsFromName(d, t.fid, !!out); if (gn > 0) t = Object.assign(F.valuesAt(t.fid, gn), { sure: false, match: false }); } } } }      // 1.42: a slip in the spelling
     if (!t) { for (const k of KEYS) x[k] = 0; delete x.fid; delete x.tb; x.chk = 1; x.st = ''; x.b = snap(x); return false; }
     for (const k of KEYS) x[k] = k === 'kcal' ? Math.round(t.v.kcal) : t.v[k];
     x.g = Math.round(t.g); x.fid = t.fid; x.tb = { name: t.name, k: Math.round(t.v.kcal) };
     if (t.sure || (x.tl && t.match)) delete x.chk; else x.chk = 1;          // v1.20: a typed line whose words matched a food surely is not asked about
+    if (x.chk && t.tw && window.__v163 !== false) x.tw = t.tw;          // 1.63 (22): a guess from another name: what was typed
     x.st = `Food list: ${t.name}, ${Math.round(x.g)} g`;
     x.b = snap(x);
     return true;
@@ -9332,7 +10123,7 @@ try {
   function stHtml(x, i) {
     if (x.st === 'busy') return '<span class="kc-spin"></span> Working out the new numbers…';
     if (x.chk && x.how && x.per && x.lk) return `<button class="kc-chk" data-act="kcLinePick" data-i="${i}">Check this: the food list says ${n0(x.lk.k)} kcal (${esc(x.lk.name)}) ›</button>`;
-    if (x.chk) return `<button class="kc-chk" data-act="kcLinePick" data-i="${i}">${x.fid ? `Check this: counted as ${esc(x.tb ? x.tb.name : x.fn || x.name)}` : 'Not in the food list: pick the food'} ›</button>`;
+    if (x.chk) return `<button class="kc-chk" data-act="kcLinePick" data-i="${i}">${x.fid ? `Check this: counted as ${esc(x.tb ? x.tb.name : x.fn || x.name)}${x.tw && window.__v163 !== false ? ` · you typed “${esc(x.tw)}”` : ''}` : 'Not in the food list: pick the food'} ›</button>`;
     if (x.how && x.per) return `${esc(x.st || nutText(x))} <button class="kc-lk" data-act="kcLinePick" data-i="${i}">Food list ›</button>`;
     return esc(x.st || '');
   }
@@ -9468,9 +10259,20 @@ try {
     const F = window.Food, pics = F && F.picsFrom ? await F.picsFrom(list.slice(0, 4), { side: 900, q: 0.8 }) : list.slice(0, 4).map(x => ({ big: x, thumb: x }));
     if (!pics.length) { toast("That picture couldn't be opened"); return false; }
     A.closeSheet(); cur = foodToday(); if (A.top().name !== 'calories' || A.depth() > 1) A.setRoot('calories');
-    setTimeout(() => (ACT.ordAsk ? ACT.ordAsk(pics, list) : ACT.kcPhoto(null, null, { pics })), 80);      // v1.28: a screenshot may be an order
+    setTimeout(() => sharedSheet(pics), 80);      // 1.62 (A12): shown first; the AI reads it only after a tap
     return true;
   };
+  // 1.62 (A12): a photo sent to GymDay from another app is shown first, and goes to the AI to be read only when you tap "Read it"
+  // (before, it was read the moment it arrived). "Not now" throws it away: nothing was kept or sent.
+  let sharedPics = null;
+  function sharedSheet(pics) {
+    sharedPics = pics;
+    A.openSheet(`<h2>A photo was sent to GymDay</h2><p class="muted">Have a look first. It is sent to the AI to be read only when you tap <b>Read it</b>. Nothing is logged until you have checked the meal.</p>
+      <div class="row mt8" style="gap:8px;flex-wrap:wrap">${pics.map(p => `<img src="${esc(String(p.thumb || p.big || ''))}" alt="A photo sent to GymDay" style="width:96px;height:96px;object-fit:cover;border-radius:12px">`).join('')}</div>
+      <div class="row mt16"><button class="btn grow" data-act="sharedPicNo">Not now</button><button class="btn primary grow" data-act="sharedPicRead">Read it</button></div>`, null, () => { sharedPics = null; });
+  }
+  ACT.sharedPicRead = () => { const pics = sharedPics; sharedPics = null; A.closeSheet(); if (pics && pics.length) setTimeout(() => ACT.kcPhoto(null, null, { pics }), 60); };
+  ACT.sharedPicNo = () => { sharedPics = null; A.closeSheet(); };
   setTimeout(() => { try { window.onSharedPhotos(); } catch (e) { } }, 900);          // opened by a share: the photos are waiting
   // v1.23 Quick snap: a photo the reader was sure about (it asked nothing, every line was found in the food list with
   // its grams, none is marked "Check this") is logged at once, with Edit and Undo in the message. Anything less clear
@@ -9502,7 +10304,7 @@ try {
   window.SettingsRows.push(() => (on() && window.__calm !== false ? `<div class="row" style="padding:6px 0"><div class="grow">Leave out part-logged days<div class="xs dim">A day that misses a meal you nearly always log, and is well under your usual, is left out of your averages and the smart target. Its own day says so, with a button to count it anyway</div></div><input type="checkbox" data-bind="optPart" ${st().kcPartOff ? '' : 'checked'} style="width:22px;height:22px"></div>` : ''));
   document.addEventListener('change', e => {
     const t = e.target, b = t && t.dataset ? t.dataset.bind : '';
-    if (b === 'optAiMe') { st().aiMe = t.checked ? 1 : 0; S.save(true); toast(t.checked ? 'The photo reader is told a little about you' : 'The photo reader gets the photo only'); return; }
+    if (b === 'optAiMe') { S.setPerm('aiMe', t.checked ? 1 : 0); S.save(true); toast(t.checked ? 'The photo reader is told a little about you' : 'The photo reader gets the photo only'); return; }
     if (b === 'optPchk') { if (t.checked) delete st().pchkOff; else st().pchkOff = 1; S.save(true); toast(t.checked ? 'Photo check is on' : 'Photo check is off: photos are read as they are'); return; }
     if (b === 'optPart') { if (t.checked) delete st().kcPartOff; else st().kcPartOff = 1; S.save(true); toast(t.checked ? 'Part-logged days are left out of your averages' : 'Every logged day counts in your averages'); return; }
     if (b === 'optNut') { st().kcNut = t.checked; S.save(true); toast(t.checked ? 'Meal photos: worked out from their nutrients' : 'Meal photos: every number from the food list'); return; }
@@ -9521,7 +10323,7 @@ try {
     });
   };
   ACT.kcRowMac = el => { if (!shot) return; const it = shot.items[+el.dataset.i]; if (!it) return; it.open = !it.open; $('#kcRows').innerHTML = shotRows(); };
-  const lineOut = x => { const o = { name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 600), kcal: Math.max(0, Math.round(num(x.kcal))) }; for (const k of ['p', 'c', 'f', 'fib']) { const v = r1(num(x[k])); if (v > 0) o[k] = v; } if (num(x.g) > 0) o.g = Math.round(num(x.g)); if (x.fid) o.fid = x.fid; if (x.pk) o.pk = 1; if (x.chk) { o.chk = 1; if (x.tb && x.tb.name) o.fn = x.tb.name; else if (x.fn) o.fn = x.fn; } if (x.how && x.per && !x.fid) { o.how = x.how; o.per = x.per; if (x.lab) o.lab = x.lab; if (x.chk && x.lk) o.lk = x.lk; } if (x.gw && num(x.g) > 0) o.gw = 1; if (x.kf && !x.fid) o.kf = x.kf; if (x.hid) { o.hid = x.hid; if (x.lid) o.lid = x.lid; if (x.ca) o.ca = x.ca; } if (x.ck) o.ck = x.ck; if (window.__calm !== false) { if (x.ag > 0) o.ag = Math.round(x.ag); if (x.wg) o.wg = 1; if (x.wk) o.wk = 1; } return o; };
+  const lineOut = x => { const o = { name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 600), kcal: Math.max(0, Math.round(num(x.kcal))) }; for (const k of ['p', 'c', 'f', 'fib']) { const v = r1(num(x[k])); if (v > 0) o[k] = v; } if (num(x.g) > 0) o.g = Math.round(num(x.g)); if (x.fid) o.fid = x.fid; if (x.pk) o.pk = 1; if (x.chk) { o.chk = 1; if (x.tb && x.tb.name) o.fn = x.tb.name; else if (x.fn) o.fn = x.fn; if (x.tw) o.tw = String(x.tw).slice(0, 80); } if (x.how && x.per && !x.fid) { o.how = x.how; o.per = x.per; if (x.lab) o.lab = x.lab; if (x.chk && x.lk) o.lk = x.lk; } if (x.gw && num(x.g) > 0) o.gw = 1; if (x.kf && !x.fid) o.kf = x.kf; if (x.hid) { o.hid = x.hid; if (x.lid) o.lid = x.lid; if (x.ca) o.ca = x.ca; } if (x.ck) o.ck = x.ck; if (window.__calm !== false) { if (x.ag > 0) o.ag = Math.round(x.ag); if (x.wg) o.wg = 1; if (x.wk) o.wk = 1; } return o; };
   // v1.27 Save a pack once: a packet read off its label is kept in My foods (for one serving when the label gave its size, else
   // for 100 g or ml, with the pack's size), so next time it is one tap and no photo. Never twice under one name. Returns what
   // was kept, for the Undo.
@@ -9686,11 +10488,11 @@ try {
   let statsId = null;
   ACT.kcStats = el => {
     const s = D.sessions.find(x => x.id === el.dataset.id); if (!s) return; statsId = s.id;
-    const m = s.man || {}, hc = s.hc && !s.hc.none ? s.hc : s.shot ? { kcal: s.shot.kcal, avg: s.shot.avg, min: s.shot.min, max: s.shot.max } : {}, from = s.hc && !s.hc.none ? 'watch: ' : 'screenshots: ', f = (id, label, v, ph) => `<div class="grow"><label class="lbl">${label}</label><input class="input" id="${id}" type="number" inputmode="numeric" value="${v > 0 ? v : ''}" placeholder="${ph || '–'}"></div>`;
+    const m = s.man || {}, hc = s.hc && !s.hc.none ? s.hc : s.shot ? { kcal: s.shot.kcal, avg: s.shot.avg, min: s.shot.min, max: s.shot.max } : {}, from = s.hc && !s.hc.none ? 'watch: ' : 'screenshots: ', f = (id, label, v, ph, unit) => `<div class="grow">${A.fl({ id, label: label + (ph ? ' · ' + ph : ''), kind: 'num', mode: 'numeric', value: v > 0 ? v : '', suffix: unit })}</div>`;
     A.openSheet(`<h2>Calories and heart rate</h2><p class="muted small">${wOn() ? 'Type what your watch or the machine showed for this workout.' : 'Type what the machine or your app showed for this workout.'} Leave a box empty if you don't have it.</p>
-      <div class="field mt12">${f('kcMK', 'Calories burnt (kcal)', m.kcal, hc.kcal ? from + hc.kcal : '')}</div>
-      <div class="field">${f('kcMA', 'Average heart rate', m.avg, hc.avg ? from + hc.avg : '')}</div>
-      <div class="row" style="gap:10px">${f('kcML', 'Lowest', m.lo, hc.min ? from + hc.min : '')}${f('kcMH', 'Highest', m.hi, hc.max ? from + hc.max : '')}</div>
+      <div class="row fl-row mt12">${f('kcMK', 'Calories burnt', m.kcal, hc.kcal ? from + hc.kcal : '', 'kcal')}</div>
+      <div class="row fl-row">${f('kcMA', 'Average heart rate', m.avg, hc.avg ? from + hc.avg : '', 'bpm')}</div>
+      <div class="row fl-row">${f('kcML', 'Lowest', m.lo, hc.min ? from + hc.min : '', 'bpm')}${f('kcMH', 'Highest', m.hi, hc.max ? from + hc.max : '', 'bpm')}</div>
       ${wOn() ? `<p class="xs dim mt8">What you type here is used instead of the watch's numbers for this workout.</p>
       <button class="btn block mt12" data-act="kcWkShots" data-id="${esc(s.id)}">📷 Read screenshots from your watch instead</button>` : ''}
       ${wOn() && window.Health && S.isAndroid ? `<button class="btn block mt12" data-act="kcFromWatch">Get them from my watch instead</button>` : ''}
@@ -9699,8 +10501,10 @@ try {
   ACT.kcStatsSave = () => {
     const s = D.sessions.find(x => x.id === statsId); if (!s) return;
     const v = id => Math.round(num(($('#' + id) || {}).value)), m = { kcal: v('kcMK'), avg: v('kcMA'), lo: v('kcML'), hi: v('kcMH') };
-    if (m.kcal < 0 || m.kcal > 5000) { toast("That calorie number doesn't look right"); return; }
-    for (const k of ['avg', 'lo', 'hi']) if (m[k] && (m[k] < 30 || m[k] > 240)) { toast('A heart rate is between 30 and 240'); return; }
+    const bad = [];
+    if (m.kcal < 0 || m.kcal > 5000) bad.push(['kcMK', "That calorie number doesn't look right."]);
+    for (const [k, id] of [['avg', 'kcMA'], ['lo', 'kcML'], ['hi', 'kcMH']]) if (m[k] && (m[k] < 30 || m[k] > 240)) bad.push([id, 'A heart rate is between 30 and 240.']);
+    if (bad.length) { A.fieldErrs(bad); return; }
     if (m.lo && m.hi && m.lo > m.hi) { const t = m.lo; m.lo = m.hi; m.hi = t; }
     Object.keys(m).forEach(k => { if (!(m[k] > 0)) delete m[k]; });
     if (Object.keys(m).length) s.man = m; else delete s.man;
@@ -9835,7 +10639,7 @@ try {
     const F = window.Food, w = o.view ? s.shot : o.res ? shotOf(o.res.workout, o.pics.length) : null, n = (o.pics || []).length;
     const strip = n && F && F.photoStrip ? F.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'kcWkPicDel', add: o.busy ? '' : 'kcWkMore', addText: 'Add a screenshot' }) : '';
     let body;
-    if (o.busy) body = `<div class="kc-ai"><span class="kc-spin"></span> Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…<div class="xs dim mt4">Calories, heart rate, zones, time, steps and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.</div></div>`;
+    if (o.busy) body = `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`, 'Calories, heart rate, zones, time, steps and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.')}</div>`;
     else if (o.err) body = `<p class="small mt8">${esc(o.err)}</p><div class="row mt12" style="gap:8px"><button class="btn grow" data-act="kcWkType">Type it instead</button><button class="btn primary grow" data-act="kcWkAgain">Try again</button></div>`;
     else if (w) body = wkPicture(s, w) + `<details class="kc-more-d mt12"><summary>All the numbers</summary>${wkNumbers(w)}${wkLines(s, w)}</details>` + (o.res && o.res.note ? `<p class="xs dim mt8">What the AI saw: ${esc(String(o.res.note).slice(0, 200))}</p>` : '')
       + (o.view ? `<div class="row mt16" style="gap:8px"><button class="btn danger" data-act="kcWkDel">Remove</button><button class="btn grow" data-act="kcWkNew">New screenshots</button><button class="btn primary grow" data-act="closeSheet">Done</button></div>`
@@ -9985,7 +10789,7 @@ try {
     const F = window.Food, n = (o.pics || []).length, key = keyDay(o.t0), rec = o.view ? actOf(o.t0) : o.res ? actRec(o.res.day, n, key) : null;
     const strip = n && F && F.photoStrip ? F.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'acPicDel', add: o.busy ? '' : 'acMore', addText: 'Add a screenshot' }) : '';
     let body = '';
-    if (o.busy) body = `<div class="kc-ai"><span class="kc-spin"></span> Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…<div class="xs dim mt4">Steps, calories, heart rate, sleep and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.</div></div>`;
+    if (o.busy) body = `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`, 'Steps, calories, heart rate, sleep and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.')}</div>`;
     else if (o.err) body = `<p class="small mt8">${esc(o.err)}</p><div class="row mt12" style="gap:8px"><button class="btn grow" data-act="closeSheet">Close</button><button class="btn primary grow" data-act="acAgain">Try again</button></div>`;
     else if (o.workout) body = `<p class="small mt8">These look like one workout's summary, not a whole day. Open that workout (History) and add them on its Calories burnt card.</p><button class="btn block mt12" data-act="closeSheet">Close</button>`;
     else if (rec) {
@@ -10045,18 +10849,19 @@ try {
   ACT.acOtherDay = el => { const o = ac, k = el.dataset.d; if (!o || !o.res || !/^\d{4}-\d\d-\d\d$/.test(k)) return; const [y, m, dd] = k.split('-').map(Number); cur = new Date(y, m - 1, dd).getTime(); acStore(o, k); };
   // v1.17: the day's calories typed from the watch or its app, instead of screenshots
   ACT.acType = () => {
-    const a = actOf(cur) || {}, f = (id, label, v, ph) => `<div class="field"><label class="lbl" for="${id}">${label}</label><input class="input" id="${id}" type="number" inputmode="numeric" min="0" value="${v || ''}" placeholder="${ph}"></div>`;
+    const a = actOf(cur) || {}, f = (id, label, v, ph, unit) => A.fl({ id, label, kind: 'num', mode: 'numeric', value: v || '', ph, suffix: unit, attrs: 'min="0"' });
     A.openSheet(`<h2>Your day's calories</h2><div class="xs muted mb8">${esc(dateText(keyDay(cur)))}</div>
       <p class="small muted">Type what your watch or its app shows for the whole day. The total (with what your body burns at rest) is best; only active calories work too.</p>
-      ${f('acKt', 'Calories burnt, total (kcal)', a.kt, 'For example 2,400')}${f('acKa', 'or only active calories (kcal)', a.kt ? '' : a.ka, 'For example 600')}${f('acSt', 'Steps (if you like)', a.steps, '')}
+      ${f('acKt', 'Calories burnt, total', a.kt, 'For example 2400', 'kcal')}${f('acKa', 'or only active calories', a.kt ? '' : a.ka, 'For example 600', 'kcal')}${f('acSt', 'Steps (if you like)', a.steps, '', '')}
       <p class="xs dim">Saved, Burnt for the day is this total (your workouts are in it), or your resting burn plus the active calories. Activities you add for the day ask whether your watch was on, so nothing is counted twice.</p>
       <div class="row mt12"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="acTypeSave">Save</button></div>`);
   };
   ACT.acTypeSave = () => {
     const v = id => Math.round(num(($('#' + id) || {}).value)), kt = v('acKt'), ka = v('acKa'), steps = v('acSt'), key = keyDay(cur);
-    if (!(kt > 0) && !(ka > 0)) { toast("Type the day's total or its active calories"); return; }
-    if (kt > 9000 || ka > 7000 || (kt > 0 && kt < 800)) { toast("That calorie number doesn't look like a whole day's"); return; }
-    if (!(kt > 0) && rest(cur) == null) { toast('Active calories need your height and age (About me), or type the total'); return; }
+    if (!(kt > 0) && !(ka > 0)) { A.fieldErr('acKt', "Type the day's total or its active calories."); return; }
+    if (kt > 9000 || (kt > 0 && kt < 800)) { A.fieldErr('acKt', "That calorie number doesn't look like a whole day's."); return; }
+    if (ka > 7000) { A.fieldErr('acKa', "That calorie number doesn't look like a whole day's."); return; }
+    if (!(kt > 0) && rest(cur) == null) { A.fieldErr('acKa', 'Active calories need your height and age (About me), or type the total.'); return; }
     const old = actOf(cur), rec = Object.assign({}, old || {}, { id: 'act-' + key.replace(/-/g, ''), d: key, typed: 1, at: Date.now() });
     delete rec.upto; delete rec.whole;                                     // v1.21.8: new numbers, taken now
     delete rec.kt; delete rec.ka; if (kt > 0) rec.kt = kt; else rec.ka = ka; if (steps > 0) rec.steps = steps;
@@ -10077,8 +10882,8 @@ try {
   ACT.kcMe = () => {
     const m = me(), w = weightKg(Date.now()), sex = m.sex || '';
     A.openSheet(`<h2>About me</h2><p class="muted small">Used to estimate your everyday burn and your daily target (ICMR-NIN 2020, for ages 10 to 100). It stays with your own data.</p>
-      <div class="row mt12" style="gap:10px"><div class="grow"><label class="lbl">Height (cm)</label><input class="input" id="kcH" type="number" inputmode="decimal" value="${m.h > 0 ? m.h : ''}" placeholder="e.g. 172"></div>
-      <div class="grow"><label class="lbl">Age</label><input class="input" id="kcA" type="number" inputmode="numeric" value="${ageNow() || ''}" placeholder="years"></div></div>
+      <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'kcH', label: 'Height', kind: 'num', value: m.h > 0 ? m.h : '', suffix: 'cm', ph: 'e.g. 172' })}</div>
+      <div class="grow">${A.fl({ id: 'kcA', label: 'Age', kind: 'num', mode: 'numeric', value: ageNow() || '', suffix: 'years' })}</div></div>
       <label class="lbl mt12">Body</label><div class="row" style="gap:8px"><button class="chip ${sex === 'm' ? 'on' : ''}" data-act="kcSex" data-v="m">Male</button><button class="chip ${sex === 'f' ? 'on' : ''}" data-act="kcSex" data-v="f">Female</button><button class="chip ${!sex ? 'on' : ''}" data-act="kcSex" data-v="">Rather not say</button></div>
       <label class="lbl mt12">Outside the gym I am</label><div class="row kc-acts" style="gap:8px;flex-wrap:wrap">${ACTS.map((a, i) => `<button class="chip ${String(actK()) === a[0] ? 'on' : ''}" data-act="kcAct" data-v="${a[0]}">${a[1]}<span class="sub">${ACT_SUB[i]}</span></button>`).join('')}</div>
       <p class="xs dim">Your workouts and activities are added on top, so leave them out here.</p>
@@ -10095,10 +10900,11 @@ try {
   // keeps what the About me sheet says; false (with a toast) when something doesn't look right
   function meKeep() {
     const s = $('#sheet'), h = num(($('#kcH') || {}).value), a = Math.round(num(($('#kcA') || {}).value));
-    if (h && (h < 90 || h > 250)) { toast('Height is in centimetres, e.g. 172'); return false; }
-    if (a && (a < 10 || a > 100)) { toast("That age doesn't look right"); return false; }
-    const all = s.dataset.mode === 'all';
-    if (all && !(h && a)) { toast('Everyday burn needs your height and age'); return false; }
+    const bad = [], all = s.dataset.mode === 'all';
+    if (h && (h < 90 || h > 250)) bad.push(['kcH', 'Height is in centimetres, e.g. 172.']);
+    if (a && (a < 10 || a > 100)) bad.push(['kcA', "That age doesn't look right."]);
+    if (all && !bad.length && !(h && a)) { if (!h) bad.push(['kcH', 'Everyday burn needs your height and age.']); if (!a) bad.push(['kcA', 'Everyday burn needs your height and age.']); }
+    if (bad.length) { A.fieldErrs(bad); return false; }
     st().me = { h: h || 0, age: a || 0, ageAt: Date.now(), sex: s.dataset.sex || '' };
     st().kcAct = s.dataset.act2 || '1.2'; st().kcMode = all ? 'all' : 'workouts';
     S.save(true); return true;
@@ -10164,6 +10970,142 @@ try {
    v1.21.3: and the caffeine printed on the labels of the colas and energy drinks sold in India (mg in 100 ml), by brand food. */
 window.CAFFEINE = {"u2705406":1.0,"u2705408":1.0,"u2705453":3.0,"u2705455":5.0,"u2705456":2.0,"u2705458":3.0,"u2705459":3.0,"u2705462":3.0,"u2705466":1.0,"u2705467":1.0,"u2705468":1.0,"u2705469":1.0,"u2705470":1.0,"u2705471":1.0,"u2705472":3.0,"u2705473":3.0,"u2705474":3.0,"u2705475":3.0,"u2705476":3.0,"u2705479":1.0,"u2705480":1.0,"u2705481":1.0,"u2705482":1.0,"u2705483":2.0,"u2705484":2.0,"u2705485":2.0,"u2705486":2.0,"u2705487":2.0,"u2705488":2.0,"u2705489":2.0,"u2705490":1.0,"u2705491":1.0,"u2705492":2.0,"u2705493":1.0,"u2705494":2.0,"u2705503":1.0,"u2705505":1.0,"u2705508":5.0,"u2705510":5.0,"u2705517":1.0,"u2705587":230.0,"u2705588":8.0,"u2705589":1.0,"u2705601":3.0,"u2705607":3.0,"u2705629":1.0,"u2705631":1.0,"u2705632":3.0,"u2705633":4.0,"u2705635":2.0,"u2705637":4.0,"u2705639":3.0,"u2705640":3.0,"u2705641":8.0,"u2705642":2.0,"u2705643":5.0,"u2705644":6.0,"u2705647":1.0,"u2705648":3.0,"u2705649":3.0,"u2705651":2.0,"u2705653":2.0,"u2705654":7.0,"u2705655":9.0,"u2705657":1.0,"u2705658":2.0,"u2705660":1.0,"u2705661":2.0,"u2705666":1.0,"u2705667":1.0,"u2705668":2.0,"u2705669":3.0,"u2705671":2.0,"u2705672":3.0,"u2705674":3.0,"u2705676":1.0,"u2705678":4.0,"u2705679":2.0,"u2705689":1.0,"u2705691":1.0,"u2705694":2.0,"u2705695":1.0,"u2705698":7.0,"u2705702":34.0,"u2706439":2.0,"u2707151":6.0,"u2707544":1.0,"u2707566":2.0,"u2707567":2.0,"u2707577":4.0,"u2707680":12.0,"u2707832":11.0,"u2707833":5.0,"u2707853":3.0,"u2707857":6.0,"u2707863":7.0,"u2707864":6.0,"u2707865":6.0,"u2707866":7.0,"u2707867":7.0,"u2707868":10.0,"u2707869":6.0,"u2707870":25.0,"u2707871":25.0,"u2707873":6.0,"u2707880":3.0,"u2707881":6.0,"u2707884":6.0,"u2707893":1.0,"u2707894":1.0,"u2707899":11.0,"u2707903":2.0,"u2707904":2.0,"u2707905":2.0,"u2707906":10.0,"u2707907":2.0,"u2707908":11.0,"u2707909":11.0,"u2707910":14.0,"u2707911":13.0,"u2707912":4.0,"u2707913":2.0,"u2707915":10.0,"u2707916":5.0,"u2707917":5.0,"u2707918":5.0,"u2707919":5.0,"u2707920":5.0,"u2707921":3.0,"u2707922":6.0,"u2707923":5.0,"u2707924":10.0,"u2707925":10.0,"u2707926":11.0,"u2707937":5.0,"u2707939":8.0,"u2707949":15.0,"u2707953":15.0,"u2707956":21.0,"u2707966":12.0,"u2707967":2.0,"u2707973":9.0,"u2707974":11.0,"u2707976":6.0,"u2707978":7.0,"u2707983":18.0,"u2707985":8.0,"u2707987":4.0,"u2707991":6.0,"u2708005":1.0,"u2708032":4.0,"u2708036":1.0,"u2708052":1.0,"u2708064":15.0,"u2708068":16.0,"u2708082":3.0,"u2708088":3.0,"u2708096":5.0,"u2708102":5.0,"u2708108":3.0,"u2708109":3.0,"u2708111":6.0,"u2708112":3.0,"u2708117":4.0,"u2708119":1.0,"u2708122":3.0,"u2708124":2.0,"u2708126":11.0,"u2708127":6.0,"u2708135":3.0,"u2708241":23.0,"u2708259":8.0,"u2708260":8.0,"u2708297":1.0,"u2708301":4.0,"u2708308":4.0,"u2708316":1.0,"u2708321":4.0,"u2708327":5.0,"u2708443":3.0,"u2708449":7.0,"u2708451":7.0,"u2708481":2.0,"u2708484":7.0,"u2709295":13.0,"u2710276":18.0,"u2710277":6.0,"u2710285":7.0,"u2710289":7.0,"u2710290":2.0,"u2710294":5.0,"u2710325":5.0,"u2710326":12.0,"u2710327":20.0,"u2710328":20.0,"u2710329":16.0,"u2710330":16.0,"u2710331":20.0,"u2710332":10.0,"u2710333":62.0,"u2710335":47.0,"u2710336":47.0,"u2710337":38.0,"u2710338":38.0,"u2710340":4.0,"u2710341":12.0,"u2710342":12.0,"u2710343":16.0,"u2710344":10.0,"u2710345":6.0,"u2710346":6.0,"u2710347":4.0,"u2710348":10.0,"u2710349":9.0,"u2710354":4.0,"u2710356":12.0,"u2710365":14.0,"u2710366":5.0,"u2710373":40.0,"u2710375":40.0,"u2710376":20.0,"u2710377":37.0,"u2710378":212.0,"u2710379":1.0,"u2710380":40.0,"u2710381":199.0,"u2710382":142.0,"u2710383":136.0,"u2710384":104.0,"u2710386":36.0,"u2710387":36.0,"u2710388":36.0,"u2710389":35.0,"u2710390":35.0,"u2710391":35.0,"u2710398":33.0,"u2710399":33.0,"u2710400":33.0,"u2710401":31.0,"u2710402":31.0,"u2710403":31.0,"u2710410":33.0,"u2710411":34.0,"u2710412":34.0,"u2710413":2.0,"u2710414":2.0,"u2710415":2.0,"u2710416":34.0,"u2710417":34.0,"u2710418":33.0,"u2710419":32.0,"u2710420":32.0,"u2710421":32.0,"u2710422":2.0,"u2710423":2.0,"u2710424":2.0,"u2710425":2.0,"u2710426":2.0,"u2710427":2.0,"u2710428":31.0,"u2710429":1.0,"u2710430":27.0,"u2710431":37.0,"u2710432":37.0,"u2710433":37.0,"u2710434":36.0,"u2710435":36.0,"u2710436":36.0,"u2710443":35.0,"u2710444":35.0,"u2710445":35.0,"u2710446":2.0,"u2710447":2.0,"u2710448":2.0,"u2710449":26.0,"u2710450":13.0,"u2710451":1.0,"u2710452":1.0,"u2710453":1.0,"u2710454":25.0,"u2710455":1.0,"u2710456":25.0,"u2710457":6.0,"u2710458":26.0,"u2710459":1.0,"u2710460":25.0,"u2710461":1.0,"u2710462":26.0,"u2710463":1.0,"u2710464":26.0,"u2710465":1.0,"u2710466":25.0,"u2710467":1.0,"u2710468":26.0,"u2710469":1.0,"u2710470":40.0,"u2710471":1.0,"u2710472":36.0,"u2710473":36.0,"u2710474":36.0,"u2710478":28.0,"u2710479":24.0,"u2710480":3142.0,"u2710481":122.0,"u2710482":608.0,"u2710483":404.0,"u2710485":29.0,"u2710487":2.0,"u2710488":20.0,"u2710489":1.0,"u2710490":12.0,"u2710492":16.0,"u2710493":5.0,"u2710494":3.0,"u2710496":11.0,"u2710499":12.0,"u2710500":5.0,"u2710501":4.0,"u2710506":9.0,"u2710508":8.0,"u2710509":11.0,"u2710510":5714.0,"u2710511":35.0,"u2710512":10.0,"u2710513":9.0,"u2710514":4.0,"u2710515":18.0,"u2710516":20.0,"u2710517":20.0,"u2710518":1.0,"u2710519":1.0,"u2710520":1.0,"u2710521":11.0,"u2710522":12.0,"u2710523":12.0,"u2710527":9.0,"u2710528":1.0,"u2710529":2.0,"u2710530":1.0,"u2710531":11.0,"u2710532":1.0,"u2710533":5.0,"u2710534":4.0,"u2710535":12.0,"u2710536":9.0,"u2710537":12.0,"u2710541":9.0,"u2710542":12.0,"u2710545":9.0,"u2710546":12.0,"u2710553":15.0,"u2710554":15.0,"u2710559":2.0,"u2710560":12.0,"u2710561":9.0,"u2710562":9.0,"u2710563":12.0,"u2710564":12.0,"u2710625":26.0,"u2710626":7.0,"u2710627":10.0,"u2710635":22.0,"u2710657":7.0,"u2710658":9.0,"u2710660":7.0,"u2710661":9.0,"u2710663":7.0,"u2710666":7.0,"u2710667":9.0,"u2710668":22.0,"u2710672":12.0,"u2710673":5.0,"u2710679":5.0,"u2710681":27.0,"u2710716":3.0,"u2710719":2.0,"u2710729":25.0,"u2710730":52.0,"u2710740":25.0,"u2710746":33.0,"u2710747":33.0,"u2710748":31.0,"u2710749":38.0,"u2710750":38.0,"u2710751":34.0,"u2710752":29.0,"u2710753":33.0,"u2710754":13.0,"u2710755":19.0,"u2710756":29.0,"u2710757":30.0,"u2710758":30.0,"u2710759":30.0,"u2710760":32.0,"u2710761":34.0,"u2710762":23.0,"u2710763":30.0,"u2710764":33.0,"u2710765":19.0,"u2710766":30.0,"u2710767":30.0,"u2710768":32.0,"s167521":8.0,"s167524":10.0,"s167547":6.0,"s167556":8.0,"s167565":1.0,"s167566":7.0,"s167567":47.0,"s167568":80.0,"s167582":4.0,"s167585":2.0,"s167587":20.0,"s167683":3.0,"s167686":3.0,"s167689":6.0,"s167701":30.0,"s167711":1.0,"s167740":18.0,"s167924":8.0,"s167947":12.0,"s167956":4.0,"s167971":7.0,"s167976":62.0,"s167977":66.0,"s167978":10.0,"s167985":5.0,"s167987":8.0,"s167988":7.0,"s167992":14.0,"s167994":4.0,"s167997":4.0,"s167998":1.0,"s167999":14.0,"s168000":7.0,"s168001":14.0,"s168095":3.0,"s168102":10.0,"s168103":3.0,"s168104":3.0,"s168108":7.0,"s168122":21.0,"s168130":3.0,"s168136":4.0,"s168143":14.0,"s168754":18.0,"s168755":20.0,"s168756":6.0,"s168757":10.0,"s168759":17.0,"s168760":18.0,"s168761":8.0,"s168762":30.0,"s168763":7.0,"s168765":6.0,"s168767":7.0,"s168768":7.0,"s168769":7.0,"s168770":10.0,"s168777":7.0,"s168778":2.0,"s168779":7.0,"s168780":2.0,"s168789":1.0,"s168795":2.0,"s168799":2.0,"s168800":5.0,"s168809":3.0,"s168817":16.0,"s168834":6.0,"s168835":7.0,"s168845":5.0,"s168848":3.0,"s168852":3.0,"s169059":19.0,"s169073":25.0,"s169576":10.0,"s169580":15.0,"s169582":10.0,"s169583":14.0,"s169589":8.0,"s169593":230.0,"s169594":78.0,"s169600":2.0,"s169603":11.0,"s169604":2.0,"s169616":13.0,"s169617":1.0,"s169625":6.0,"s169634":839.0,"s169637":800.0,"s169669":18.0,"s169690":62.0,"s169863":3.0,"s169881":9.0,"s169897":52.0,"s170258":4.0,"s170270":3.0,"s170271":43.0,"s170272":86.0,"s170273":80.0,"s170274":47.0,"s170278":5.0,"s170657":72.0,"s170669":6.0,"s170676":16.0,"s170677":12.0,"s170678":11.0,"s170681":18.0,"s170879":1.0,"s170880":1.0,"s170881":1.0,"s170883":2.0,"s170890":2.0,"s170892":2.0,"s170911":3.0,"s171277":2.0,"s171303":1.0,"s171305":4.0,"s171674":3.0,"s171835":18.0,"s171836":21.0,"s171840":10.0,"s171841":3.0,"s171857":6.0,"s171866":2.0,"s171870":30.0,"s171874":1.0,"s171875":18.0,"s171876":11.0,"s171877":18.0,"s171879":3.0,"s171880":28.0,"s171881":37.0,"s171883":4.0,"s171885":4.0,"s171886":19.0,"s171888":9.0,"s171889":1.0,"s171890":40.0,"s171891":212.0,"s171892":2.0,"s171893":3142.0,"s171894":1.0,"s171897":2063.0,"s171911":12.0,"s171917":12.0,"s171918":124.0,"s171921":2.0,"s171924":8.0,"s171935":33.0,"s171936":30.0,"s171937":33.0,"s171938":33.0,"s171943":19.0,"s172085":1.0,"s172208":2.0,"s172214":3.0,"s172221":2.0,"s172226":4.0,"s172227":6.0,"s172228":7.0,"s172229":1.0,"s172230":1.0,"s172713":2.0,"s172714":10.0,"s172715":13.0,"s172716":11.0,"s172718":5.0,"s172719":4.0,"s172720":6.0,"s172723":5.0,"s172732":8.0,"s172733":4.0,"s172736":9.0,"s172820":11.0,"s172973":4.0,"s173136":6.0,"s173144":11.0,"s173149":3.0,"s173156":8.0,"s173158":2.0,"s173159":4.0,"s173162":30.0,"s173165":34.0,"s173207":15.0,"s173209":10.0,"s173210":29.0,"s173211":1.0,"s173212":1.0,"s173215":8.0,"s173218":9.0,"s173227":20.0,"s173228":57.0,"s173229":5.0,"s173230":5714.0,"s173231":11.0,"s173276":1.0,"s173324":1.0,"s173450":1.0,"s173453":3.0,"s173465":2.0,"s173466":3.0,"s173649":25.0,"s173650":2.0,"s173665":26.0,"s173767":2.0,"s173885":2.0,"s174079":7.0,"s174080":5.0,"s174082":4.0,"s174088":5.0,"s174095":4.0,"s174096":2.0,"s174097":8.0,"s174108":13.0,"s174117":6.0,"s174118":2.0,"s174119":20.0,"s174120":16.0,"s174121":5.0,"s174122":18.0,"s174123":2.0,"s174125":1.0,"s174126":1571.0,"s174127":25.0,"s174128":5.0,"s174129":8.0,"s174130":26.0,"s174133":122.0,"s174134":21.0,"s174135":360.0,"s174138":19.0,"s174144":11.0,"s174155":20.0,"s174159":8.0,"s174160":1.0,"s174171":31.0,"s174172":33.0,"s174177":19.0,"s174293":2.0,"s174295":2.0,"s174619":6.0,"s174647":4.0,"s174664":5.0,"s174786":3.0,"s174787":7.0,"s174792":11.0,"s174793":3.0,"s174800":5.0,"s174809":34.0,"s174816":23.0,"s174821":38.0,"s174822":32.0,"s174824":1.0,"s174825":13.0,"s174828":15.0,"s174847":3.0,"s174852":9.0,"s174853":9.0,"s174855":4.0,"s174865":2.0,"s174866":37.0,"s174867":3.0,"s174871":1.0,"s174872":169.0,"s174873":11.0,"s174934":6.0,"s174935":6.0,"s174942":6.0,"s174952":12.0,"s174953":9.0,"s174955":16.0,"s174958":3.0,"s174991":2.0,"s174993":1.0,"s175015":1.0,"s175088":1794.0,"s175089":35.0,"s175090":3.0,"s175091":2240.0,"s175092":2.0,"s175093":8.0,"s175097":26.0,"s175098":8.0,"s175099":12.0,"s175110":5.0,"s175111":2.0,"s175114":34.0,"s175217":2.0,"b75922272d":8.7,"b2e1ce5030":10,"b7f3012d36":8.3,"b81a92f402":10,"ba556f7d55":13,"bded601c87":13,"b98d14c93f":30,"bb074bcb15":30,"bbd8cf9498":30,"b34352c513":30,"b093a3c7fd":28.8,"b49277422a":29};
 } catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== foodnames.js ==== */
+try {
+/* GymDay 1.63 (22): one food, many names. Other names of dishes and foods, for the food list's matcher (food.js, lineFood) and the
+   "pick another food" search. Plain data, nothing runs here.
+   dishes: a whole typed phrase -> the plain name of the dish the list already knows (plain name: [other names]).
+   words: a word -> the list's own word (list word: [other words]), swapped in a line the list did not match surely.
+   tails: the same for the last word of a line (the kind of dish: palya = poriyal, vepudu = fry, kura = curry...).
+   retry: the ending to try instead when the swapped line still found nothing (kuzhambu -> curry, sabzi -> curry, then poriyal). */
+window.FOOD_NAMES = {
+  dishes: {
+    "curd rice": ["mosaranna", "mosaru anna", "daddojanam", "bagala bath", "bagalabath", "perugu annam"],
+    "tamarind rice": ["pulihora", "puliyogere", "pulisadam", "puliyodharai", "puliyotharai", "chintapandu pulihora"],
+    "lemon rice": ["nimmakaya pulihora", "nimbu chawal", "lemon bath"],
+    "mor kuzhambu": ["majjige huli", "moru curry", "moru kachiyathu"],
+    "dal rice": ["pappu annam", "dal bhaat", "bele anna"],
+    "varan bhaat": ["varan bhat"],
+    "dal": ["tovve", "thovve", "muddapappu", "dali toy"],
+    "appam": ["aapam", "aappam", "palappam", "hoppers"],
+    "rasgulla": ["rosogolla", "roshogolla", "rasagola", "rasagulla", "rasogolla"],
+    "pakora": ["bhajiya", "bajiya", "pakode", "pakodi"],
+    "onion bajji": ["kanda bhaji", "kanda bhajiya", "ullipaya pakodi", "vengaya pakoda", "eerulli bajji", "pyaz pakora", "pyaaz pakoda", "piyaji", "onion pakoda", "onion pakora"],
+    "mutton curry": ["aattu kari kuzhambu", "aatu kari kuzhambu", "mamsam kura", "mamsam koora", "mutton saaru", "mangsho jhol", "mutton salna"],
+    "chicken curry": ["kodi kura", "kodi koora", "koli saaru", "kozhi kari", "murgi jhol", "murgir jhol", "chicken salna", "chicken kura"],
+    "kodi vepudu": ["kozhi varuval", "koli fry", "chicken varuval", "chicken fry"],
+    "egg curry": ["muttai kuzhambu", "muttai kulambu", "guddu kura", "kodiguddu kura", "guddu pulusu", "kodiguddu pulusu", "motte saaru", "dimer jhol", "dim curry", "egg kulambu", "egg kuzhambu", "egg kura"],
+    "egg bhurji": ["muttai podimas", "guddu porutu", "kodiguddu porutu", "motte burji", "mutta thoran", "dim bhurji", "egg podimas", "egg poriyal", "egg burji", "muttai poriyal"],
+    "potato fry": ["urulaikizhangu fry", "bangaladumpa vepudu", "alu bhaja", "aloo bhaja"],
+    "potato roast": ["urulaikizhangu roast"],
+    "potato poriyal": ["urulaikizhangu poriyal", "alugadde palya", "aloogadde palya", "batata bhaji", "batatyachi bhaji"],
+    "potato curry": ["aloo sabzi", "aloo ki sabzi", "aloo sabji", "urulaikizhangu masala", "urulai masala", "potato masala", "bangaladumpa kura", "aloo tamatar", "aloo rasedar"],
+    "dum aloo": ["alur dom", "alur dum"],
+    "okra fry": ["bendakaya vepudu", "bendekai palya", "dherosh bhaja", "bendakaya fry"],
+    "kara kuzhambu": ["kathirikai kuzhambu", "ennai kathirikai", "ennai kathirikai kuzhambu"],
+    "brinjal fry": ["badanekai palya", "vankaya vepudu", "vangyache kaap"],
+    "brinjal rice": ["vangi bath", "vangibath", "vankaya annam", "kathirikai sadam"],
+    "poha": ["aval upma", "avalakki uppittu", "atukula upma", "kande pohe", "pohe"],
+    "raita": ["perugu pachadi", "thayir pachadi", "mosaru bajji", "raitha"],
+    "mutton keema": ["keema", "kheema", "qeema", "keema curry", "kheema curry", "keema masala"],
+    "mixture": ["namkeen", "chanachur", "chanachoor", "mixture namkeen"],
+    "bisi bele bath": ["bisibelebath", "bisibele bath", "bisibele", "bisi bele huli anna"],
+    "rava kichadi": ["kharabath", "khara bhath"],
+    "kesari bath": ["kesaribath"],
+    "upma": ["upmaav", "uppindi"],
+    "kadubu": ["pundi", "pundi gatti"],
+    "puffed rice": ["borugulu", "mamra", "maramaralu", "murmure"],
+    "kuzhi paniyaram": ["appe", "gundu pongala"],
+    "fish curry": ["chepala kura", "meenu saaru", "meen gassi", "machhi curry", "fish kulambu", "fish pulusu"],
+    "fish fry": ["chepala vepudu", "chepa vepudu", "meenu fry", "macher bhaja", "mach bhaja", "meen porichathu", "machli fry"],
+    "prawn curry": ["eral thokku", "eral masala", "eral kuzhambu", "royyala kura", "royyala iguru", "sigadi curry", "jhinga masala", "kolambi masala", "prawn thokku", "prawn kuzhambu", "prawn masala"],
+    "chingri malai curry": ["chingri malaikari"],
+    "prawn fry": ["eral varuval", "royyala vepudu"],
+    "crab curry": ["nandu kuzhambu", "nandu masala", "peethala kura"],
+    "sambar rice": ["sambar annam", "huli anna", "sambar bath", "sambar chawal"],
+    "rasam rice": ["chaaru annam", "saaru anna", "rasam annam", "rasam chawal"],
+    "thayir vadai": ["mosaru vade", "doi bora"],
+    "dahi bhalla": ["dahi bhalle"],
+    "makki ki roti": ["makke ki roti"],
+    "pani puri": ["golgappa", "gol gappa", "puchka", "phuchka", "gupchup"],
+    "nihari": ["nalli nihari"],
+    "rice kheer": ["paal payasam", "pal payasam", "paramannam", "payesh"],
+    "dondakaya vepudu": ["tondekai palya", "kovakkai poriyal", "kovakkai fry", "tindora sabzi", "tindora fry", "tendli bhaji", "kundru sabzi", "dondakaya fry"]
+  },
+  words: {
+    "egg": ["mutta", "guddu", "kodiguddu", "motte", "anda", "ande"],
+    "chicken": ["kodi", "koli", "murgh", "murg", "murgi"],
+    "fish": ["meen", "chepa", "chepala", "meenu", "machli", "machhi", "maach"],
+    "prawn": ["eral", "iral", "royyalu", "royyala", "sigadi", "chemmeen", "jhinga", "kolambi", "chingri"],
+    "mutton": ["mamsam", "gosht", "mangsho"],
+    "crab": ["nandu", "peethala", "kekda", "njandu"],
+    "potato": ["urulaikizhangu", "urulai", "urulaikilangu", "bangaladumpa", "alugadde", "aloogadde", "batata", "batate", "alu", "aloo"],
+    "okra": ["vendakkai", "vendakai", "vendaikai", "bendakaya", "bendekai", "bhindi", "bhendi", "dherosh"],
+    "brinjal": ["kathirikai", "kathirikkai", "kathrikai", "vankaya", "badanekai", "baingan", "begun", "vangi", "ringan"],
+    "tomato": ["thakkali", "tamatar", "tameta"],
+    "onion": ["vengayam", "vengaya", "ullipaya", "eerulli", "pyaz", "pyaaz", "piyaz"],
+    "curd": ["perugu", "mosaru", "doi", "tayir", "dahi"],
+    "rice": ["annam", "chawal", "chaval", "bhaat", "saadham"],
+    "buttermilk": ["majjiga", "majjige", "chaach", "taak", "ghol"],
+    "milk": ["paal", "paalu", "haalu", "doodh", "dudh"],
+    "ghee": ["nei", "neyyi", "tuppa"],
+    "butter": ["vennai", "venna", "benne", "makhan", "makkhan"],
+    "sugar": ["chakkera", "sakkare", "cheeni", "chini", "shakkar"],
+    "jaggery": ["vellam", "bellam", "bella", "gur", "gud"],
+    "coconut": ["thengai", "kobbari", "tengu", "nariyal", "narkel"],
+    "peanuts": ["verkadalai", "nilakadalai", "pallilu", "kadlekai", "shenga", "shengdana", "moongphali", "mungfali", "singdana"],
+    "chickpeas": ["kondakadalai", "senagalu", "sanagalu", "kabuli"],
+    "peas": ["pattani", "batani", "vatana"],
+    "cabbage": ["muttaikose", "muttakose", "kosu", "elekosu", "kobi"],
+    "cauliflower": ["gobhi", "hookosu"],
+    "carrot": ["gajar", "gajjari"],
+    "pumpkin": ["parangikai", "gummadikaya", "kumbalakai", "kaddu", "bhopla"],
+    "ash gourd": ["poosanikai"],
+    "bottle gourd": ["sorakkai", "suraikai", "sorakaya", "anapakaya", "sorekai", "lauki", "dudhi", "doodhi", "ghiya"],
+    "ridge gourd": ["peerkangai", "beerakaya", "heerekai", "turai", "tori", "dodka"],
+    "bitter gourd": ["pavakkai", "pagarkai", "kakarakaya", "hagalakai", "karela", "karle"],
+    "drumstick": ["murungakkai", "murungakai", "mulakkada", "munagakaya", "nuggekai", "sahjan", "shevga"],
+    "raw banana": ["vazhakkai", "valakkai", "aratikaya", "balekai"],
+    "ivy gourd": ["kovakkai", "dondakaya", "tondekai", "tindora", "kundru", "tendli"],
+    "radish": ["mullangi", "mooli", "muli"],
+    "snake gourd": ["pudalangai", "potlakaya", "padavalakai", "chichinda"],
+    "yam": ["senai", "suran", "jimikand"],
+    "sweet potato": ["sakkaravalli", "chilagadadumpa", "genasu", "shakarkandi", "shakarkand"],
+    "banana": ["vazhaipazham", "aratipandu", "balehannu", "kela"],
+    "mango": ["mambazham", "mamidipandu", "aam"],
+    "guava": ["koyya", "amrood", "peru"],
+    "papaya": ["pappali", "boppayi", "papita"],
+    "watermelon": ["tharboosani", "puchakaya", "kallangadi", "tarbooz", "kalingad"],
+    "pomegranate": ["mathulai", "danimma", "dalimbe", "anar"],
+    "grapes": ["thiratchai", "draksha", "drakshi", "angoor"],
+    "orange": ["santra", "narangi"],
+    "dates": ["pericham", "kharjuram", "khajur", "khajoor"],
+    "jackfruit": ["palapazham", "panasa", "halasu", "kathal", "phanas"],
+    "lemon": ["elumichai", "nimmakaya", "nimbe", "limbu"],
+    "keerai": ["soppu", "cheera"],
+    "spinach": ["pasalai"],
+    "palak": ["palakura"]
+  },
+  tails: {
+    "poriyal": ["palya"],
+    "fry": ["vepudu", "varuval", "varuthathu", "porichathu", "bhaja"],
+    "curry": ["kura", "koora", "pulusu", "gojju", "salna", "jhol"],
+    "kuzhambu": ["kulambu", "kolambu", "kuzambu", "kozhambu"],
+    "sambar": ["huli"],
+    "rasam": ["saaru", "chaaru", "charu"],
+    "bhurji": ["podimas", "porutu", "burji"],
+    "chutney": ["thuvaiyal", "thogayal", "chammanthi", "thokku"],
+    "pickle": ["oorugai", "uragaya", "uppinakayi", "achar", "achaar", "lonche"],
+    "roti": ["rotti"],
+    "payasam": ["payasa"],
+    "sabzi": ["sabji", "subzi"]
+  },
+  retry: {
+    "kuzhambu": ["curry"],
+    "sabzi": ["curry", "poriyal"]
+  }
+};
+} catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== food.js ==== */
 try {
 /* GymDay – the food diary (v1.8).
@@ -10205,6 +11147,7 @@ try {
   // people eat (a teaspoon of sugar, 10 almonds, 100 g of chicken, not a cup), and the amount screen's quick amounts fit the
   // measure (rotis 1-4, grams 50-250). window.__calm === false keeps the old ways for the tests of older versions.
   const NW = () => window.__calm !== false;
+  const V163 = () => window.__v163 !== false;          // 1.63: the AI's sugar, saturated fat and salt count; one food, many names; and so on
 
   // =====================================================================================================
   // Meals
@@ -10571,7 +11514,7 @@ try {
   const sKept = new Map(), S_KEEP = 32, S_FULL = 6000;
   let sLast = null, dbAt = null, dbFor = null;
   const placeIn = () => { if (dbFor !== DB) { dbAt = new Map(); DB.list.forEach((x, i) => dbAt.set(x, i)); dbFor = DB; } return dbAt; };
-  function search(q, cu) {
+  function search0(q, cu) {
     if (!DB) return [];
     const fq = fold(q), toks = fq.split(' ').filter(Boolean).map(fixW);          // 1.42: everyday misspellings
     if (!toks.length) return [];
@@ -11072,7 +12015,7 @@ try {
   const stemsOf = t => [...new Set(fold(t).replace(/\b\d+(\.\d+)?\b/g, ' ').split(' ').filter(w => w.length > 2 && !LSTOP.has(w) && !/^\d/.test(w)).map(lstem))];
   // 1.40 (65): drinks and sweets whose names are numbers (a typed "7up" wasn't found; "5 star" was a Christmas star biscuit)
   const NUM_NAMES = [[/\b(7\s*-?\s*up|seven\s*up)\b/gi, 'sevenup'], [/\b(5|five)\s*-?\s*star\b/gi, 'fivestar']];
-  function bestRow(name, strict, opts) {
+  function bestRow0(name, strict, opts) {
     lastSure = false;
     if (!DB) return null;
     let raw = String(name || ''); for (const [re, to] of SAUCES) raw = raw.replace(re, to);
@@ -11093,6 +12036,64 @@ try {
       return r;
     }
     return null;
+  }
+  // 1.63 (22): one food, many names. foodnames.js (window.FOOD_NAMES) holds the other names of dishes (a whole phrase) and the
+  // regional words of ingredients and kinds of dish. The rule, in order: 1. the whole phrase is another name of a dish: the plain
+  // name is looked up instead, and the match is sure; 2. otherwise today's matcher, and a sure match stays exactly as it was;
+  // 3. otherwise each word found in the lists is swapped for the list's own and the line is tried again (then the ending
+  // kuzhambu or sabzi as curry or poriyal), when the line has such a word: a food the matcher is sure of is taken, but as a guess, so
+  // the line says "Check this", with what was typed; 4. otherwise what today's matcher gave. The search of the food list does the same with what it is asked for.
+  const FN_DROP = new Set('g gm gms gram grams kg ml l litre litres liter liters cup cups bowl bowls katori katoris glass glasses plate plates piece pieces pc pcs slice slices tbsp tsp no nos x of a an one two three four five six half quarter small medium large big'.split(' '));
+  const FNV = () => window.__v163 !== false && !!window.FOOD_NAMES && typeof window.FOOD_NAMES === 'object';
+  let fnIdx = null, lastNm = null;                 // lastNm: how the last bestRow found its food by another name: { plain } (rule 1) or { tw } (rule 3, a guess)
+  function fnIndex() {
+    const src = window.FOOD_NAMES; if (!src) return null;
+    if (fnIdx && fnIdx.src === src) return fnIdx;
+    const dishes = new Map(), words = new Map(), tails = new Map();
+    const eat = (m, o) => { for (const to of Object.keys(o || {})) for (const a of Array.isArray(o[to]) ? o[to] : []) { const k = fold(a); if (k && !m.has(k)) m.set(k, to); } };
+    eat(dishes, src.dishes); eat(words, src.words); eat(tails, src.tails);
+    return (fnIdx = { src, dishes, words, tails, retry: src.retry && typeof src.retry === 'object' ? src.retry : {} });
+  }
+  // what a line says without its brackets, numbers and amount words: "2 katori Mosaranna (home)" is "mosaranna"
+  const fnPhrase = name => fold(String(name || '').replace(/\([^)]*\)/g, ' ')).split(' ').filter(w => w && !FN_DROP.has(w) && !/^\d+[a-z]{0,3}$/.test(w)).join(' ');
+  const plainOf = name => { if (!FNV()) return ''; const ix = fnIndex(); return ix ? ix.dishes.get(fnPhrase(name)) || '' : ''; };
+  // the phrase with the list's own words for the regional ones (a kind of dish only as the last word), then with its ending tried as
+  // the endings that may be in the list instead (kuzhambu: curry; sabzi: curry, then poriyal). [] when no word of the line is one
+  // of the lists' regional words: such a line is left to today's matcher.
+  function fnSwaps(ix, name) {
+    const ts = fnPhrase(name).split(' ').filter(Boolean); if (!ts.length) return [];
+    let ch = 0;
+    const sw = ts.map((t, i) => { const to = ix.words.get(t) || (i === ts.length - 1 ? ix.tails.get(t) : '') || ''; if (to && to !== t) { ch++; return to; } return t; });
+    if (!ch) return [];
+    const at = sw.length - 1, last = sw[at], out = [sw.join(' ')];
+    for (const e of Array.isArray(ix.retry[last]) ? ix.retry[last] : []) out.push(sw.slice(0, at).concat(e).join(' '));
+    return out.filter((x, i) => x && out.indexOf(x) === i && x !== ts.join(' '));
+  }
+  function bestRow(name, strict, opts) {
+    lastNm = null;
+    if (!FNV()) return bestRow0(name, strict, opts);
+    const ix = fnIndex(), pl = ix ? ix.dishes.get(fnPhrase(name)) : '';
+    if (pl) { const r = bestRow0(pl, strict, opts); if (r) { lastNm = { plain: pl }; return r; } }          // 1. another name of a dish
+    const r0 = bestRow0(name, strict, opts), s0 = lastSure;
+    if (r0 && s0) return r0;                                                                          // 2. today's matcher, sure
+    if (ix) for (const c of fnSwaps(ix, name)) {                                                      // 3. the list's own words: a guess
+      const r = bestRow0(c, strict, opts);
+      if (r && lastSure) { lastSure = false; lastNm = { tw: fnPhrase(name) }; return r; }          // only a food the matcher is sure of; it stays a guess
+    }
+    lastSure = s0;                                                                                    // 4. today's result
+    return r0;
+  }
+  function search(q, cu) {
+    if (!DB || !FNV()) return search0(q, cu);
+    const ix = fnIndex(), pl = ix ? ix.dishes.get(fnPhrase(q)) : '';
+    if (pl) return search0(pl, cu);                                                                   // another name of a dish: the plain name's foods
+    const r = search0(q, cu);
+    if (!ix || r.some(x => !x.near)) return r;
+    for (const c of fnSwaps(ix, q)) {                                                                 // nothing has all the words: the list's own words
+      const r2 = search0(c, cu);
+      if (r2.some(x => !x.near)) { const seen = new Set(r2); return r2.concat(r.filter(x => !seen.has(x))); }
+    }
+    return r;
   }
   const DISHW = new Set('sambar sambhar rasam curry poriyal thoran kootu kuzhambu kurma korma dal daal rice biryani pulao khichdi pongal dosa idli uttapam roti chapati paratha sabzi sabji fry upma poha halwa kheer payasam salad soup raita chutney pickle vada bonda bajji pakora samosa roll sandwich burger pizza noodles pasta spaghetti penne macaroni fettuccine lasagna lasagne risotto wrap burrito taco stew porridge cake ladoo tikka kebab omelette bhurji'.split(' ').map(lstem));
   function lastWord(name) { const w = fold(name).replace(/\b\d+(\.\d+)?\b/g, ' ').split(' ').filter(x => x.length > 2 && !LSTOP.has(x) && !/^\d/.test(x)); return w.length ? lstem(w[w.length - 1]) : ''; }
@@ -11145,9 +12146,9 @@ try {
     const lw = hw && DISHW.has(hw) && words.includes(hw) ? hw : words.length >= 2 && DISHW.has(words[words.length - 1]) ? words[words.length - 1] : '';
     const has = (nw, w) => nw.has(w) || (SYN[w] || []).some(y => nw.has(lstem(fold(y)))) || (VEGW.has(w) && [...VEGN].some(v => nw.has(v))) || (PASTAW.has(w) && nw.has('pasta'));
     let best = null, bs = -1e9, bq = null;
-    const cands = search(words.join(' '), -1).slice(0, 80), ids = new Set(cands.map(x => x.id));
+    const cands = search0(words.join(' '), -1).slice(0, 80), ids = new Set(cands.map(x => x.id));
     if (NW() && words.length === 1) for (const x of firstRows(words[0])) if (!ids.has(x.id)) { ids.add(x.id); cands.push(x); }      // 1.45: "carrot" looks at Carrots, raw too
-    const more = q2 => { if (q2) for (const x of search(q2, -1).slice(0, 40)) if (!ids.has(x.id)) { ids.add(x.id); cands.push(x); } };
+    const more = q2 => { if (q2) for (const x of search0(q2, -1).slice(0, 40)) if (!ids.has(x.id)) { ids.add(x.id); cands.push(x); } };
     if (veg || tail.length) more(all.filter(w => !VEGW.has(w)).join(' '));            // "with added vegetables" for a mushroom pasta
     if (all.some(w => PASTAW.has(w))) more(all.map(w => (PASTAW.has(w) ? 'pasta' : w)).filter(w => !VEGW.has(w)).join(' '));      // spaghetti, penne… are pasta in the tables
     for (const x of cands) {
@@ -11186,19 +12187,22 @@ try {
     const main = String(name || '').replace(/\([^)]*\)/g, ' ');
     const ws = fold(main).replace(/\b\d+(\.\d+)?\b/g, ' ').split(' ').filter(w => w.length > 2 && !LSTOP.has(w) && !LPLAIN.has(w) && !/^\d/.test(w));
     for (const w of ws.slice().reverse()) { const r = bestOne(w, true, opts, ''); if (r) return r; }   // the dish word first ("pasta"), then the rest
-    return search(ws.join(' '), -1).find(x => x.src !== 7 && x.src !== 8 && (x.src < 9 || x.src > 12) && !(NW() && isChainRow(x)) && !isPart(fold(x.name))) || null;
+    return search0(ws.join(' '), -1).find(x => x.src !== 7 && x.src !== 8 && (x.src < 9 || x.src > 12) && !(NW() && isChainRow(x)) && !isPart(fold(x.name))) || null;
   }
   const firstGrams = f => { const d = (f.units || [])[f.def]; if (NW() && d && d.g > 0 && (d.gram || f.defQ > 0)) return d.g * (f.defQ > 0 ? f.defQ : d.gram ? 100 : 1); const u = d && !d.gram && !d.ml && d.g > 0 ? d : (f.units || []).find(u => !u.gram && !u.ml && u.label !== 'oz' && u.g > 0); return u ? u.g : 100; };
   function lineFood(name, g, opts) {
     if (!DB) return null;
     opts = opts || {};
     let best = bestRow(name, false, opts), sure = lastSure;
+    const nm = best ? lastNm : null;                                                           // 1.63 (22): found by another name (plain), or a guess from the words typed (tw)
     if (!best) { best = guessRow(name, opts); sure = false; }
     if (!best) return null;
     const f = dbFood(best), grams = g > 0 ? g : firstGrams(f), v = {}, match = sure;          // match (v1.20): the name alone matched surely
     for (const m of ['kcal', 'p', 'c', 'f', 'fib']) v[m] = num(f.base[m]) * grams / 100;
     if (!(g > 0) || (opts.ai > 0 && (v.kcal > opts.ai * 4 || v.kcal * 4 < opts.ai))) sure = false;      // 4×: the AI guesses low, but not that low
-    return { name: best.name, fid: best.id, src: best.src, g: grams, v, sure, match };
+    const out = { name: best.name, fid: best.id, src: best.src, g: grams, v, sure, match };
+    if (nm && nm.tw) out.tw = nm.tw; else if (nm && nm.plain) out.pl = nm.plain;
+    return out;
   }
   // 1.45 (72): a typed line with more than one food: "podi dosa with 100 ml sambar", "3 chapati with 150 g chicken curry", "idli and
   // sambar", "bread with butter". Each food is its own line with its own amount (what came after "with" was dropped and its amount
@@ -11340,7 +12344,7 @@ try {
         if (t) {
           const was = x.fid, k0 = Math.round(num(x.kcal));
           for (const k of ['kcal', 'p', 'c', 'f', 'fib']) { const v = k === 'kcal' ? Math.round(t.v.kcal) : r1(t.v[k]); if (v > 0 || k === 'kcal') x[k] = v; else delete x[k]; }
-          x.fid = t.fid; x.g = Math.round(t.g); delete x.mfid; delete x.mg; if (t.sure) { delete x.chk; delete x.fn; } else { x.chk = 1; x.fn = t.name; }
+          x.fid = t.fid; x.g = Math.round(t.g); delete x.mfid; delete x.mg; delete x.tw; if (t.sure) { delete x.chk; delete x.fn; } else { x.chk = 1; x.fn = t.name; if (t.tw) x.tw = t.tw; }
           if (was !== x.fid || k0 !== x.kcal) ch++;
         } else if (!x.fid && !x.mfid) matchLine(x);
       }
@@ -11428,7 +12432,7 @@ try {
     const units = [{ label: m.per || '1 serving', f: 1, g: m.g > 0 ? m.g : 0 }];
     if (m.g > 0 && m.pack > 0 && Math.abs(m.pack - m.g) >= 0.6) units.push({ label: '1 pack', g: m.pack, f: m.pack / m.g });          // 1.21.1: a scanned packet's size
     if (m.g > 0) { units.push({ label: 'g', g: 1, f: 1 / m.g, gram: true }); units.push({ label: 'oz', g: 28.35, f: 28.35 / m.g }); }
-    return { fid: myId(m.id), name: m.name, sub: m.code ? 'My foods · barcode ' + m.code : m.lab ? 'My foods · from its label' : 'My foods', base, units, def: 0, kind: 'my', code: m.code || '', doubt: m.doubt ? 1 : 0 };
+    return { fid: myId(m.id), name: m.name, sub: m.code ? 'My foods · barcode ' + m.code : m.lab ? 'My foods · from its label' : 'My foods', base, units, def: 0, kind: 'my', code: m.code || '', doubt: m.doubt ? 1 : 0, hx: Array.isArray(m.hx) ? m.hx : null };
   }
   function recipeFood(r) {
     const n = Math.max(1, num(r.serves) || 1), tot = recipeTotal(r), base = times(tot, 1 / n);
@@ -11481,11 +12485,12 @@ try {
     e.per = amountText(q, u);
     e.src = { db: 'list', my: 'my', recipe: 'recipe', supp: 'supp', off: 'scan', again: (food.from && food.from.src) || 'typed' }[food.kind] || 'list';
     if (food.kind === 'off') { e.b = food.base; e.uf = u.f; e.ul = food.units.map(x => [x.label, r1(x.f * 1000) / 1000, x.g || 0]); }
+    { const hx = V163() && (food.kind === 'off' || food.kind === 'my') ? food.hx || (food.off && food.off.hx) : null; if (Array.isArray(hx) && hx.some(v => v != null)) e.hx = hx.slice(0, 3); }          // 1.63: the label's sugars, saturated fat and salt in 100 g
     if (food.kind === 'again' && food.from && food.from.pic) e.pic = food.from.pic;
     if (food.kind === 'again' && food.from && Array.isArray(food.from.items) && food.from.items.length) {      // v1.14: a photo meal again keeps its foods
       const k = u.f * q;
       e.items = food.from.items.map(x => { const o = { name: x.name, kcal: Math.round(num(x.kcal) * k) }; for (const m of ['p', 'c', 'f', 'fib']) if (num(x[m]) > 0) o[m] = r1(num(x[m]) * k);
-        for (const m of ['g', 'mg']) if (num(x[m]) > 0) o[m] = Math.round(num(x[m]) * k); if (x.fid) o.fid = x.fid; if (x.mfid) o.mfid = x.mfid; return o; });
+        for (const m of ['g', 'mg']) if (num(x[m]) > 0) o[m] = Math.round(num(x[m]) * k); if (x.fid) o.fid = x.fid; if (x.mfid) o.mfid = x.mfid; if (V163() && Array.isArray(x.hx)) o.hx = x.hx.slice(0, 3); return o; });
       if (food.from.rc) e.rc = food.from.rc;
     }
     return e;
@@ -11507,7 +12512,7 @@ try {
   function log(e) { D.food.push(e); S.save(true); if (NW()) twice(e); return e; }
   // an entry's food again, measured the way it was (for changing it)
   function foodOfEntry(e) {
-    if (e.b && e.ul) return { fid: e.fid, name: e.name, sub: 'Open Food Facts', base: e.b, units: e.ul.map(x => ({ label: x[0], f: x[1], g: x[2], gram: x[0] === 'g' })), def: 0, kind: 'off' };
+    if (e.b && e.ul) return { fid: e.fid, name: e.name, sub: 'Open Food Facts', base: e.b, units: e.ul.map(x => ({ label: x[0], f: x[1], g: x[2], gram: x[0] === 'g' })), def: 0, kind: 'off', hx: Array.isArray(e.hx) ? e.hx : null };
     const f = e.fid ? foodById(e.fid) : null;
     return f && e.ob ? ownOn(f, e.ob) : f;          // 1.47: logged with your own numbers for it (a favourite's)
   }
@@ -11766,7 +12771,7 @@ try {
     return `<div class="kc-mac${cls}" data-k="${k}" data-act="kcMac" role="button" tabindex="0" aria-label="${nm}: see the target and today's foods"><div class="xs kc-mac-n">${nm} <span class="kc-go">›</span></div><div class="bar"><div style="width:${w.toFixed(1)}%"></div></div><div class="xs muted"><b>${g1(v)}</b>${t ? ` / ${n0(t)}` : ''} g${extra || ''}</div></div>`;
   };
   // 1.36 (4): a limit GymDay can't tell: no bar, "?" and the limit
-  const macUnknown = (k, nm, t) => `<div class="kc-mac kc-unk" data-k="${k}" data-act="kcMac" role="button" tabindex="0" aria-label="${nm}: not enough data. See the limit and today's foods"><div class="xs kc-mac-n">${nm} <span class="kc-go">›</span></div><div class="bar"><div style="width:0%"></div></div><div class="xs muted"><b>?</b>${t ? ` / ${n0(t)}` : ''} g · not enough data</div></div>`;
+  const macUnknown = (k, nm, t) => `<div class="kc-mac kc-unk" data-k="${k}" data-act="kcMac" role="button" tabindex="0" aria-label="${nm}: not enough data. See the limit and today's foods"><div class="xs kc-mac-n">${nm} <span class="kc-go">›</span></div><div class="bar"><div style="width:0%"></div></div><div class="xs muted">${V163() ? `<span class="kc-unk-v"><b>?</b>${t ? ` / ${n0(t)}` : ''} g</span><span class="kc-unk-t">Not enough data</span>` : `<b>?</b>${t ? ` / ${n0(t)}` : ''} g · not enough data`}</div></div>`;
   // v1.20 Caffeine. A food from the US tables (FNDDS 2021-2023, SR Legacy) counts USDA's own caffeine number (caf.js); any other food
   // counts by its name, with USDA's number for the same drink, in mg in 100 g: espresso 212, brewed coffee 40, coffee with milk (latte)
   // 36, instant coffee made up 26, tea 20 (Indian chai is brewed strong, so hot black tea's number), green tea 12, cola 10, energy drinks
@@ -11797,7 +12802,7 @@ try {
   function limitBars(d, tg) {
     const SP = window.Supps; if (!SP || !SP.dayExtra) return '';
     if (!SP.ready()) { SP.loadMicro({ idle: true }).then(() => { if (A.top().name === 'calories') A.rerender(); }).catch(() => { }); return `<div class="xs dim mt8"><span class="kc-spin"></span> Adding up sugar, saturated fat and salt…</div>`; }
-    const key = SP.keyOf(d.t0), x = SP.dayExtra(key), na = (SP.dayData(key).tot || {}).na || 0, L = limitsFor(tg);
+    const key = SP.keyOf(d.t0), x = SP.dayExtra(key), nv = V163(), na = ((SP.dayData(key).tot || {}).na || 0) + (nv ? x.na || 0 : 0), L = limitsFor(tg);
     const part = n => (x.foods > n ? ` <span class="dim" title="Some foods have no number for this">·</span>` : '');
     const cf = dayCaf(d), cl = cafLimit(), cfPct = cl > 0 ? cf / cl * 100 : 0;          // v1.20: caffeine, in mg
     const cfBar = `<div class="kc-mac kc-caf${cfPct > 100 ? ' over' : ''}" data-k="cf" data-act="kcMac" role="button" tabindex="0" aria-label="Caffeine: see the limit and today's foods"><div class="xs kc-mac-n">Caffeine <span class="kc-go">›</span></div><div class="bar"><div style="width:${Math.min(100, cfPct).toFixed(1)}%"></div></div><div class="xs muted"><b>${n0(cf)}</b> / ${n0(cl)} mg</div></div>`;
@@ -11805,10 +12810,13 @@ try {
     // doesn't know: "?" instead, and the note says how many foods are missing it
     const thin = n => x.foods > 0 && n < x.foods / 2;
     const bar2 = (k, nm, v, t, n) => (thin(n) ? macUnknown(k, nm, t) : macBar(k, nm, v, t, 'limit', part(n)));
-    const miss = x.foods - Math.min(x.nsg, x.nsf), dayWord = isToday(d.t0) ? "today's" : "the day's";
-    return `<div class="kc-sec">Stay under</div><div class="kc-macs kc-lims">${bar2('sg', 'Sugars', x.sg, L.sg, x.nsg)}${bar2('sf', 'Sat. fat', x.sf, L.sf, x.nsf)}${macBar('na', 'Salt', na * 2.5 / 1000, L.salt, 'limit')}${cfBar}</div>
+    const miss = x.foods - (nv ? Math.min(x.nsg, x.nsf, x.nna) : Math.min(x.nsg, x.nsf)), dayWord = isToday(d.t0) ? "today's" : "the day's";
+    const saltBar = nv ? bar2('na', 'Salt', na * 2.5 / 1000, L.salt, x.nna) : macBar('na', 'Salt', na * 2.5 / 1000, L.salt, 'limit');          // 1.63: Salt can say "?" too
+    const thinAny = thin(x.nsg) || thin(x.nsf) || (nv && thin(x.nna));
+    return `<div class="kc-sec">Stay under</div><div class="kc-macs kc-lims">${bar2('sg', 'Sugars', x.sg, L.sg, x.nsg)}${bar2('sf', 'Sat. fat', x.sf, L.sf, x.nsf)}${saltBar}${cfBar}</div>
       <p class="xs dim mt4">Sugars counts all sugar, milk and fruit included. ICMR-NIN asks to keep <b>added</b> sugar (in tea, sweets, drinks) under ${L.add} g a day, 5% of your calories.</p>
-      ${miss > 0 ? `<p class="xs dim mt4">${thin(x.nsg) || thin(x.nsf) ? `<b>Not enough data:</b> ${miss} of ${dayWord} ${x.foods} foods have no sugar or saturated fat number (typed foods often don't), so GymDay can't tell these yet. Foods picked from the list have them.` : `${miss} of ${dayWord} ${x.foods} foods have no sugar or saturated fat number (foods the list doesn't have), so these can be a little low.`}</p>` : ''}`;
+      ${miss > 0 ? (nv ? `<p class="xs dim mt4 kc-lim-note">${thinAny ? `<b>Not enough data:</b> ${miss} of ${dayWord} ${x.foods} foods have no number for these, so GymDay can't tell yet.` : `${miss} of ${dayWord} ${x.foods} foods have no number for these, so they can be a little low.`}</p>`
+        : `<p class="xs dim mt4">${thin(x.nsg) || thin(x.nsf) ? `<b>Not enough data:</b> ${miss} of ${dayWord} ${x.foods} foods have no sugar or saturated fat number (typed foods often don't), so GymDay can't tell these yet. Foods picked from the list have them.` : `${miss} of ${dayWord} ${x.foods} foods have no sugar or saturated fat number (foods the list doesn't have), so these can be a little low.`}</p>`) : ''}`;
   }
   // 1.35.2: on the Food tab a small card with one button; the form itself opens in a sheet (it was a whole screen up front)
   function setupCard() {
@@ -11819,29 +12827,31 @@ try {
   // 1.47.1 (3, 5): in the sheet the title is the sheet's own (it was there twice), and what you eat is asked here too
   function setupForm(inSheet) {
     const m = st().me || {}, w = C.weightKg ? C.weightKg(Date.now()) : null, age = ageNow(), sex = m.sex || '', act = String(st().kcAct || '1.2'), goal = (plan() || {}).goal || 'keep';
-    const chips = (k, list, cur) => `<div class="row ks-chips" data-k="${k}" data-v="${esc(cur)}">${list.map(([v, nm]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="ksPick" data-v="${v}">${nm}</button>`).join('')}</div>`;
-    const dietQ = inSheet && window.__calm !== false && window.Review && window.Review.DIETS ? `<label class="lbl mt8">I eat</label>${chips('diet', window.Review.DIETS, st().diet || '')}<p class="xs dim">So the foods GymDay suggests fit you.</p>` : '';
+    const chips = (k, list, cur, lab) => `<div class="row ks-chips fl-group" id="ks_${k}" data-k="${k}" data-v="${esc(cur)}" role="group" aria-label="${esc(lab || k)}">${list.map(([v, nm]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="ksPick" data-v="${v}">${nm}</button>`).join('')}</div>`;
+    const dietQ = inSheet && window.__calm !== false && window.Review && window.Review.DIETS ? `<label class="lbl mt8">I eat</label>${chips('diet', window.Review.DIETS, st().diet || '', 'I eat')}<p class="xs dim">So the foods GymDay suggests fit you.</p>` : '';
     return `<div class="card" id="kcTarget">${inSheet ? '' : '<div class="k2">Your daily limits</div>'}<p class="small muted">Fill this in once: GymDay works out the calories, protein, carbs, fat and fibre your body needs, and the bars below fill up as you eat.</p>
-      <div class="row mt8" style="gap:8px"><div class="grow"><label class="lbl">Weight (${A.unit()})</label><input class="input" id="ksW" type="number" inputmode="decimal" value="${w ? A.fmtW(Math.round(w * 10) / 10) : ''}" placeholder="${A.unit()}"></div>
-        <div class="grow"><label class="lbl">Height (cm)</label><input class="input" id="ksH" type="number" inputmode="decimal" value="${m.h > 0 ? m.h : ''}" placeholder="cm"></div>
-        <div class="grow"><label class="lbl">Age</label><input class="input" id="ksA" type="number" inputmode="numeric" value="${age || ''}" placeholder="years"></div></div>
-      <label class="lbl mt8">Body</label>${chips('sex', [['m', 'Male'], ['f', 'Female']], sex)}
-      <label class="lbl mt8">Outside the gym I am</label>${chips('act', (C.ACTS || [['1.2', 'Mostly sitting'], ['1.4', 'On my feet a lot'], ['1.6', 'Very active']]).map((a, i) => [a[0], a[1] + (C.ACT_SUB ? `<span class="sub">${C.ACT_SUB[i]}</span>` : '')]), act)}
+      <div class="row fl-row mt8"><div class="grow">${A.fl({ id: 'ksW', label: 'Weight', kind: 'num', value: w ? A.fmtW(Math.round(w * 10) / 10) : '', suffix: A.unit() })}</div>
+        <div class="grow">${A.fl({ id: 'ksH', label: 'Height', kind: 'num', value: m.h > 0 ? m.h : '', suffix: 'cm' })}</div>
+        <div class="grow">${A.fl({ id: 'ksA', label: 'Age', kind: 'num', mode: 'numeric', value: age || '' })}</div></div>
+      <label class="lbl mt8">Body</label>${chips('sex', [['m', 'Male'], ['f', 'Female']], sex, 'Body')}
+      <label class="lbl mt8">Outside the gym I am</label>${chips('act', (C.ACTS || [['1.2', 'Mostly sitting'], ['1.4', 'On my feet a lot'], ['1.6', 'Very active']]).map((a, i) => [a[0], a[1] + (C.ACT_SUB ? `<span class="sub">${C.ACT_SUB[i]}</span>` : '')]), act, 'Outside the gym I am')}
       <p class="xs dim">Your workouts are added on top, so leave them out here.</p>
-      <label class="lbl mt8">My goal</label>${chips('goal', GOALS, goal)}${dietQ}
+      <label class="lbl mt8">My goal</label>${chips('goal', GOALS, goal, 'My goal')}${dietQ}
       <button class="btn primary block mt12" data-act="kcSetup">Show my limits</button></div>`;
   }
-  ACT.ksPick = el => { const row = el.parentNode; row.dataset.v = el.dataset.v; row.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); };
+  ACT.ksPick = el => { const row = el.parentNode; row.dataset.v = el.dataset.v; A.fieldOk(row); row.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); };
   ACT.kcSetup = () => {
     // 1.47.1: the form in the sheet first (the target card on the page has the same id)
     const card = $('#sheet #kcTarget') || $('#kcTarget'), pick = k => ((card && card.querySelector(`.ks-chips[data-k="${k}"]`)) || {}).dataset || {};
     const w = num(($('#ksW') || {}).value), h = num(($('#ksH') || {}).value), a = Math.round(num(($('#ksA') || {}).value)), sex = pick('sex').v || '', act = pick('act').v || '1.2', goal = pick('goal').v || 'keep';
-    if (!(w > 20 && w < 400)) { toast('Type your weight'); return; }
-    if (!(h >= 90 && h <= 250)) { toast('Type your height in centimetres, e.g. 172'); return; }
-    if (!(a >= 10 && a <= 100)) { toast('Type your age'); return; }
-    if (sex !== 'm' && sex !== 'f') { toast('Pick male or female: the formulas differ'); return; }
     const dq = card && card.querySelector('.ks-chips[data-k="diet"]'), diet = dq ? dq.dataset.v || '' : '';          // 1.47.1 (3)
-    if (dq && !diet) { toast('Pick what you eat'); return; }
+    const bad = [];                                                          // 1.62: each one is said under its own box
+    if (!(w > 20 && w < 400)) bad.push(['ksW', w > 0 ? `That doesn't look like a weight. Type it in ${A.unit()}.` : 'Type your weight.']);
+    if (!(h >= 90 && h <= 250)) bad.push(['ksH', 'Type your height in centimetres, e.g. 172.']);
+    if (!(a >= 10 && a <= 100)) bad.push(['ksA', 'Type your age, from 10 to 100.']);
+    if (sex !== 'm' && sex !== 'f') bad.push([card && card.querySelector('.ks-chips[data-k="sex"]'), 'Pick male or female: the formulas differ.']);
+    if (dq && !diet) bad.push([dq, 'Pick what you eat.']);
+    if (bad.length) { A.fieldErrs(bad.filter(b => b[0])); return; }
     const last = C.weightKg ? C.weightKg(Date.now()) : null;
     if (!last || Math.abs(A.fmtW(last) - w) > 0.05) { if (window.Insights && window.Insights.addWeight) window.Insights.addWeight(w, Date.now()); }
     st().me = { h, age: a, ageAt: Date.now(), sex }; st().kcAct = act; st().kcPlan = { goal, auto: true }; st().kcGoal = 0;
@@ -12023,7 +13033,8 @@ try {
       rows.sort((a, b) => b.v - a.v);
       return { rows: rows.filter(r => Math.abs(r.v) >= 0.5), none: 0, total: Math.max(0, total) };
     }
-    const add = (name, v, meal, supp) => { const nm = String(name || 'Food'), y = rows.find(r => r.name === nm && !!r.supp === !!supp); if (y) { y.v += v; y.n++; if (meal && !y.meals.includes(meal)) y.meals.push(meal); } else rows.push({ name: nm, v, n: 1, meals: meal ? [meal] : [], supp }); };
+    const add = (name, v, meal, supp, ai) => { const nm = String(name || 'Food'), y = rows.find(r => r.name === nm && !!r.supp === !!supp); if (y) { y.v += v; y.n++; y.ai = y.ai && !!ai; if (meal && !y.meals.includes(meal)) y.meals.push(meal); } else rows.push({ name: nm, v, n: 1, meals: meal ? [meal] : [], supp, ai: !!ai }); };
+    const lineName = (r, e) => (e && Array.isArray(e.items) && r.name.startsWith(e.name + ': ') ? r.name.slice(e.name.length + 2) : r.name);
     if (k === 'p' || k === 'c' || k === 'f' || k === 'fib' || k === 'kcal') {          // v1.21.10: calories too (the Eaten sheet)
       for (const e of d.food) {
         total += num(e[k]);
@@ -12035,12 +13046,13 @@ try {
       }
     } else if (SP && SP.ready()) {
       if (k === 'na') {
-        const dd = SP.dayData(key); total = (dd.tot.na || 0) * 2.5 / 1000;
+        const dd = SP.dayData(key), xa = V163() ? SP.dayExtra(key) : null; total = ((dd.tot.na || 0) + (xa ? xa.na || 0 : 0)) * 2.5 / 1000;
         for (const x of dd.by.na || []) add(x.name, x.v * 2.5 / 1000, '', x.from === 'supp');
-        none = (dd.gaps.na || 0) + dd.nodata.length;
+        if (xa) for (const r of xa.by.na || []) { const e = d.food.find(y => y.id === r.id); add(lineName(r, e), r.v * 2.5 / 1000, e ? e.meal : '', false, true); }          // 1.63: the AI's numbers
+        none = xa ? Math.max(0, xa.foods - xa.nna) : (dd.gaps.na || 0) + dd.nodata.length;
       } else {
         const x = SP.dayExtra(key); total = x[k];
-        for (const r of x.by[k] || []) { const e = d.food.find(y => y.id === r.id), nm = e && Array.isArray(e.items) && r.name.startsWith(e.name + ': ') ? r.name.slice(e.name.length + 2) : r.name; add(nm, r.v, e ? e.meal : ''); }
+        for (const r of x.by[k] || []) { const e = d.food.find(y => y.id === r.id); add(lineName(r, e), r.v, e ? e.meal : '', false, r.ai); }
         none = x.foods - (k === 'sg' ? x.nsg : x.nsf);
       }
       const sum = rows.reduce((a, r) => a + r.v, 0);
@@ -12064,9 +13076,9 @@ try {
       status = v > R.hi ? `<b>${fmt(v - R.hi)} g</b> over the top of the range (${n0(R.lo)}–${n0(R.hi)} g).` : v >= R.lo ? `<b>In the range</b> of ${n0(R.lo)}–${n0(R.hi)} g.` : `<b>${fmt(R.lo - v)} g</b> to go to the range of ${n0(R.lo)}–${n0(R.hi)} g.`; }
     else status = v <= target ? `<b>${fmt(target - v)} ${unit}</b> under the limit.` : `<b>${fmt(v - target)} ${unit}</b> over the limit.`;
     const meal = m => ((MEALS.find(x => x[0] === m) || [])[1] || '');
-    const rowsHtml = F.rows.length ? F.rows.map(r => `<div class="kc-read-r"><span class="ellipsis">${r.supp ? '💊 ' : ''}${esc(r.name)}${r.n > 1 ? ` <small class="kc-dim">× ${r.n}</small>` : ''}${r.meals.length ? ` <small class="kc-dim">· ${esc(r.meals.map(meal).filter(Boolean).join(', '))}</small>` : ''}</span><b>${r.v < 0 ? '−' : ''}${fmt(Math.abs(r.v))} ${unit}${v > 0 && r.v > 0 ? `<small class="kc-pct">${Math.round(r.v / v * 100)}%</small>` : ''}</b></div>`).join('')
+    const rowsHtml = F.rows.length ? F.rows.map(r => `<div class="kc-read-r"><span class="ellipsis">${r.supp ? '💊 ' : ''}${esc(r.name)}${r.n > 1 ? ` <small class="kc-dim">× ${r.n}</small>` : ''}${r.ai ? ` <small class="kc-dim kc-ai-est">· AI's estimate</small>` : ''}${r.meals.length ? ` <small class="kc-dim">· ${esc(r.meals.map(meal).filter(Boolean).join(', '))}</small>` : ''}</span><b>${r.v < 0 ? '−' : ''}${fmt(Math.abs(r.v))} ${unit}${v > 0 && r.v > 0 ? `<small class="kc-pct">${Math.round(r.v / v * 100)}%</small>` : ''}</b></div>`).join('')
       : `<p class="small muted">${d.food.length ? `None of ${dl === 'Today' ? "today's" : 'the day\'s'} foods had any.` : `No food logged ${dl === 'Today' ? 'today' : 'that day'} yet.`}</p>`;
-    const noneTxt = F.none > 0 ? `<p class="xs dim mt4">${F.none} food${F.none === 1 ? ' has' : 's have'} no ${({ p: 'protein', c: 'carbs', f: 'fat', fib: 'fibre', sg: 'sugar', sf: 'saturated fat', na: 'salt' })[k]} number (${k === 'p' || k === 'c' || k === 'f' || k === 'fib' ? 'logged with calories only' : "foods the list doesn't have"}), so ${F.none === 1 ? 'it adds' : 'they add'} nothing here and the total can be a little low.</p>` : '';
+    const noneTxt = F.none > 0 ? `<p class="xs dim mt4">${F.none} food${F.none === 1 ? ' has' : 's have'} no ${({ p: 'protein', c: 'carbs', f: 'fat', fib: 'fibre', sg: 'sugar', sf: 'saturated fat', na: 'salt' })[k]} number (${k === 'p' || k === 'c' || k === 'f' || k === 'fib' ? 'logged with calories only' : V163() ? "not in the food list, and the AI gave none" : "foods the list doesn't have"}), so ${F.none === 1 ? 'it adds' : 'they add'} nothing here and the total can be a little low.</p>` : '';
     A.openSheet(`<h2>${esc(name)}</h2>
       <div class="stats mt8"><div class="stat"><div class="k2">${esc(dl)}</div><div class="v">${fmt(v)}</div><div class="k">${unit}</div></div>
         ${kind === 'range' && rangeOf(k, tg) ? `<div class="stat"><div class="k2">Keep within</div><div class="v">${n0(rangeOf(k, tg).lo)}–${n0(rangeOf(k, tg).hi)}</div><div class="k">${unit}</div></div></div>`
@@ -12102,11 +13114,15 @@ try {
     const row = e => { if (e.src === 'left' && window.Leftover) return window.Leftover.rowHtml(e);       // v1.13: what was left on the plate
       const im = e.pic ? S.loadPhoto(e.pic) : ''; const mac = [e.p ? `P ${g1(e.p)}` : '', e.c ? `C ${g1(e.c)}` : '', e.f ? `F ${g1(e.f)}` : ''].filter(Boolean).join(' · ');          // 1.38 (18): no break inside "F 4.5"
       const on = selOn && sel.ids.has(e.id);
-      return `<div class="list-item tap${selOn ? ' kc-selrow' : ''}${on ? ' on' : ''}" data-act="${selOn ? 'kcSelTog' : 'kcInfo'}" data-id="${esc(e.id)}"${selOn ? ` role="checkbox" aria-checked="${on}"` : ''}>${selOn ? `<span class="kc-tick" aria-hidden="true">${on ? '✓' : ''}</span>` : ''}${im ? `<img class="kc-thumb" src="${im}" alt="">` : ''}<div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(e.name)}</div>
+      return `<div class="list-item tap${selOn ? ' kc-selrow' : ''}${on ? ' on' : ''}" data-act="${selOn ? 'kcSelTog' : 'kcInfo'}" data-id="${esc(e.id)}"${selOn ? ` role="checkbox" aria-checked="${on}" aria-selected="${on}"` : ''}>${selOn ? `<span class="kc-tick" aria-hidden="true">${on ? '✓' : ''}</span>` : ''}${im ? `<img class="kc-thumb" src="${im}" alt="">` : ''}<div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(e.name)}</div>
         <div class="xs muted clamp2">${window.Healthy && !selOn ? window.Healthy.dotsOf(e) : ''}${TON() ? `<span class="kc-t${timeKnown(e) ? '' : ' kc-t0'}">${esc(timeText(e))}</span>${(e.per && !/^same as/.test(e.per)) || mac ? ' · ' : ''}` : ''}${esc(e.per && !/^same as/.test(e.per) ? e.per : '')}${e.per && mac && !/^same as/.test(e.per) ? ' · ' : ''}${mac}${e.src === 'ai' ? ' · read from the photo' : ''}${(e.items || []).some(x => x.chk) ? ' · <span class="kc-chkdot">check a food</span>' : ''}</div></div>${!selOn && bumpable(e) ? `<span class="kc-bump"><button class="kc-bb" data-act="kcBump" data-id="${esc(e.id)}" data-d="-1" aria-label="Less ${esc(e.name)}">−</button><button class="kc-bb" data-act="kcBump" data-id="${esc(e.id)}" data-d="1" aria-label="More ${esc(e.name)}">+</button></span>` : ''}<div class="small" style="font-weight:700">${n0(e.kcal)}</div></div>${selOn ? '' : window.Odd ? window.Odd.foodStrip(e) : ''}`; };
     const selOn = !!(sel && sel.t0 === d.t0);
     const y = C.prevDay ? C.prevDay(d.t0) : d.t0 - DAY;
     let h = `<div id="kcFood">`;
+    // 1.62 (15): one Select for the whole day's food (every meal); while ticking, All and None take its place
+    const nPick = d.food.filter(e => e.src !== 'left').length;
+    if (selOn) h += `<div class="kc-selh row"><span class="grow small" style="font-weight:600">Tap foods to tick them</span><button class="btn sm ghost" data-act="kcSelAll">All</button><button class="btn sm ghost" data-act="kcSelNone">None</button></div>`;
+    else if (nPick >= 2) h += `<div class="kc-selh row"><span class="grow"></span><button class="btn sm ghost" data-act="kcSelStart" aria-label="Select foods to move, copy or delete together">Select</button></div>`;
     if (!d.food.length) {
       const yd = C.dayOf ? C.dayOf(y) : null;
       h += `<div class="card kc-empty"><p class="small muted">Nothing eaten is logged for ${isToday(d.t0) ? 'today' : 'this day'} yet.</p>${yd && yd.food.length ? `<button class="btn sm mt8" data-act="kcCopyDay">Copy all of ${isToday(d.t0) ? "yesterday's" : 'the day before’s'} food (${n0(yd.eaten)} kcal)</button>` : ''}</div>`;
@@ -12118,7 +13134,7 @@ try {
       h += `<div class="card kc-meal" data-meal="${k}"><div class="row kc-mh"><div class="grow"><b>${nm}</b>${list.length ? ` <span class="xs muted">· ${n0(kc)} kcal</span>` : ''}</div>
         ${window.ClubFood && !selOn ? window.ClubFood.shareBtn(k, nm, list.filter(e => e.src !== 'left').length) : ''}<button class="ib kc-more" data-act="kcMealMenu" data-meal="${k}" aria-label="More for ${nm}">⋯</button><button class="btn sm" data-act="kcAdd" data-meal="${k}">+ Add</button></div>${list.map(row).join('')}${usual}</div>`;
     }
-    if (selOn) h += `<div class="kc-selbar" role="region" aria-label="Selected foods"><b class="grow" aria-live="polite">${sel.ids.size} selected</b><button class="btn sm" data-act="kcSelMove" ${sel.ids.size ? '' : 'disabled'}>Move</button><button class="btn sm" data-act="kcSelCopy" ${sel.ids.size ? '' : 'disabled'}>Copy</button><button class="btn sm danger" data-act="kcSelDel" ${sel.ids.size ? '' : 'disabled'}>Delete</button><button class="btn sm primary" data-act="kcSelDone">Done</button></div>`;
+    if (selOn) { const n = selList().length; h += `<div class="kc-selbar" role="toolbar" aria-label="${n} selected"><button class="btn sm primary" data-act="kcSelDone">Done</button><b class="grow" aria-live="polite">${n} selected</b><button class="btn sm" data-act="kcSelMove" ${n ? '' : 'disabled'}>Move</button><button class="btn sm" data-act="kcSelCopy" ${n ? '' : 'disabled'}>Copy</button><button class="btn sm danger" data-act="kcSelDel" ${n ? '' : 'disabled'}>Delete</button></div>`; }
     return h + `</div>`;
   }
   // 1.33 (18): − and + on a food logged from the list change it by one step (one serving, half a serving, 10 g) in place
@@ -12151,6 +13167,10 @@ try {
   };
   ACT.kcSelTog = el => { if (!sel) return; const id = el.dataset.id; if (sel.ids.has(id)) sel.ids.delete(id); else sel.ids.add(id); A.rerender(); };
   ACT.kcSelDone = () => { sel = null; A.rerender(); };
+  ACT.kcSelAll = () => { if (!sel) return; sel.ids = new Set(d0food(sel.t0).map(e => e.id)); A.rerender(); };
+  ACT.kcSelNone = () => { if (!sel) return; sel.ids = new Set(); A.rerender(); };
+  // while ticking, the page carries body.sel-mode (the swipes, pull to refresh and the + buttons stay off); leaving the page or the day ends it
+  { const after0 = A.afterRender; A.afterRender = name => { if (sel && (name !== 'calories' || sel.t0 !== day0())) sel = null; document.body.classList.toggle('sel-mode', !!sel || !!(window.Pick && window.Pick.any())); if (after0) after0(name); }; }
   { const hook0 = A.backHook; A.backHook = () => { if (sel && A.top().name === 'calories' && $('#sheet').classList.contains('hidden')) { sel = null; A.rerender(); return true; } return hook0 ? hook0() : false; }; }          // Back leaves ticking first
   const selList = () => (sel ? D.food.filter(e => sel.ids.has(e.id) && e.src !== 'left') : []);
   // 1.39 (64): Move takes foods to another day too (a week either side of the day being looked at), not only to another meal:
@@ -12381,7 +13401,7 @@ try {
         if (bd > max) return t;
         changed = true; return best;
       });
-      if (changed) { const fq = fixed.join(' '), core = NW() ? fixed.filter(t => !/\d/.test(t) && !AMTW.has(t)).join(' ') || fq : fq; if (search(core, -1).filter(x => !x.near).length > (have || 0)) out = fq; }
+      if (changed) { const fq = fixed.join(' '), core = NW() ? fixed.filter(t => !/\d/.test(t) && !AMTW.has(t)).join(' ') || fq : fq; if (search0(core, -1).filter(x => !x.near).length > (have || 0)) out = fq; }
     }
     dymKept.set(k, out); if (dymKept.size > 40) dymKept.delete(dymKept.keys().next().value);
     return out;
@@ -12635,7 +13655,7 @@ try {
     if (aq && !aq.u) {
       const ph = ' ' + fold(aq.w + ' ' + aq.q.split(' ')[0]);
       if (/^(fry|fried|boil|boiled|roast|roasted|bake|baked|grill|grilled|done|cooked|raw)$/.test(aq.q)) aq = null;          // "half fry", "half boil"
-      else if (!/^an?$/.test(aq.w) && DB && search(q0, -1).filter(x => !x.near).slice(0, 3).some(x => x.key.startsWith(ph) || ((x.src === 7 || x.src === 8) && (x.key + ' ').includes(ph + ' ')))) aq = null;      // "5 star", "24 mantra"
+      else if (!/^an?$/.test(aq.w) && DB && search0(q0, -1).filter(x => !x.near).slice(0, 3).some(x => x.key.startsWith(ph) || ((x.src === 7 || x.src === 8) && (x.key + ' ').includes(ph + ' ')))) aq = null;      // "5 star", "24 mantra"
     }
     const q = aq ? aq.q : q0, fq = fold(q), wantOf = f => { if (aq) f.want = wantFor(f, aq); return f; };
     const pushD = x => { const f = ownNow(dbFood(x)), l = LM.get(f.fid); if (l) f.last = l; return push(wantOf(f)); };
@@ -12942,14 +13962,14 @@ try {
   ACT.kcOutPlace = el => { if (!out) return; const id = el.dataset.id; out.place = lastPlace = id; out.view = 'place'; out.i = id; out.q = ''; const i = $('#kcOutQ'); if (i) i.value = ''; outPaint(); };
   ACT.kcOutLeave = () => { if (!out) return; out.place = lastPlace = ''; if (out.view === 'place') out.view = ''; outPaint(); };
   ACT.kcOutNew = () => {
-    A.openSheet(`<h2>Where are you eating?</h2><input class="input mt8" id="kcPlaceName" maxlength="60" placeholder="e.g. Paradise Biryani, Koramangala" autocomplete="off">
+    A.openSheet(`<h2>Where are you eating?</h2><div class="mt8">${A.fl({ id: 'kcPlaceName', label: 'Name of the place', ph: 'e.g. Paradise Biryani, Koramangala', attrs: 'maxlength="60" autocomplete="off" enterkeyhint="done"' })}</div>
       <p class="xs dim mt8">What you eat here is kept with it, so next time it's one tap. It's kept with your data, and synced if you're signed in.</p>
       <div class="row mt16"><button class="btn" data-act="kcOutNewBack">Back</button><button class="btn primary grow" data-act="kcOutNewSave">Eating here</button></div>`,
       s => { const i = s.querySelector('#kcPlaceName'); if (i && !('ontouchstart' in window)) i.focus(); });
   };
   ACT.kcOutNewBack = () => outSheet();
   ACT.kcOutNewSave = () => {
-    const name = String(($('#kcPlaceName') || {}).value || '').trim().slice(0, 60); if (!name) { toast('Type the name of the place'); return; }
+    const name = String(($('#kcPlaceName') || {}).value || '').trim().slice(0, 60); if (!name) { A.fieldErr('kcPlaceName', 'Type the name of the place.'); return; }
     let p = places().find(x => fold(x.name) === fold(name));
     if (!p) { p = { id: S.uid(), name, items: [], t: Date.now() }; places().push(p); S.save(true); }
     out = out || { meal: mealNow(), view: '', i: 0, q: '' }; out.place = lastPlace = p.id; out.view = 'place'; out.i = p.id; out.q = ''; outSheet();
@@ -13046,15 +14066,15 @@ try {
   function webSheet() {
     const w = web, r = w.r;
     let body = '';
-    if (w.busy) body = `<p class="small muted mt12"><span class="kc-spin"></span> Searching the web for ${esc(w.q)}${w.where ? ' at ' + esc(w.where) : ''}… this can take half a minute.</p>`;
+    if (w.busy) body = A.aiWait(`Searching the web for ${esc(w.q)}${w.where ? ' at ' + esc(w.where) : ''}… this can take half a minute.`);
     else if (w.err) body = `<p class="small mt12">${esc(w.err)}</p>`;
     else if (r && r.found) body = `<div id="kcWebRes">${webResHtml()}</div>`;
     else if (r) body = `<p class="small mt12">Couldn't find ${esc(w.q)} online${w.where ? ' at ' + esc(w.where) : ''}.</p>${(r.alts || []).length ? `<div class="kc-sec">Did you mean</div><div class="row" style="gap:8px;flex-wrap:wrap">${r.alts.map(a => `<button class="chip" data-act="kcWebAlt" data-v="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}`;
     const failed = !w.busy && (w.err || (r && !r.found)), fromMenu = w.from === 'menu' && !!menu;
     A.openSheet(`<h2>Look it up on the web</h2>
-      <label class="lbl mt8">The dish or drink</label><input class="input" id="kcWebQ" maxlength="120" value="${esc(w.q)}" placeholder="e.g. Flat white, small, skimmed milk" autocomplete="off">
-      <div class="xs dim mt4">Say the size and any changes in your own words: they come back as choices you can tap.</div>
-      <label class="lbl mt8">The restaurant · optional</label><input class="input" id="kcWebW" maxlength="60" value="${esc(w.where)}" placeholder="e.g. Starbucks, KFC, a local cafe" autocomplete="off">
+      <div class="mt8">${A.fl({ id: 'kcWebQ', label: 'The dish or drink', value: w.q, ph: 'e.g. Flat white, small, skimmed milk', attrs: 'maxlength="120" autocomplete="off"', cls: 'mb4' })}</div>
+      <div class="xs dim mb12">Say the size and any changes in your own words: they come back as choices you can tap.</div>
+      ${A.fl({ id: 'kcWebW', label: 'Restaurant (optional)', value: w.where, ph: 'e.g. Starbucks, KFC, a local cafe', attrs: 'maxlength="60" autocomplete="off"', cls: 'mb0' })}
       <button class="btn ${r && r.found ? '' : 'primary'} block mt12" data-act="kcWebGo" ${w.busy ? 'disabled' : ''}>🔎 Search the web</button>
       ${body}
       ${failed ? `<button class="btn primary block mt12" data-act="kcOutPhoto">📷 Take a photo of it instead</button>` : ''}
@@ -13080,7 +14100,7 @@ try {
     if (!web) return;
     const qi = $('#kcWebQ'), wi = $('#kcWebW');
     if (qi) web.q = String(qi.value || '').trim(); if (wi) web.where = String(wi.value || '').trim();
-    if (web.q.length < 2) { toast('Type the dish first'); return; }
+    if (web.q.length < 2) { A.fieldErr('kcWebQ', 'Type the dish first.'); return; }
     const mine = web; mine.busy = true; mine.err = ''; mine.r = null; mine.n = 1; mine.sel = []; mine.at = 0; webSheet();
     let r = null, err = '';
     try {
@@ -13185,10 +14205,10 @@ try {
   function menuSheet() {
     const m = menu, r = m.r;
     let body = '';
-    if (m.busy && !(r && r.found)) body = `<p class="small muted mt12" id="kcMenuBusy"><span class="kc-spin"></span> Finding ${esc(m.place)}'s menu on the web… this can take a minute.</p>`;
+    if (m.busy && !(r && r.found)) body = `<div id="kcMenuBusy">${A.aiWait(`Finding ${esc(m.place)}'s menu on the web… this can take a minute.`)}</div>`;
     else if (r && r.found) {
       const n = r.groups.reduce((a, g) => a + g.items.length, 0);
-      body = `${m.busy ? `<p class="small muted mt12" id="kcMenuBusy"><span class="kc-spin"></span> Getting the menu it serves now… this can take a minute. Meanwhile, here is the one fetched ${agoWords(m.at)}.</p>` : ''}${m.err ? `<p class="small mt12">${esc(m.err)}</p>` : ''}
+      body = `${m.busy ? `<div id="kcMenuBusy">${A.aiWait(`Getting the menu it serves now… this can take a minute. Meanwhile, here is the one fetched ${agoWords(m.at)}.`)}</div>` : ''}${m.err ? `<p class="small mt12">${esc(m.err)}</p>` : ''}
         <p class="xs muted mt12" id="kcMenuAbout"><b>${esc(r.place || m.place)}</b> · ${n} items${r.as_of ? ' · menu of ' + esc(r.as_of) : ''} · from ${esc(MBASIS[r.basis] || 'the web')} · fetched ${agoWords(m.at)}${m.busy ? '' : ` · <button class="linkish" data-act="kcMenuRefresh">Refresh</button>`}</p>
         <input class="input mt8" id="kcMenuQ" placeholder="Find on this menu" autocomplete="off" enterkeyhint="search" value="${esc(m.q || '')}">
         <div id="kcMenuList" class="kc-list">${menuListHtml()}</div>
@@ -13204,7 +14224,7 @@ try {
     const kept = Object.values(menus()).filter(x => x && x.r && x.r.found).sort((a, b) => (b.at || 0) - (a.at || 0));
     const keptHtml = !m.busy && !(r && r.found) && kept.length ? `<div class="kc-sec">Restaurants you have looked up</div><div class="kc-opts">${kept.map(x => `<button class="chip" data-act="kcMenuOpen" data-v="${esc(x.typed)}">${esc(x.r.place || x.typed)}<span class="sub">${fresh(x.at) ? 'fetched ' + agoWords(x.at) : 'tap to fetch its menu now'}</span></button>`).join('')}</div>` : '';
     A.openSheet(`<div class="kc-add"><h2 style="margin:0">A menu from the web</h2>
-      <label class="lbl mt8">The restaurant, cafe or shop</label><input class="input" id="kcMenuP" maxlength="60" value="${esc(m.place)}" placeholder="e.g. Starbucks, Haldiram's, a cafe near you" autocomplete="off" enterkeyhint="search">
+      <div class="mt8">${A.fl({ id: 'kcMenuP', label: 'Name of the place', value: m.place, ph: "e.g. Starbucks, Haldiram's, a cafe near you", attrs: 'maxlength="60" autocomplete="off" enterkeyhint="search"', cls: 'mb0' })}</div>
       <button class="btn ${r && r.found ? '' : 'primary'} block mt12" data-act="kcMenuGo" ${m.busy ? 'disabled' : ''}>🌐 Get the menu</button>
       ${!m.busy && !r && !m.err ? `<p class="xs dim mt8">The AI searches the web for the menu this place serves now. ${menuDays() === 0 ? 'It is fetched the first time you open the restaurant each day; open it again that day and it shows at once, at no cost. A place you don’t open is never fetched.' : menuDays() > 0 ? `A menu you have fetched is kept on this phone and fetched again when you open it after ${MENU_AGES.find(c => c[0] === menuDays())[2]}.` : 'A menu you have fetched is kept on this phone and only fetched again when you tap Refresh.'}</p>` : ''}
       ${body}${keptHtml}
@@ -13268,7 +14288,7 @@ try {
   ACT.kcMenuGo = async (_el, _ev, force) => {
     if (!menu || menu.busy) return;
     const pi = $('#kcMenuP'); if (pi) menu.place = String(pi.value || '').trim();
-    if (menu.place.length < 2) { toast('Type the name of the place first'); return; }
+    if (menu.place.length < 2) { A.fieldErr('kcMenuP', 'Type the name of the place first.'); return; }
     const mine = menu, sv = savedMenu(mine.place);
     if (sv && fresh(sv.at) && force !== true) { menuShow(sv); menuSheet(); return; }
     mine.busy = true; mine.err = '';
@@ -13514,12 +14534,12 @@ try {
     if (P.pi >= 0) { pk.ui = P.pi; pk.q = 1; pkPaint(); return; }
     if (P.gi < 0) { toast("This food has no weight to work from: use Per serving"); return; }
     const box = $('#kcPkAsk'); if (!box) return;
-    box.innerHTML = `<div class="kc-pkask"><label class="lbl" for="kcPkG">Weight of the whole packet, from its label</label><div class="row"><input class="input" id="kcPkG" type="text" inputmode="decimal" placeholder="for example 200" aria-label="Weight of the whole packet in grams"><span class="muted">g</span><button class="btn primary" data-act="kcPkSet">Use</button></div></div>`;
+    box.innerHTML = `<div class="kc-pkask"><div class="row fl-row"><div class="grow">${A.fl({ id: 'kcPkG', label: 'Whole packet weight', suffix: 'g', ph: 'for example 200', attrs: 'inputmode="decimal" autocomplete="off" aria-label="Weight of the whole packet in grams" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="kcPkSet">Use</button></div><p class="xs dim mb8">The weight printed on the packet's label.</p></div>`;
     const i = $('#kcPkG'); if (i) { i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.kcPkSet(); } }); setTimeout(() => i.focus(), 30); }
   };
   ACT.kcPkSet = () => {
     if (!pk) return; const i = $('#kcPkG'), g = Math.round(num(i && i.value) * 10) / 10;
-    if (!(g >= 1 && g <= 10000)) { toast('Type the weight printed on the packet, in grams'); return; }
+    if (!(g >= 1 && g <= 10000)) { A.fieldErr('kcPkG', 'Type the weight printed on the packet, in grams.'); return; }
     if (pk.food.fid) { packG()[pk.food.fid] = g; S.save(true); }
     if (!addPack(pk.food, g)) return;
     const P = packInfo(pk.food); pk.ui = P.pi; pk.q = 1; pickSheet();
@@ -13691,7 +14711,8 @@ try {
     const amt = e.per && !/^same as/.test(e.per) ? e.per : num(e.g) > 0 ? `${Math.round(num(e.g))} g` : '';
     const big = e.big ? S.loadPhoto(e.big) : '', pic = big || (e.pic ? S.loadPhoto(e.pic) : '');
     const x = SP && SP.ready() && SP.entryExtra ? SP.entryExtra(e) : null, mi = SP && SP.ready() && SP.entryMicro ? SP.entryMicro(e, 0) : null;
-    const na = mi && mi.v && mi.v.na != null ? mi.v.na : null;
+    const naL = mi && mi.v && mi.v.na != null ? mi.v.na : null, naA = V163() && x && x.nna > 0 ? x.na : null;          // 1.63: a food the AI read has its own salt number
+    const na = naL == null && naA == null ? null : (naL || 0) + (naA || 0);
     const kc = tg && tg.kcal > 0 ? pctOfDay(e.kcal, tg.kcal) : null;
     const rTop = k => { const R = rangeOf(k, tg); return R ? R.hi : tg ? tg[k] : 0; };          // the % of carbs and fat: of the top of the range
     let h = `<div class="row kci-head"><div class="grow" style="min-width:0"><h2 class="kci-name${!left && String(e.name || '').length > 60 ? ' h2-long' : ''}">${esc(left ? 'Leftovers' : e.name)}</h2><div class="xs muted mt4">${TON() && !left ? `${esc(MEAL_NAME[mealOf(e)] || 'Food')} · <label class="kci-when${timeKnown(e) ? '' : ' kc-t0'}"><span>${esc(timeText(e))}</span> <span class="kci-when-p" aria-hidden="true">✎</span><input type="time" class="kci-when-in" data-id="${esc(e.id)}" aria-label="Change the time you ate this, now ${esc(timeText(e))}" value="${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}"></label>` : esc(when)}${amt ? ' · ' + esc(amt) : ''}</div></div>
@@ -13707,7 +14728,7 @@ try {
       ${infoRow('Carbs', num(e.c), 'g', rTop('c'), 1, 'range')}${infoRow('Fat', num(e.f), 'g', rTop('f'), 1, 'range')}
       <div class="kci-sec">Stay under</div>
       ${infoRow('Sugars', x && x.nsg ? x.sg : null, 'g', L.sg, 1, 'limit')}${infoRow('Sat. fat', x && x.nsf ? x.sf : null, 'g', L.sf, 1, 'limit')}${infoRow('Salt', na == null ? null : na * 2.5 / 1000, 'g', L.salt, 1, 'limit')}
-      ${SP && SP.ready() && ((x && (!x.nsg || !x.nsf)) || na == null) ? `<p class="xs dim kci-q"><b>?</b> means the food tables have no number for this food, so it adds nothing to that day's total.</p>` : ''}
+      ${SP && SP.ready() && ((x && (!x.nsg || !x.nsf)) || na == null) ? `<p class="xs dim kci-q"><b>?</b> means ${V163() ? 'there is no number for this food (it is not in the food tables, and the AI gave none)' : 'the food tables have no number for this food'}, so it adds nothing to that day's total.</p>` : ''}
       ${!left && SP && SP.ready() && SP.saltable && SP.saltable(e) ? saltRow(e) : ''}${!left ? oilRow(e) : ''}`;
     if (!tg) h += `<p class="xs dim mt8">Set your daily target (Food tab, Your daily limits) to see how much of your day each one is.</p>`;
     const lines = left ? ((e.left && e.left.parts) || []) : Array.isArray(e.items) ? e.items : [];
@@ -13750,7 +14771,7 @@ try {
   ACT.kcMine = () => {
     const m = mineOf(), back = pk ? 1 : 0;
     A.openSheet(`<h2>My bowl, glass and spoon</h2><p class="small muted">Measure yours once and every food uses your sizes. Fill it with water to where you usually fill it, then pour the water into a measuring jug, or weigh it (1 g of water is 1 ml). Leave a box empty to keep the usual size.</p>
-      <div class="kc-minef">${MINE.map(([k, nm, std]) => `<label class="rc-f"><span class="xs muted">${nm}</span><span class="rc-fi"><input class="input" id="mine_${k}" type="number" inputmode="decimal" min="1" max="2000" step="any" placeholder="${std}" value="${+m[k] > 0 ? m[k] : ''}"><small>ml</small></span></label>`).join('')}</div>
+      <div class="kc-minef fl-grid">${MINE.map(([k, nm, std]) => A.fl({ id: 'mine_' + k, label: nm.replace(/ \(.*/, ''), kind: 'num', value: +m[k] > 0 ? m[k] : '', suffix: 'ml', ph: 'usual ' + std, attrs: 'min="1" max="2000"' })).join('')}</div>
       <p class="xs dim mt8">Usual sizes: katori 150 ml, bowl 250 ml, glass 250 ml, cup 240 ml, tablespoon 15 ml, teaspoon 5 ml. Food you have already logged keeps its numbers; this counts from now on.</p>
       <div class="row mt16"><button class="btn" data-act="kcMineClear">Usual sizes</button><button class="btn primary grow" data-act="kcMineSave" data-back="${back}">Save</button></div>`);
   };
@@ -13758,7 +14779,9 @@ try {
   function mineDone(msg, back) { S.save(true); A.closeSheet(); toast(msg); if (back && pk) { const f = pk.food.fid && DB ? foodById(pk.food.fid) : null; if (f) { const o = { meal: pk.meal, editId: pk.editId, back: pk.back }; openPick(f, o); } } else redraw(); if (A.inSettings()) A.rerender(); }
   ACT.kcMineSave = el => {
     const out = {};
-    for (const [k, nm] of MINE) { const raw = String(($('#mine_' + k) || {}).value || '').trim(); if (!raw) continue; const v = num(raw); if (!(v >= LIM[k][0] && v <= LIM[k][1])) { toast(`${nm.replace(/ \(.*/, '')}: type its size in ml (${LIM[k][0]} to ${n0(LIM[k][1])})`); return; } out[k] = Math.round(v * 10) / 10; }
+    const bad = [];
+    for (const [k, nm] of MINE) { const raw = String(($('#mine_' + k) || {}).value || '').trim(); if (!raw) continue; const v = num(raw); if (!(v >= LIM[k][0] && v <= LIM[k][1])) { bad.push(['mine_' + k, `Type its size in ml, from ${LIM[k][0]} to ${n0(LIM[k][1])}.`]); continue; } out[k] = Math.round(v * 10) / 10; }
+    if (bad.length) { A.fieldErrs(bad); return; }
     if (Object.keys(out).length) st().mine = out; else delete st().mine;
     mineDone(Object.keys(out).length ? 'Saved: foods now use your sizes' : 'Back to the usual sizes', el.dataset.back === '1');
   };
@@ -13818,11 +14841,11 @@ try {
   function ownSheet(e) {
     ownId = e && e.id ? e.id : null;
     const v = e || {}, meal = ownId ? mealOf(v) : (add && add.meal) || mealNow();
-    const fld = (id, label, val, mode) => `<div class="grow"><label class="lbl">${label}</label><input class="input" id="${id}" type="number" inputmode="${mode || 'decimal'}" step="any" value="${val > 0 ? val : ''}" placeholder="–"></div>`;
+    const fld = (id, label, val, mode, unit) => `<div class="grow">${A.fl({ id, label, kind: 'num', mode: mode || 'decimal', value: val > 0 ? val : '', suffix: unit || 'g' })}</div>`;
     A.openSheet(`<h2>${ownId ? 'Change this entry' : 'Quick add'}</h2>
-      <div class="field"><label class="lbl" for="kcName">What was it</label><textarea class="input grow-box" id="kcName" rows="1" maxlength="600" enterkeyhint="done" placeholder="e.g. home dal and two rotis">${esc(v.name || (add && add.q) || '')}</textarea></div>
-      <div class="row" style="gap:10px">${fld('kcKcal', 'Calories (kcal)', v.kcal, 'numeric')}${fld('kcProt', 'Protein (g)', v.p)}</div>
-      <div class="row mt8" style="gap:10px">${fld('kcCarb', 'Carbs (g)', v.c)}${fld('kcFat', 'Fat (g)', v.f)}${fld('kcFib', 'Fibre (g)', v.fib)}</div>
+      ${A.fl({ id: 'kcName', label: 'What was it', kind: 'area', inCls: 'grow-box', ph: 'e.g. home dal and two rotis', value: v.name || (add && add.q) || '', attrs: 'rows="1" maxlength="600" enterkeyhint="done"' })}
+      <div class="row fl-row">${fld('kcKcal', 'Calories', v.kcal, 'numeric', 'kcal')}${fld('kcProt', 'Protein', v.p)}</div>
+      <div class="row fl-row">${fld('kcCarb', 'Carbs', v.c)}${fld('kcFat', 'Fat', v.f)}${fld('kcFib', 'Fibre', v.fib)}</div>
       <p class="xs dim mt8">Only calories are needed. A packet's label has the rest. Change protein, carbs or fat and the calories follow (4 kcal a gram, 9 for fat); change the calories and the rest keep their share.</p>
       <label class="lbl mt12">Meal</label><div class="kc-meals" id="kcOwnMeal">${MEALS.map(([k, nm]) => `<button class="chip ${meal === k ? 'on' : ''}" data-act="kcOwnMeal" data-v="${k}">${nm}</button>`).join('')}</div>
       ${ownId ? '' : `<div class="row mt12"><div class="grow small">Keep it in My foods<div class="xs dim">${v.code ? `with its barcode, ${esc(v.code)}, so the next scan finds it` : 'so next time it is one tap'}</div></div><input type="checkbox" id="kcKeep" ${v.code ? 'checked' : ''} style="width:22px;height:22px" aria-label="Keep it in My foods"></div>`}
@@ -13856,10 +14879,11 @@ try {
   ACT.kcOwnSave = () => {
     const val = id => num(($('#' + id) || {}).value), name = (($('#kcName') || {}).value || '').replace(/\s+/g, ' ').trim(), kcal = val('kcKcal');
     const meal = MEAL_NAME[$('#sheet').dataset.meal] ? $('#sheet').dataset.meal : mealNow();
-    if (!name) { toast('Give it a name first'); return; }
-    if (!(kcal > 0) || kcal > 20000) { toast('Type its calories'); return; }
-    const mac = { p: val('kcProt'), c: val('kcCarb'), f: val('kcFat'), fib: val('kcFib') };
-    if (Object.values(mac).some(x => x < 0 || x > 2000)) { toast("A number doesn't look right"); return; }
+    const mac = { p: val('kcProt'), c: val('kcCarb'), f: val('kcFat'), fib: val('kcFib') }, bad = [];
+    if (!name) bad.push(['kcName', 'Give it a name first.']);
+    if (!(kcal > 0) || kcal > 20000) bad.push(['kcKcal', 'Type its calories.']);
+    for (const [k, id] of [['p', 'kcProt'], ['c', 'kcCarb'], ['f', 'kcFat'], ['fib', 'kcFib']]) if (mac[k] < 0 || mac[k] > 2000) bad.push([id, "That number doesn't look right."]);
+    if (bad.length) { A.fieldErrs(bad); return; }
     if (ownId) {
       const e = D.food.find(x => x.id === ownId);
       if (e) {
@@ -13892,20 +14916,22 @@ try {
   // ---------------------------------------------------------------- My foods: a new one
   function newFoodSheet(m) {
     m = m || {};
-    const fld = (id, label, val) => `<div class="grow"><label class="lbl">${label}</label><input class="input" id="${id}" type="number" inputmode="decimal" step="any" value="${val > 0 ? val : ''}" placeholder="–"></div>`;
+    const fld = (id, label, val, unit, ph) => `<div class="grow">${A.fl({ id, label, kind: 'num', value: val > 0 ? val : '', suffix: unit || 'g', ph })}</div>`;
     A.openSheet(`<h2>${m.id ? 'Change my food' : 'New food'}</h2>
-      <div class="field"><label class="lbl" for="mfName">Name</label><textarea class="input grow-box" id="mfName" rows="1" maxlength="600" enterkeyhint="done" placeholder="e.g. Mom's rajma">${esc(m.name || '')}</textarea></div>
-      <div class="row" style="gap:10px"><div class="grow"><label class="lbl">One serving is</label><input class="input" id="mfPer" maxlength="40" value="${esc(m.per || '1 serving')}" placeholder="1 katori, 1 bar, 1 cup…"></div>${fld('mfG', 'It weighs (g) · optional', m.g)}</div>
+      ${A.fl({ id: 'mfName', label: 'Name', kind: 'area', inCls: 'grow-box', ph: "e.g. Mom's rajma", value: m.name || '', attrs: 'rows="1" maxlength="600" enterkeyhint="done"' })}
+      <div class="row fl-row"><div class="grow">${A.fl({ id: 'mfPer', label: 'One serving is', value: m.per || '1 serving', ph: '1 katori, 1 bar, 1 cup…', attrs: 'maxlength="40"' })}</div>${fld('mfG', 'It weighs', m.g, 'g', 'Optional')}</div>
       <p class="xs muted mt8">What one serving holds:</p>
-      <div class="row" style="gap:10px">${fld('mfKcal', 'Calories', m.kcal)}${fld('mfP', 'Protein (g)', m.p)}</div>
-      <div class="row mt8" style="gap:10px">${fld('mfC', 'Carbs (g)', m.c)}${fld('mfF', 'Fat (g)', m.f)}${fld('mfFib', 'Fibre (g)', m.fib)}</div>
+      <div class="row fl-row">${fld('mfKcal', 'Calories', m.kcal, 'kcal')}${fld('mfP', 'Protein', m.p)}</div>
+      <div class="row fl-row">${fld('mfC', 'Carbs', m.c)}${fld('mfF', 'Fat', m.f)}${fld('mfFib', 'Fibre', m.fib)}</div>
       <div class="row mt16">${m.id ? `<button class="btn danger" data-act="kcMyDel" data-id="${esc(m.id)}">Delete</button>` : `<button class="btn" data-act="kcOwnBack">Back</button>`}<button class="btn primary grow" data-act="kcNewFoodSave" data-id="${esc(m.id || '')}">Save</button></div>`);
   }
   ACT.kcNewFood = () => newFoodSheet(null);
   ACT.kcNewFoodSave = el => {
     const v = id => num(($('#' + id) || {}).value), name = (($('#mfName') || {}).value || '').replace(/\s+/g, ' ').trim();
-    if (!name) { toast('Give it a name first'); return; }
-    if (!(v('mfKcal') > 0)) { toast('Type its calories'); return; }
+    const bad = [];
+    if (!name) bad.push(['mfName', 'Give it a name first.']);
+    if (!(v('mfKcal') > 0)) bad.push(['mfKcal', 'Type its calories.']);
+    if (bad.length) { A.fieldErrs(bad); return; }
     const m = { name: name.slice(0, 600), per: ((($('#mfPer') || {}).value || '').trim() || '1 serving').slice(0, 40), kcal: Math.round(v('mfKcal')) };
     for (const [k, id] of [['g', 'mfG'], ['p', 'mfP'], ['c', 'mfC'], ['f', 'mfF'], ['fib', 'mfFib']]) if (v(id) > 0) m[k] = r1(v(id));
     const old = el.dataset.id ? D.myFoods.find(x => String(x.id) === el.dataset.id) : null;
@@ -13928,12 +14954,12 @@ try {
     const r = recipe, tot = recipeTotal(r), n = Math.max(1, num(r.serves) || 1);
     A.openSheet(`<h2>${r.id ? 'Change recipe' : 'New recipe'}</h2>
       ${r.ai ? `<p class="xs muted" id="rcAi">Read by the AI: what goes in and how much${r.guess ? '. It guessed the number of servings, so check it' : ''}. Every number below is from GymDay's own food list for that weight. Remove what is wrong and add the right food.${r.note ? ' ' + esc(r.note) : ''}</p>` : ''}
-      <div class="field"><label class="lbl" for="rcName">Name</label><textarea class="input grow-box" id="rcName" rows="1" maxlength="600" enterkeyhint="done" placeholder="e.g. Chicken curry, my way">${esc(r.name || '')}</textarea></div>
-      <div class="row" style="gap:10px"><div class="grow"><label class="lbl">It makes (servings)</label><input class="input" id="rcServes" type="number" inputmode="decimal" step="any" value="${r.serves || 1}"></div>
-        <div class="grow"><label class="lbl">Cooked weight (g) · optional</label><input class="input" id="rcCooked" type="number" inputmode="decimal" step="any" value="${r.cooked > 0 ? r.cooked : ''}" placeholder="–"></div></div>
-      <p class="xs dim mt4" id="rcCookedWhy">Weigh the whole pot once it is cooked, and you can log it by weight too (a 300 g bowl of it), not only by servings.</p>
-      <div class="kc-sec">Ingredients</div><div id="rcItems">${r.items.length ? r.items.map((e, i) => `<div class="list-item"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(e.name)}</div><div class="xs muted">${esc(e.per || '')}${e.as && fold(e.as) !== fold(e.name) ? ` · for “${esc(e.as)}”` : ''}${e.miss ? ' · <span class="accent">not in the food list: remove it and add the right food</span>' : e.chk ? ' · <span class="accent">check</span>' : ''}</div></div><div class="small" style="font-weight:700">${n0(e.kcal)}</div><button class="ib x" data-act="kcRecipeDelItem" data-i="${i}" aria-label="Remove ${esc(e.name)}">✕</button></div>`).join('') : `<p class="small muted">No ingredients yet.</p>`}</div>
-      <button class="btn block mt8" data-act="kcRecipeAddItem">+ Add an ingredient</button>
+      ${A.fl({ id: 'rcName', label: 'Name', kind: 'area', inCls: 'grow-box', ph: 'e.g. Chicken curry, my way', value: r.name || '', attrs: 'rows="1" maxlength="600" enterkeyhint="done"' })}
+      <div class="row fl-row"><div class="grow">${A.fl({ id: 'rcServes', label: 'Servings', kind: 'num', value: r.serves || 1, ph: 'How many it makes' })}</div>
+        <div class="grow">${A.fl({ id: 'rcCooked', label: 'Cooked weight', kind: 'num', value: r.cooked > 0 ? r.cooked : '', suffix: 'g', ph: 'Optional' })}</div></div>
+      <p class="xs dim mt4" id="rcCookedWhy">The cooked weight is optional: weigh the whole pot once it is cooked, and you can log it by weight too (a 300 g bowl of it), not only by servings.</p>
+      <div class="kc-sec">Ingredients</div><div class="fl-group" id="rcIng" role="group" aria-label="Ingredients"><div id="rcItems">${r.items.length ? r.items.map((e, i) => `<div class="list-item"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(e.name)}</div><div class="xs muted">${esc(e.per || '')}${e.as && fold(e.as) !== fold(e.name) ? ` · for “${esc(e.as)}”` : ''}${e.miss ? ' · <span class="accent">not in the food list: remove it and add the right food</span>' : e.chk ? ' · <span class="accent">check</span>' : ''}</div></div><div class="small" style="font-weight:700">${n0(e.kcal)}</div><button class="ib x" data-act="kcRecipeDelItem" data-i="${i}" aria-label="Remove ${esc(e.name)}">✕</button></div>`).join('') : `<p class="small muted">No ingredients yet.</p>`}</div>
+      <button class="btn block mt8" data-act="kcRecipeAddItem">+ Add an ingredient</button></div>
       <p class="small mt12">Whole recipe: <b>${n0(tot.kcal)}</b> kcal · P ${g1(tot.p)} · C ${g1(tot.c)} · F ${g1(tot.f)} g<br><span class="muted">One serving: <b>${n0(tot.kcal / n)}</b> kcal · ${g1(tot.p / n)} g protein</span></p>
       <div class="row mt16">${r.id ? `<button class="btn danger" data-act="kcRecipeDel">Delete</button>` : `<button class="btn" data-act="kcRecipeCancel">Cancel</button>`}<button class="btn primary grow" data-act="kcRecipeSave">Save recipe</button></div>`,
       s => s.querySelector('.panel').addEventListener('input', e => {
@@ -13948,9 +14974,11 @@ try {
   ACT.kcRecipeCancel = () => { recipe = null; A.closeSheet(); };
   ACT.kcRecipeSave = () => {
     if (!recipe) return; const name = String(recipe.name || '').trim();
-    if (!name) { toast('Give the recipe a name'); return; }
-    if (!recipe.items.some(e => !e.miss)) { toast('Add at least one ingredient'); return; }
-    if (!(num(recipe.serves) > 0) || num(recipe.serves) > 100) { toast('How many servings does it make?'); return; }
+    const bad = [];
+    if (!name) bad.push(['rcName', 'Give the recipe a name.']);
+    if (!(num(recipe.serves) > 0) || num(recipe.serves) > 100) bad.push(['rcServes', 'How many servings does it make? From 1 to 100.']);
+    if (!recipe.items.some(e => !e.miss)) bad.push(['rcIng', 'Add at least one ingredient.']);
+    if (bad.length) { A.fieldErrs(bad); return; }
     const r = { id: recipe.id || S.uid(), name: name.slice(0, 600), serves: Math.round(num(recipe.serves) * 100) / 100, items: recipe.items.filter(e => !e.miss).map(e => { const o = Object.assign({}, e); delete o.id; delete o.t; delete o.meal; delete o.pic; delete o.u; delete o.chk; delete o.as; return o; }) };
     if (recipe.cooked > 0) r.cooked = Math.round(recipe.cooked);
     const i = D.recipes.findIndex(x => x.id === r.id); if (i >= 0) D.recipes[i] = r; else D.recipes.push(r);
@@ -13978,7 +15006,7 @@ try {
   }
   async function recipeFrom(o) {
     const meal = add ? add.meal : ((recipe && recipe.meal) || mealNow()), mine = rread = {};
-    A.openSheet(`<h2>Reading the recipe</h2><p class="small muted mt12"><span class="kc-spin"></span> ${o.url ? 'Opening the link and reading the recipe… up to a minute.' : o.text ? 'Reading what you pasted… about 10 seconds.' : 'Reading the photo… about 10 seconds.'}</p>`);
+    A.openSheet(`<h2>Reading the recipe</h2>${A.aiWait(o.url ? 'Opening the link and reading the recipe… up to a minute.' : o.text ? 'Reading what you pasted… about 10 seconds.' : 'Reading the photo… about 10 seconds.')}`);
     let r = null, err = '';
     try {
       if (window.__recipeAi) r = await window.__recipeAi(o);                                                           // tests
@@ -14004,25 +15032,25 @@ try {
   ACT.kcRecipeShot = async el => { const cam = !!(el && el.dataset && el.dataset.cam), pics = await pickPhotos({ max: cam ? 1 : 4, camera: cam, side: 1600 }); if (!pics || !pics.length) return; recipeFrom({ images: pics.map(p => p.big) }); };
   ACT.kcRecipePaste = () => {
     A.openSheet(`<h2>Paste a recipe</h2><p class="small muted">The ingredients with their amounts, and how many it serves if it says. The steps can stay in; they are ignored.</p>
-      <textarea class="input mt8" id="rcPaste" rows="10" maxlength="6000" style="height:auto;min-height:180px;line-height:1.4" placeholder="Paneer butter masala (serves 4)&#10;250 g paneer&#10;2 tbsp butter&#10;400 g tomatoes&#10;…"></textarea>
+      <div class="mt8">${A.fl({ id: 'rcPaste', label: 'The recipe', kind: 'area', ph: 'Paneer butter masala (serves 4)\n250 g paneer\n2 tbsp butter\n400 g tomatoes\n…', attrs: 'rows="10" maxlength="6000"', cls: 'fl-tall mb0' })}</div>
       <div class="row mt16"><button class="btn" data-act="kcRecipeTab">Back</button><button class="btn primary grow" data-act="kcRecipeRead">Read it</button></div>`);
   };
   ACT.kcRecipeTab = () => { add = add || { meal: mealNow(), q: '', tab: 'rec', cu: -1, online: [] }; add.tab = 'rec'; addSheet(); };
   ACT.kcRecipeRead = () => {
     const t = String(($('#rcPaste') || {}).value || '').trim(), u = linkIn(t);
     if (u && t.length < u.length + 40) { recipeFrom({ url: u }); return; }        // v1.28: just a link (and maybe a few words) is opened
-    if (t.length < 20) { toast('Paste the whole recipe first'); return; } recipeFrom({ text: t });
+    if (t.length < 20) { A.fieldErr('rcPaste', 'Paste the whole recipe first.'); return; } recipeFrom({ text: t });
   };
   // v1.28: a recipe from a link: a recipe site, a YouTube video (its description), a post. Some sites (Instagram) don't open for the server.
   const linkIn = t => { const m = String(t || '').match(/https?:\/\/[^\s"<>]{4,500}/i); return m ? m[0].replace(/[).,;!?'"]+$/, '') : ''; };
   ACT.kcRecipeLink = () => {
     A.openSheet(`<h2>Recipe from a link</h2><p class="small muted">Paste the link of a recipe page or a YouTube cooking video. The AI opens it and reads the ingredients; GymDay counts them from its own food list.</p>
-      <input class="input mt8" id="rcLink" type="url" inputmode="url" autocomplete="off" placeholder="https://…" enterkeyhint="go">
+      <div class="mt8">${A.fl({ id: 'rcLink', label: 'Link to the recipe', type: 'url', ph: 'https://…', attrs: 'inputmode="url" autocomplete="off" enterkeyhint="go"' })}</div>
       <p class="xs dim mt8">Instagram and some other sites don't open for apps. If a link doesn't work, copy the recipe's text and use Paste one.</p>
       <div class="row mt16"><button class="btn" data-act="kcRecipeTab">Back</button><button class="btn primary grow" data-act="kcRecipeLinkGo">Read it</button></div>`,
       sh => { const i = sh.querySelector('#rcLink'); if (i) i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.kcRecipeLinkGo(); }); });
   };
-  ACT.kcRecipeLinkGo = () => { const u = linkIn(($('#rcLink') || {}).value); if (!u) { toast('Paste the whole link, starting with https://'); return; } recipeFrom({ url: u }); };
+  ACT.kcRecipeLinkGo = () => { const u = linkIn(($('#rcLink') || {}).value); if (!u) { A.fieldErr('rcLink', 'Paste the whole link, starting with https://.'); return; } recipeFrom({ url: u }); };
 
   // ---------------------------------------------------------------- v1.25: protein per meal
   // The last 14 days with food logged (not today, which isn't over): what each meal brought on the days it was eaten, against its
@@ -14157,7 +15185,7 @@ try {
   function fridgeSheet() {
     const fr = fridge; if (!fr) return;
     let h = `<h2>What can I make?</h2>`;
-    if (fr.busy) h += `<p class="small muted mt12"><span class="kc-spin"></span> Looking at what you have… about 15 seconds.</p>`;
+    if (fr.busy) h += A.aiWait('Looking at what you have… about 15 seconds.');
     else if (fr.err) h += `<p class="small mt12">${esc(fr.err)}</p><button class="btn primary block mt12" data-act="kcFridgeStart">📷 Try another photo</button>`;
     else {
       const w = whatNow(), mn = MEAL_NAME[fr.meal].toLowerCase(), budget = w && w.budget > 0 ? w.budget : 0;
@@ -14313,6 +15341,15 @@ try {
     catch (e) { if (e && e.status === 404) return null; throw new Error("Couldn't reach Open Food Facts. Check the internet connection."); }
     finally { clearTimeout(tm); }
   }
+  // 1.63: a packet's sugars, saturated fat and salt in 100 g, [sugar, sat fat, salt] in g, null where the label has none (a serving's
+  // numbers are scaled by its weight; salt from sodium × 2.5 when only sodium is given); numbers over 100 g in 100 g are not believed
+  function offHx(n, servG) {
+    const f = x => { const v = x == null || x === '' ? NaN : parseFloat(String(x).replace(',', '.')); return isFinite(v) ? v : null; };
+    const pick = (a, b) => { const v100 = f(n[a]), vs = f(n[b]), v = v100 != null ? v100 : vs != null && servG > 0 ? vs * 100 / servG : null; return v != null && v >= 0 && v <= 100 ? v : null; };
+    const sug = pick('sugars_100g', 'sugars_serving'), sat = pick('saturated-fat_100g', 'saturated-fat_serving');
+    let salt = pick('salt_100g', 'salt_serving'); if (salt == null) { const na = pick('sodium_100g', 'sodium_serving'); if (na != null && na * 2.5 <= 100) salt = na * 2.5; }
+    return sug == null && sat == null && salt == null ? null : [sug == null ? null : r1(sug), sat == null ? null : r1(sat), salt == null ? null : Math.round(salt * 100) / 100];
+  }
   function parseOff(p) {
     if (!p) return null; const n = p.nutriments || {}, kc = (a, b) => (n[a] != null ? num(n[a]) : n[b] != null ? num(n[b]) / 4.184 : null);
     const k100 = kc('energy-kcal_100g', 'energy_100g'), kS = kc('energy-kcal_serving', 'energy_serving');
@@ -14323,6 +15360,7 @@ try {
     const named = brand && name && fold(name).includes(fold(brand)) ? name : [brand, name].filter(Boolean).join(' ');       // "Haldiram Aloo Bhujia", not "Haldiram Haldiram …"
     const out = { code: String(p.code || ''), name: named.slice(0, 80) || 'Product', brand, product: name, serv: String(p.serving_size || '').slice(0, 30), servG: num(p.serving_quantity),
       per100: k100 != null ? per('_100g') : null, perServ: kS != null ? per('_serving') : null, qty: String(p.quantity || '') };
+    if (V163()) { const hx = offHx(n, num(p.serving_quantity)); if (hx) out.hx = hx; }
     if (window.__calm !== false) offCheck(out, n, per);
     return out;
   }
@@ -14377,6 +15415,7 @@ try {
     const f = offFood(p), u = f.units[0], v = times(f.base, u.f);
     const m = { id: S.uid(), name: p.name, code: p.code, per: unitText(u) === 'g' ? '100 g' : unitText(u), kcal: Math.round(v.kcal) };
     const pg = qtyG(p.qty); if (pg > 0) m.pack = pg;          // 1.21.1
+    if (V163() && Array.isArray(p.hx)) m.hx = p.hx.slice(0, 3);          // 1.63: its sugars, saturated fat and salt in 100 g
     if (u.gram) { m.per = '100 g'; m.g = 100; const w = times(f.base, 1); m.kcal = Math.round(w.kcal); for (const k of ['p', 'c', 'f', 'fib']) if (w[k] > 0) m[k] = r1(w[k]); }
     else { if (u.g > 0) m.g = r1(u.g); for (const k of ['p', 'c', 'f', 'fib']) if (v[k] > 0) m[k] = r1(v[k]); }
     D.myFoods.push(m); S.save(true); return m;
@@ -14409,7 +15448,7 @@ try {
   }
   function typeCode(title, then) {
     A.openSheet(`<h2>${title}</h2><p class="muted small">Type the numbers under the barcode.</p>
-      <input class="input mt8" id="kcCode" type="text" inputmode="numeric" maxlength="14" placeholder="e.g. 8901234567890" autocomplete="off">
+      <div class="mt8">${A.fl({ id: 'kcCode', label: 'Barcode number', ph: 'e.g. 8901234567890', attrs: 'maxlength="14" inputmode="numeric" autocomplete="off" enterkeyhint="done"', cls: 'mb0' })}</div>
       <div class="row mt16"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="kcCodeGo">Look it up</button></div>`,
       s => { s.dataset.next = then; const i = s.querySelector('#kcCode'); if (!('ontouchstart' in window)) i.focus(); });
   }
@@ -14429,6 +15468,14 @@ try {
   // 1.60: a product from GymDay's shared labels, in the shape Open Food Facts' products have
   function sharedAsOff(x) {
     if (!x || !(num(x.kcal) >= 0)) return null;
+    // 1.62 (A13): a shared label whose calories are more than 25% away from what its protein, carbs and fat add up to (4, 4 and 9 per
+    // gram) is not trusted; GymDay looks in the next place (Open Food Facts, USDA) instead. Only when all three numbers are there.
+    const given = v => v !== null && v !== undefined && v !== '' && isFinite(+v);
+    if (given(x.p) && given(x.c) && given(x.f)) {
+      if (num(x.p) < 0 || num(x.c) < 0 || num(x.f) < 0) return null;
+      const est = 4 * num(x.p) + 4 * num(x.c) + 9 * num(x.f);
+      if (Math.abs(num(x.kcal) - est) > 0.25 * est) return null;
+    }
     const g = num(x.g), per = String(x.per || '').trim(), is100 = g === 100 || /^100\s*(g|ml)\b/i.test(per);
     const mac = { kcal: num(x.kcal), p: num(x.p), c: num(x.c), f: num(x.f), fib: num(x.fib), cr: 0 };
     const name = String(x.name || '').trim(), brand = String(x.brand || '').trim();
@@ -14554,6 +15601,11 @@ try {
     if (g > 0) m.g = r1(g);
     for (const [k, x] of [['p', p], ['c', c], ['f', f], ['fib', fib]]) if (x > 0) m[k] = r1(x);
     if (labelDoubt({ kcal, p, c, f, fib, g })) m.doubt = 1;      // 1.45
+    if (V163() && g > 0) {          // 1.63: the label's sugars, saturated fat and salt (one serving) as in 100 g, like a scanned product's
+      const in100 = k => { const x = L[k] == null || L[k] === '' ? NaN : Number(L[k]), v = x * 100 / g; return isFinite(v) && x >= 0 && v <= 100 ? v : null; };
+      const sug = in100('sugar'), sat = in100('sat'), salt = in100('salt');
+      if (sug != null || sat != null || salt != null) m.hx = [sug == null ? null : r1(sug), sat == null ? null : r1(sat), salt == null ? null : Math.round(salt * 100) / 100];
+    }
     return m;
   }
   ACT.kcCodeLabel = async el => {
@@ -14595,8 +15647,8 @@ try {
   };
   ACT.kcCodeGo = () => {
     const c = String(($('#kcCode') || {}).value || '').replace(/\D/g, ''), forSupp = $('#sheet').dataset.next === 'supp';
-    if (c.length < 6 || c.length > 14) { toast('A barcode has 8 to 14 numbers'); return; }
-    if (window.__calm !== false && !codeOk(c)) { toast("That number doesn't add up: check the digits against the pack (the last one is a check digit)"); return; }      // 1.44
+    if (c.length < 6 || c.length > 14) { A.fieldErr('kcCode', 'A barcode has 8 to 14 numbers.'); return; }
+    if (window.__calm !== false && !codeOk(c)) { A.fieldErr('kcCode', "That number doesn't add up: check the digits against the pack (the last one is a check digit)."); return; }      // 1.44
     lookUp(c, forSupp);
   };
 
@@ -14755,7 +15807,7 @@ try {
     suppDraft = d; const keep = d, im = d.big || d.thumb || (d.pic ? S.loadPhoto(d.pic) : '');      // the big picture to check against; only the thumbnail is kept
     const kindRow = `<div class="row" style="gap:8px;flex-wrap:wrap">${Object.entries(KIND).map(([v, nm]) => `<button class="chip ${d.kind === v ? 'on' : ''}" data-act="kcSuppKind" data-v="${v}">${nm}</button>`).join('')}</div>`;
     let body;
-    if (mode === 'reading') body = `<div class="kc-ai"><span class="kc-spin"></span> ${d.again ? 'Reading the label again with your answers…' : 'Reading the label…'}<div class="xs dim mt4">Brand, serving size and what one serving holds.</div></div>`;
+    if (mode === 'reading') body = `<div class="kc-ai">${A.aiWait(d.again ? 'Reading the label again with your answers…' : 'Reading the label…', 'Brand, serving size and what one serving holds.')}</div>`;
     else if (mode === 'confirm') {
       const r = d.read || d, line = (k, label, unit) => (num(r[k]) > 0 ? `<div class="kc-read-r"><span>${label}</span><b>${g1(num(r[k]))}${unit}</b></div>` : '');
       body = `<p class="small mt8">${d.code && !d.thumb ? 'Found it' : 'This is what the label says'}. <b>Is it right?</b></p>
@@ -14766,15 +15818,15 @@ try {
         <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="kcSuppNo">No, I'll type it</button><button class="btn grow" data-act="kcSuppFix">Change something</button></div>
         <button class="btn primary block mt8" data-act="kcSuppYes">Yes, save it</button>`;
     } else {
-      const fld = ([id, k, label]) => `<div class="grow"><label class="lbl">${label}</label><input class="input" id="${id}" type="number" inputmode="decimal" step="any" value="${num(d[k]) > 0 ? g1n(num(d[k])) : ''}" placeholder="–"></div>`;
+      const fld = ([id, k, label]) => { const u = k === 'kcal' ? 'kcal' : 'g'; return `<div class="grow">${A.fl({ id, kind: 'num', label: label.replace(/\s*\((g|kcal)\)\s*$/i, ''), value: num(d[k]) > 0 ? g1n(num(d[k])) : '', suffix: u })}</div>`; };
       body = `${d.note ? `<p class="xs ${d.read ? 'dim' : 'muted'} mt8">${esc(d.note)}</p>` : ''}
         <label class="lbl mt12">What is it</label>${kindRow}
-        <div class="row mt12" style="gap:10px"><div class="grow"><label class="lbl">Brand</label><input class="input" id="spBrand" maxlength="40" value="${esc(d.brand || '')}" placeholder="e.g. MuscleBlaze"></div><div class="grow"><label class="lbl">Product</label><input class="input" id="spName" maxlength="60" value="${esc(d.name || '')}" placeholder="e.g. Biozyme Whey"></div></div>
-        <div class="row mt8" style="gap:10px"><div class="grow"><label class="lbl">One serving is</label><input class="input" id="spServ" maxlength="30" value="${esc(d.serv || '1 scoop')}" placeholder="1 scoop"></div><div class="grow"><label class="lbl">It weighs (g)</label><input class="input" id="spG" type="number" inputmode="decimal" step="any" value="${num(d.g) > 0 ? g1n(num(d.g)) : ''}" placeholder="e.g. 33"></div></div>
+        <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'spBrand', label: 'Brand', value: d.brand || '', ph: 'e.g. MuscleBlaze', attrs: 'maxlength="40"' })}</div><div class="grow">${A.fl({ id: 'spName', label: 'Product', value: d.name || '', ph: 'e.g. Biozyme Whey', attrs: 'maxlength="60"' })}</div></div>
+        <div class="row fl-row"><div class="grow">${A.fl({ id: 'spServ', label: 'One serving is', value: d.serv || '1 scoop', ph: '1 scoop', attrs: 'maxlength="30"' })}</div><div class="grow">${A.fl({ id: 'spG', label: 'It weighs', kind: 'num', value: num(d.g) > 0 ? g1n(num(d.g)) : '', suffix: 'g', ph: 'e.g. 33' })}</div></div>
         <p class="xs muted mt12">What one serving holds (the label's “per serving” column):</p>
-        <div class="row" style="gap:10px">${SFIELDS.slice(0, 2).map(fld).join('')}</div>
-        <div class="row mt8" style="gap:10px">${SFIELDS.slice(2, 5).map(fld).join('')}</div>
-        <div class="row mt8" style="gap:10px">${fld(SFIELDS[5])}<div class="grow"></div></div>
+        <div class="row fl-row">${SFIELDS.slice(0, 2).map(fld).join('')}</div>
+        <div class="row fl-row">${SFIELDS.slice(2, 5).map(fld).join('')}</div>
+        <div class="row fl-row">${fld(SFIELDS[5])}<div class="grow"></div></div>
         <div class="row mt16">${d.id ? `<button class="btn danger" data-act="kcSuppDel">Delete</button>` : `<button class="btn" data-act="closeSheet">Cancel</button>`}<button class="btn primary grow" data-act="kcSuppSave">Save and pin it</button></div>`;
     }
     const pics = !d.id && d.pics && d.pics.length ? d.pics : null, more = pics && mode !== 'reading' && pics.length < 4;
@@ -14792,10 +15844,11 @@ try {
     const v = id => num(($('#' + id) || {}).value), t = id => String(($('#' + id) || {}).value || '').trim();
     const o = Object.assign({}, d, { brand: t('spBrand').slice(0, 40), name: t('spName').slice(0, 60), serv: (t('spServ') || '1 scoop').slice(0, 30), g: v('spG') });
     SFIELDS.forEach(([id, k]) => { o[k] = v(id); });
-    if (!o.brand && !o.name) { toast('Type its brand or name'); return; }
+    if (!o.brand && !o.name) { A.fieldErr('spBrand', 'Type its brand or name.'); return; }
     if (o.kind === 'creatine' && !(o.cr > 0) && o.g > 0) o.cr = o.g;          // a scoop of creatine is creatine
-    if (!(o.kcal > 0) && !(o.p > 0) && !(o.cr > 0)) { toast(o.kind === 'creatine' ? 'Type how many grams of creatine one serving has' : 'Type its calories and protein per serving'); return; }
-    if (o.kcal > 2000 || o.p > 200 || o.cr > 50 || o.g > 1000) { toast("A number doesn't look right"); return; }
+    const idOf = k => (SFIELDS.find(f => f[1] === k) || [])[0];
+    if (!(o.kcal > 0) && !(o.p > 0) && !(o.cr > 0)) { A.fieldErr(o.kind === 'creatine' ? idOf('cr') || 'spG' : idOf('kcal') || 'spG', o.kind === 'creatine' ? 'Type how many grams of creatine one serving has.' : 'Type its calories and protein per serving.'); return; }
+    { const big = []; if (o.kcal > 2000) big.push([idOf('kcal'), "That number doesn't look right."]); if (o.p > 200) big.push([idOf('p'), "That number doesn't look right."]); if (o.cr > 50) big.push([idOf('cr'), "That number doesn't look right."]); if (o.g > 1000) big.push(['spG', "That number doesn't look right."]); if (big.length) { A.fieldErrs(big.filter(b => b[0])); return; } }
     saveSupp(o, false);
   };
   function saveSupp(o, confirmed) {
@@ -14927,8 +15980,8 @@ try {
   let dragDone = 0;         // the tap that ends a drag must not also open the food
   const dgCalm = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const dgBuzz = ms => { try { if (S.isAndroid && window.Android && window.Android.vibrate) window.Android.vibrate(ms); } catch (e) { } };
-  const rowAt = el => (el && el.closest ? el.closest('#kcFood .kc-meal .list-item[data-act="kcInfo"]:not(.kc-left)') : null);
-  const foodRow = id => [...document.querySelectorAll('#kcFood .kc-meal .list-item[data-act="kcInfo"]')].find(r => r.dataset.id === id) || null;
+  const rowAt = el => (el && el.closest ? el.closest('#kcFood .kc-meal .list-item[data-act="kcInfo"]:not(.kc-left), #kcFood .kc-meal .list-item.kc-selrow.on') : null);
+  const foodRow = id => [...document.querySelectorAll('#kcFood .kc-meal .list-item[data-act="kcInfo"], #kcFood .kc-meal .list-item.kc-selrow')].find(r => r.dataset.id === id) || null;
   const mealCard = m => document.querySelector(`#kcFood .kc-meal[data-meal="${m}"]`);
   // where the bottom bar starts: nothing under it can take a drop, and the bottom scroll zone ends there
   const viewBottom = () => { const n = document.getElementById('nav'); if (n && !n.classList.contains('hidden')) { const r = n.getBoundingClientRect(); if (r.height > 0) return Math.min(window.innerHeight, r.top); } return window.innerHeight; };
@@ -14944,27 +15997,60 @@ try {
   }
   function dragArm(row, x, y, pid) {
     dragStop(false);
-    dg = { row, id: row.dataset.id, from: row.closest('.kc-meal').dataset.meal, x, y, x0: x, y0: y, on: false, pid };
+    // 1.62 (15): a ticked row, held while ticking, takes every ticked food with it as one stack
+    const fromSel = row.classList.contains('kc-selrow'), ids = fromSel ? selList().map(e => e.id) : [row.dataset.id];
+    dg = { row, id: row.dataset.id, ids, fromSel, stack: fromSel && ids.length > 1, from: row.closest('.kc-meal').dataset.meal, x, y, x0: x, y0: y, on: false, pid };
     dg.t = setTimeout(dragLift, HOLD);
+  }
+  // can the dragged food(s) go to this meal? one food: any other meal; a stack: any meal that doesn't already hold all of them
+  const dgCan = m => !!m && (dg.stack ? dg.ids.some(i => { const e = D.food.find(x => x.id === i); return e && mealOf(e) !== m; }) : m !== dg.from);
+  // the stack: the held row on top, two more ticked rows under it (they fly in from where they are), and a count
+  function stackGhost(r) {
+    const g = document.createElement('div'); g.className = 'kc-ghost kc-stack'; g.setAttribute('aria-hidden', 'true');
+    g.style.left = r.left + 'px'; g.style.top = r.top + 'px'; g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+    const layers = [dg.row].concat(dg.ids.filter(i => i !== dg.id).map(foodRow).filter(Boolean).slice(0, 2)), calm = dgCalm(), fin = [];
+    layers.forEach((src, k) => {
+      const c = src.cloneNode(true); c.className = 'list-item kc-sk'; ['data-act', 'data-id', 'tabindex', 'role', 'aria-checked', 'aria-selected'].forEach(a => c.removeAttribute(a));
+      const tick = c.querySelector('.kc-tick'); if (tick) tick.remove();
+      c.style.zIndex = String(3 - k);
+      const to = `translateY(${7 * k}px) scale(${1 - 0.04 * k})`, dy = src.getBoundingClientRect().top - r.top;
+      c.style.transform = calm || !k ? to : `translateY(${dy}px)`; c.style.opacity = String(1 - 0.08 * k);
+      g.appendChild(c); fin.push([c, to]);
+    });
+    const n = document.createElement('span'); n.className = 'kc-stack-n'; n.textContent = String(dg.ids.length); g.appendChild(n);
+    const to = document.createElement('span'); to.className = 'kc-ghost-to'; g.appendChild(to);
+    document.body.appendChild(g);
+    if (!calm) { void g.offsetWidth; fin.forEach(([c, t]) => { c.style.transition = 'transform .2s cubic-bezier(.2, .8, .2, 1)'; c.style.transform = t; }); }
+    return g;
   }
   function dragLift() {
     if (!dg || dg.on || !document.body.contains(dg.row)) { dragStop(false); return; }
-    const r = dg.row.getBoundingClientRect(), g = dg.row.cloneNode(true);
-    g.classList.add('kc-ghost'); g.style.transition = 'none'; g.removeAttribute('data-act'); g.removeAttribute('tabindex'); g.removeAttribute('role'); g.setAttribute('aria-hidden', 'true');
-    g.style.left = r.left + 'px'; g.style.top = r.top + 'px'; g.style.width = r.width + 'px';
-    const to = document.createElement('span'); to.className = 'kc-ghost-to'; g.appendChild(to);          // "→ Lunch" while over another meal
-    document.body.appendChild(g);
-    Object.assign(dg, { ghost: g, on: true, target: dg.from, y1: dg.y, moved: false, last: 0, acc: 0 });
-    dg.row.classList.add('kc-lift'); document.body.classList.add('kc-dragging');
+    const r = dg.row.getBoundingClientRect();
+    let g;
+    if (dg.stack) g = stackGhost(r);
+    else {
+      g = dg.row.cloneNode(true);
+      g.classList.add('kc-ghost'); g.style.transition = 'none'; g.removeAttribute('data-act'); g.removeAttribute('tabindex'); g.removeAttribute('role'); g.setAttribute('aria-hidden', 'true');
+      g.style.left = r.left + 'px'; g.style.top = r.top + 'px'; g.style.width = r.width + 'px';
+      const to = document.createElement('span'); to.className = 'kc-ghost-to'; g.appendChild(to);          // "→ Lunch" while over another meal
+      document.body.appendChild(g);
+    }
+    Object.assign(dg, { ghost: g, on: true, target: dg.stack ? null : dg.from, y1: dg.y, lx: dg.x, ly: dg.y, armed: !dg.stack, moved: false, last: 0, acc: 0 });
+    dg.row.classList.add('kc-lift'); if (dg.stack) dg.ids.forEach(i => { const x = foodRow(i); if (x) x.classList.add('kc-lift'); });
+    document.body.classList.add('kc-dragging');
     dgBuzz(15);
     dragPaint(); dg.raf = requestAnimationFrame(dragTick);
   }
   function dragPaint() {
     if (!dg || !dg.on) return;
     dg.ghost.style.transform = `translate3d(0, ${dg.y - dg.y0}px, 0) scale(1.03)`;
+    if (!dg.armed) {          // a stack held still, then let go, goes back: it only chooses a meal once it has been carried a little
+      if (Math.abs(dg.x - dg.lx) <= 14 && Math.abs(dg.y - dg.ly) <= 14) return;
+      dg.armed = true;
+    }
     const card = mealCardAt(dg.y), meal = card ? card.dataset.meal : null;
-    if (meal === dg.target && (!card || meal === dg.from || card.classList.contains('kc-drop'))) return;
-    const other = !!card && meal !== dg.from, changed = meal !== dg.target;
+    if (meal === dg.target && (!card || !dgCan(meal) || card.classList.contains('kc-drop'))) return;
+    const other = !!card && dgCan(meal), changed = meal !== dg.target;
     dg.target = meal;
     document.querySelectorAll('#kcFood .kc-meal.kc-drop').forEach(c => { if (c !== card || !other) c.classList.remove('kc-drop'); });
     if (other) { card.classList.add('kc-drop'); if (changed) dgBuzz(6); }
@@ -15006,15 +16092,18 @@ try {
     dragDone = Date.now();
     document.body.classList.remove('kc-dragging');
     document.querySelectorAll('#kcFood .kc-meal.kc-drop').forEach(c => c.classList.remove('kc-drop'));
-    if (commit && d.target && d.target !== d.from && MEAL_NAME[d.target]) { moveTo(d.id, d.target, d.ghost, d.row); return; }
+    const stackOk = d.stack ? d.armed && d.ids.some(i => { const e = D.food.find(x => x.id === i); return e && mealOf(e) !== d.target; }) : d.target !== d.from;
+    if (commit && d.target && MEAL_NAME[d.target] && stackOk) { moveTo(d.fromSel ? d.ids : d.id, d.target, d.ghost, d.row); return; }
     const row = document.body.contains(d.row) ? d.row : foodRow(d.id);          // let go over its own meal (or nowhere): it floats back
-    settle(d.ghost, row, () => { if (row) row.classList.remove('kc-lift'); if (d.row) d.row.classList.remove('kc-lift'); });
+    settle(d.ghost, row, () => { document.querySelectorAll('#kcFood .kc-lift').forEach(x => x.classList.remove('kc-lift')); if (d.row) d.row.classList.remove('kc-lift'); });
   }
+  // `id` is one food's id, or a list of ids (a stack from select mode: they all go, and select mode ends)
   function moveTo(id, meal, ghost, oldRow) {
-    const e = D.food.find(x => x.id === id); if (!e) { if (ghost) ghost.remove(); return; }
-    if (oldRow) oldRow.classList.remove('kc-lift');
+    const ids = Array.isArray(id) ? id : [id], es = ids.map(i => D.food.find(x => x.id === i)).filter(Boolean), e = es[0];
+    if (!e) { if (ghost) ghost.remove(); return; }
+    if (oldRow) oldRow.classList.remove('kc-lift'); document.querySelectorAll('#kcFood .kc-lift').forEach(x => x.classList.remove('kc-lift'));
     const tops = {}; MEALS.forEach(([k]) => { const c = mealCard(k); if (c) tops[k] = c.getBoundingClientRect().top; });
-    const was = e.meal; e.meal = meal; S.save(true); redraw();
+    const was = es.map(x => [x, x.meal]); es.forEach(x => { x.meal = meal; }); if (Array.isArray(id)) sel = null; S.save(true); redraw();
     // the meal it went to stays where it was on the screen, however much the meals above it grew or shrank
     const c1 = mealCard(meal);
     if (c1 && tops[meal] != null) { const dy = c1.getBoundingClientRect().top - tops[meal]; if (Math.abs(dy) > 0.5) window.scrollBy(0, dy); }
@@ -15026,10 +16115,10 @@ try {
       c.style.transition = 'transform .2s cubic-bezier(.2, .8, .2, 1)'; c.style.transform = '';
       setTimeout(() => { c.style.transition = ''; }, 260);
     });
-    const row = foodRow(id);
+    const row = foodRow(e.id);
     if (row && ghost) { row.classList.add('kc-landing'); settle(ghost, row, () => row.classList.remove('kc-landing')); }
     else if (ghost) ghost.remove();
-    undoToast(`${e.name} moved to ${MEAL_NAME[meal].toLowerCase()}`, () => { const x = D.food.find(y => y.id === id); if (!x) return; if (was) x.meal = was; else delete x.meal; S.save(true); redraw(); });
+    undoToast(`${es.length === 1 ? e.name : es.length + ' foods'} moved to ${MEAL_NAME[meal].toLowerCase()}`, () => { was.forEach(([z, w]) => { const x = D.food.find(y => y.id === z.id); if (!x) return; if (w) x.meal = w; else delete x.meal; }); S.save(true); redraw(); });
   }
   // the one-tap way, from a food's details (1.21): no dragging needed, and TalkBack can do it too
   ACT.kcMoveTo = el => {
@@ -15354,7 +16443,15 @@ try {
       ${oc.length ? '' : '<p class="xs dim" style="margin:6px 0 0">Each food keeps the time you ate it. They show here as you log them.</p>'}</div>`;
   }
   ACT.epOpen = () => { if (A.VIEWS.eatPattern) A.go('eatPattern'); };
-  window.Food = { vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
+  // 1.62 (11): what a swipe on a food row does: Delete (with Undo, as in the row's own sheet) and Copy to other days
+  const swipeDel = id => {
+    const i = D.food.findIndex(x => x.id === id); if (i < 0) return;
+    const f = D.food.splice(i, 1)[0]; S.save(true); redraw();
+    undoToast(f.name + ' removed', () => { if (!D.food.some(x => x.id === f.id)) D.food.push(f); S.save(true); redraw(); });
+    if (f.pic) setTimeout(() => { if (!D.food.some(x => x.pic === f.pic)) S.deletePhoto(f.pic); }, 8000);
+  };
+  const swipeCopy = id => { const e = D.food.find(x => x.id === id); if (e && e.src !== 'left') daysSheet([e], mealOf(e), 'swipe'); };
+  window.Food = { plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== cook.js ==== */
@@ -15672,8 +16769,8 @@ try {
     const out = [];
     for (const e of entriesOf(t0, meal)) {
       if (e.src === 'left' || e.sp || e.pin || !(num(e.kcal) > 0)) continue;           // supplements and scoops aren't left on a plate
-      if (Array.isArray(e.items) && e.items.length) e.items.forEach((x, i) => { if (num(x.kcal) > 0) out.push({ of: e.id, item: i, name: String(x.name || 'Food'), g: num(x.g), kcal: num(x.kcal), p: num(x.p), c: num(x.c), f: num(x.f), fib: num(x.fib), fid: x.fid || x.mfid || '', mg: x.fid ? 0 : num(x.mg) }); });
-      else out.push({ of: e.id, item: null, name: String(e.name || 'Food'), g: num(e.g), kcal: num(e.kcal), p: num(e.p), c: num(e.c), f: num(e.f), fib: num(e.fib), fid: e.fid || e.mfid || '', mg: e.fid ? 0 : num(e.mg) });
+      if (Array.isArray(e.items) && e.items.length) e.items.forEach((x, i) => { if (num(x.kcal) > 0) out.push({ of: e.id, item: i, name: String(x.name || 'Food'), g: num(x.g), kcal: num(x.kcal), p: num(x.p), c: num(x.c), f: num(x.f), fib: num(x.fib), fid: x.fid || x.mfid || '', mg: x.fid ? 0 : num(x.mg), hx: Array.isArray(x.hx) ? x.hx : null }); });
+      else out.push({ of: e.id, item: null, name: String(e.name || 'Food'), g: num(e.g), kcal: num(e.kcal), p: num(e.p), c: num(e.c), f: num(e.f), fib: num(e.fib), fid: e.fid || e.mfid || '', mg: e.fid ? 0 : num(e.mg), hx: Array.isArray(e.hx) ? e.hx : null });
     }
     return out;
   }
@@ -15705,7 +16802,7 @@ try {
     A.openSheet(`<h2>Leftovers · ${esc(mealName(o.meal))}</h2>
       <button class="btn block" data-act="lvPhoto" ${o.busy ? 'disabled' : ''}>📷 Photo of what's left</button>
       <p class="xs dim mt4">${before ? `The AI compares it with the meal's photo${before > 1 ? 's' : ''}` : 'The AI looks at what is on the plate'} and the foods below.</p>
-      ${strip}${o.busy ? '<div class="kc-ai"><span class="kc-spin"></span> Reading what is left…</div>' : ''}${o.err ? `<p class="small mt8">${esc(o.err)}</p>` : ''}${o.note ? `<p class="xs dim mt8">What the AI saw: ${esc(o.note)}</p>` : ''}
+      ${strip}${o.busy ? `<div class="kc-ai">${A.aiWait('Reading what is left…')}</div>` : ''}${o.err ? `<p class="small mt8">${esc(o.err)}</p>` : ''}${o.note ? `<p class="xs dim mt8">What the AI saw: ${esc(o.note)}</p>` : ''}
       <div class="kc-sec">What's left of each food</div><div id="lvRows">${o.lines.map(row).join('')}</div>
       ${anyG ? `<div class="kc-sec">Or weigh all of it together</div><div class="row" style="gap:8px;align-items:center"><input class="input grow" id="lvTotal" type="number" inputmode="decimal" min="0" step="any" value="${esc(o.total)}" placeholder="All the leftovers, in grams"><span class="xs muted">g</span></div>
         <p class="xs dim mt4">Split between the foods ${o.by === 'photo' ? 'by what the photo shows' : 'by how much of each was served'}.</p>` : ''}
@@ -15785,6 +16882,7 @@ try {
       const p = { of: l.of, item: l.item, name: l.name.slice(0, 60), share: Math.round(s * 1000) / 1000 };
       if (l.g > 0) p.g = Math.round(l.g * s); if (l.fid) p.fid = l.fid;
       if (!(l.g > 0) && l.mg > 0) p.g = Math.round(l.mg * s);      // v1.14: a food matched by its name: the grams its calories make
+      if (!l.fid && l.hx && window.__v163 !== false) p.hx = l.hx.slice(0, 3);          // 1.63: a food the AI read: its own numbers come off the same way
       for (const k of KEYS) p[k] = r1(l[k] * s);
       return p;
     });
@@ -16544,7 +17642,8 @@ try {
   const stepOf = it => (byWeight(it) ? (it.n >= 300 ? 50 : it.n >= 60 ? 10 : 5) : /^(piece|slice|scoop|packet|handful)$/.test(it.unit) ? (it.n % 1 || it.n < 1 ? 0.5 : 1) : 0.5);
 
   // ---------------------------------------------------------------- the meal being checked
-  let R = null;        // { pics, text, meal, t0, items, questions, note, busy, err, fixing, editId, photo }
+  let R = null;        // { pics, text, meal, t0, items, questions, note, busy, err, fixing, editId, photo, say (the Fix box's words), fixes (what was already put right) }
+  const MAXFIX = 5;   // 1.62: how many times a meal can be put right with words (each is a read by the AI)
   function start(o) {
     const Fd = F();
     R = { pics: (o.pics || []).slice(0, 4), text: String(o.text || '').trim().slice(0, 600), meal: o.meal || (Fd && Fd.mealFor ? Fd.mealFor() : 'l'), t0: o.t0 || 0, items: [], questions: [], note: '', busy: true, err: '', saved: o.saved || null, guess: o.guess ? 1 : 0 };
@@ -16599,10 +17698,29 @@ try {
   const qHtml = (q, k) => `<div class="mr-q" data-k="${k}"><div class="small"><b>${esc(q.q)}</b></div><div class="mr-opts">${q.options.map((o, j) => `<button class="chip${j === 0 ? ' on' : ''}" data-act="rdAns" data-k="${k}" data-j="${j}">${esc(o.label)}</button>`).join('')}<button class="chip mr-ns" data-act="rdAns" data-k="${k}" data-j="-1">Not sure</button></div></div>`;
   const sumHtml = () => { const t = total(); return `<div class="grow small">Total <b id="rdSum">${n0(t.kcal)}</b> kcal<div class="xs muted" id="rdMac">P ${g1(t.p)} · C ${g1(t.c)} · F ${g1(t.f)} g</div></div>`; };
   const meAsk = () => (R && !R.busy && !R.editId && st().aiKnow == null && factLines(1).length ? `<div class="kc-me" id="rdMe"><div class="small"><b>Use what GymDay remembers?</b> With each meal, GymDay can also tell the AI your usual sizes and how your food is made, so it asks less and guesses better. Nothing else about you is sent.</div><div class="row mt8"><button class="btn sm primary" data-act="rdMe" data-v="1">Yes, use it</button><button class="btn sm" data-act="rdMe" data-v="0">No</button></div></div>` : '');
+  // 1.62: the Fix box. While it has any words the bottom button says Fix (and applies them), so a meal is never saved without the fix
+  // that was just typed; the little Fix button beside the box is gone. After a fix the words stay as a line with a tick and a new empty
+  // box waits for another one (up to MAXFIX). The words survive a redraw (R.say). Words that failed stay in the box.
+  const sayOn = () => !!(R && String(R.say || '').trim());
+  const mainText = edit => (sayOn() ? 'Fix' : edit ? 'Save' : 'Save meal');
+  function fixHtml() {
+    const done = (R.fixes || []).map(t => `<div class="mr-fixd162 row"><span class="mr-tk162" aria-hidden="true">✓</span><span class="grow small">${esc(t)}</span><span class="sr-only">Put right</span></div>`).join('');
+    const more = (R.fixes || []).length < MAXFIX;
+    return `<div class="mr-fix"><label class="lbl" for="rdSay">${(R.fixes || []).length ? 'Another fix?' : 'Something wrong? Tell the AI'}</label>${done}${more
+      ? `<textarea class="input grow-box" id="rdSay" rows="1" maxlength="400" placeholder="${(R.fixes || []).length ? 'e.g. and the tea had no sugar' : 'e.g. it was 2 chapatis, and add a glass of buttermilk'}">${esc(R.say || '')}</textarea>`
+      : `<p class="xs dim mt4">That is ${MAXFIX} fixes for this meal. Change the rest with − and +, or tap a food.</p>`}</div>`;
+  }
+  // the bottom button follows the box: Fix with words in it, Save without; a screen reader is told when it changes
+  function syncMain() {
+    const b = $('#rdMain'); if (!b || !R) return; const was = b.dataset.act, on = sayOn(), edit = !!R.editId;
+    b.dataset.act = on ? 'rdFix' : 'rdSave'; b.textContent = mainText(edit);
+    if (was !== b.dataset.act) { const l = $('#rdMainSay'); if (l) l.textContent = on ? 'The button now says Fix' : `The button now says ${mainText(edit)}`; }
+  }
   function sheet() {
+    R.fixes = R.fixes || []; if (typeof R.say !== 'string') R.say = '';
     const edit = !!R.editId, pic = R.pics[0];
     let h = `<h2>${edit ? 'Change this meal' : 'Check your meal'}</h2>${pic ? `<img class="kc-shot mr-shot" src="${pic.big || pic.thumb}" alt="Your meal">` : R.text && !edit ? `<p class="xs muted mr-said">“${esc(R.text)}”</p>` : ''}`;
-    if (R.busy) h += `<div class="kc-ai"><span class="kc-spin"></span> ${R.fixing ? 'Putting that right…' : R.guess && R.photo ? 'Guessing what it is…' : R.photo ? 'Reading your photo…' : 'Reading your meal…'}<div class="xs dim mt4">${R.photo ? 'The picture' : 'What you typed'} is sent to the AI service set up for your account, only to be read.</div></div><div class="row mt16"><button class="btn grow" data-act="rdCancel">Cancel</button></div>`;
+    if (R.busy) h += `<div class="kc-ai">${A.aiWait(R.fixing ? 'Putting that right…' : R.guess && R.photo ? 'Guessing what it is…' : R.photo ? 'Reading your photo…' : 'Reading your meal…', `${R.photo ? 'The picture' : 'What you typed'} is sent to the AI service set up for your account, only to be read.`)}</div><div class="row mt16"><button class="btn grow" data-act="rdCancel">Cancel</button></div>`;
     else if (R.err && R.canGuess) h += `<p class="small mt8" id="rdErr">${esc(R.err)}</p><button class="btn primary block mt12" data-act="rdGuess">It’s food: guess it</button><p class="xs dim mt4">The AI names the closest food it looks like, marked Guess, for you to check.</p><div class="row mt12"><button class="btn" data-act="rdCancel">Close</button><button class="btn grow" data-act="rdRetype">${R.text ? 'Type it again' : 'Type it instead'}</button></div>`;
     else if (R.err) h += `<p class="small mt8" id="rdErr">${esc(R.err)}</p><div class="row mt16"><button class="btn" data-act="rdCancel">Close</button><button class="btn primary grow" data-act="rdRetype">${R.text ? 'Type it again' : 'Type it instead'}</button></div>`;
     else {
@@ -16610,14 +17728,15 @@ try {
         ${R.questions.length ? `<div class="mr-qs" id="rdQs"><div class="k2">Quick check</div>${R.questions.map(qHtml).join('')}</div>` : ''}
         <div id="rdRows">${R.items.map(rowHtml).join('')}</div><button class="btn sm ghost mr-add" data-act="rdAdd">+ Add a food</button><div id="rdAddBox"></div>
         ${R.note || R.pc ? `<p class="xs muted mt8" id="rdNote">${esc(R.note)}${R.pc ? `${R.note ? ' ' : ''}Sizes are ${R.pc.k > 1 ? 'up' : 'down'} ${Math.round(Math.abs(R.pc.k - 1) * 100)}% from your ${R.pc.n} weighed checks.` : ''}</p>` : ''}
-        ${can() ? `<div class="mr-fix"><label class="lbl" for="rdSay">Something wrong? Tell the AI</label><div class="row" style="gap:8px"><textarea class="input grow grow-box" id="rdSay" rows="1" maxlength="400" placeholder="e.g. it was 2 chapatis, and add a glass of buttermilk"></textarea><button class="btn" data-act="rdFix">Fix</button></div></div>` : ''}
+        ${can() ? fixHtml() : ''}
         <p class="xs dim mt8">${R.photo ? 'Amounts from a photo are estimates: use − and +, or tap an amount to type what you weighed. ' : ''}Tap a name to pick another food, a number to change it${window.__v154 !== false ? ', ✕ to remove it' : ''}.</p><button class="kc-lk kc-lkb" data-act="rdMemOpen">What GymDay remembers</button>
-        <div class="kc-foot"><div class="row">${sumHtml()}</div><div class="row mt12">${edit ? `<button class="btn danger" data-act="rdRemove">Remove</button>` : `<button class="btn" data-act="rdCancel">Cancel</button>`}<button class="btn primary grow" data-act="rdSave">${edit ? 'Save' : 'Save meal'}</button></div></div>`;
+        <div class="kc-foot"><div class="row">${sumHtml()}</div><div class="row mt12">${edit ? `<button class="btn danger" data-act="rdRemove">Remove</button>` : `<button class="btn" data-act="rdCancel">Cancel</button>`}<button class="btn primary grow" id="rdMain" data-act="${sayOn() ? 'rdFix' : 'rdSave'}">${mainText(edit)}</button></div><span class="sr-only" id="rdMainSay" aria-live="polite"></span></div>`;
     }
     A.openSheet(h, s => {
       const panel = s.querySelector('.panel');
       panel.addEventListener('input', e => {
-        const t = e.target, k = t.dataset && t.dataset.rd; if (!k || !R) return; const i = +t.dataset.i, it = R.items[i];
+        const t = e.target; if (t && t.id === 'rdSay' && R) { R.say = t.value; syncMain(); return; }
+        const k = t.dataset && t.dataset.rd; if (!k || !R) return; const i = +t.dataset.i, it = R.items[i];
         if (k === 'add' || (k === 'q' && it)) {
           const Fd = F(), list = Fd && Fd.searchList ? Fd.searchList(t.value) : [], box = k === 'add' ? $('#rdAddRes') : $('#rdRes' + i);
           if (box) box.innerHTML = list.map(a => `<button class="kc-alt" data-act="${k === 'add' ? 'rdAddUse' : 'rdUse'}" data-i="${i}" data-fid="${esc(a.id)}"><span class="grow">${esc(a.name)}</span><span class="xs muted">${a.kcal} kcal in 100 g</span></button>`).join('') || (t.value.trim() ? '<p class="xs muted mt4">Nothing found in the food list.</p>' : '');
@@ -16675,7 +17794,7 @@ try {
   ACT.rdAddUse = el => { const t = R && tableItem(el.dataset.fid); if (!t || R.items.length >= 16) return; R.items.push(t); const b = $('#rdAddBox'); if (b) b.innerHTML = ''; paint(); };
   ACT.rdMeal = el => { if (!R) return; R.meal = el.dataset.v; el.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el));
     const w = document.querySelector('#sheet .kc-when'); if (w && C() && C().whenRow) { const t = document.createElement('div'); t.innerHTML = C().whenRow(R.meal, true); if (t.firstChild) w.parentNode.replaceChild(t.firstChild, w); } };
-  ACT.rdMe = el => { st().aiKnow = +el.dataset.v ? 1 : 0; S.save(true); const b = $('#rdMe'); if (b) b.remove(); toast(st().aiKnow ? 'From the next meal on' : 'Not sent'); };
+  ACT.rdMe = el => { S.setPerm('aiKnow', +el.dataset.v ? 1 : 0); S.save(true); const b = $('#rdMe'); if (b) b.remove(); toast(st().aiKnow ? 'From the next meal on' : 'Not sent'); };
   ACT.rdCancel = () => { R = null; A.closeSheet(); };
   // 1.54: the same photo again, asking for the AI's best guess (the server asks once only for a guess)
   ACT.rdGuess = () => { const mine = R; if (!mine || mine.busy || !mine.canGuess) return; mine.guess = 1; mine.canGuess = false; mine.err = ''; mine.busy = true; sheet(); read(mine); };
@@ -16700,14 +17819,16 @@ try {
   // in words: the list as it stands and what the person says go to the AI; the whole list comes back put right
   const forAi = it => ({ name: it.name, n: r2(it.n), unit: it.unit, each: r1(it.each), id: it.id || '', per: { kcal: Math.round(num(it.per.kcal)), protein: r1(it.per.p), carbs: r1(it.per.c), fat: r1(it.per.f), fibre: r1(it.per.fib), sugar: it.per.sug, sat: it.per.sat, salt: it.per.salt }, made: it.made, src: it.src, proc: it.proc || 'A', add: it.add, sure: it.sure });
   ACT.rdFix = async () => {
-    const mine = R, box = $('#rdSay'), say = box ? box.value.trim() : ''; if (!mine || mine.busy) return;
+    const mine = R, box = $('#rdSay'), say = String(box ? box.value : (mine && mine.say) || '').trim(); if (!mine || mine.busy) return;
+    mine.say = box ? box.value : mine.say;
+    if ((mine.fixes || []).length >= MAXFIX) { toast(`That is ${MAXFIX} fixes for this meal. Change the rest with − and +, or tap a food.`); return; }
     if (say.length < 2) { toast('Say what is wrong first'); return; }
     const before = mine.items.map(it => ({ k: fold(it.name), it }));
     mine.busy = true; mine.fixing = true; sheet();
     let r = null, err = null;
     try { r = await ask({ kind: 'read', meal: mine.meal, me: aboutMe() || undefined, fix: { items: mine.items.map(forAi), say } }, []); } catch (e) { err = e || {}; }
     if (R !== mine) return; mine.busy = false; mine.fixing = false;
-    if (err || !r || !r.read || !Array.isArray(r.read.items) || !r.read.items.length) { sheet(); const b = $('#rdSay'); if (b) b.value = say; toast((err && err.message) || 'That couldn’t be put right just now. Change it with − and +, or tap the food.'); return; }
+    if (err || !r || !r.read || !Array.isArray(r.read.items) || !r.read.items.length) { mine.say = say; sheet(); toast((err && err.message) || 'That couldn’t be put right just now. Change it with − and +, or tap the food.'); return; }      // the words stay in the box, the button stays Fix, nothing is saved
     mine.items = r.read.items.map(fresh).map(it => {
       const old = before.find(b => b.k === fold(it.name)); if (!old) return it;
       const o = old.it, same = Math.abs(grams(o) - grams(it)) < 0.5 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5 && (o.id || '') === (it.id || '');
@@ -16715,7 +17836,7 @@ try {
       else if (o.each !== it.each || num(o.per.kcal) !== num(it.per.kcal) || o.made.join('|') !== it.made.join('|')) keepMem(it, 'said', { how: !it.id || it.id !== o.id || o.made.join('|') !== it.made.join('|'), size: o.each !== it.each && !byWeight(it) });
       return it;
     });
-    mine.questions = []; mine.note = String(r.read.note || ''); S.save(true); sheet(); toast('Put right');
+    mine.questions = []; mine.note = String(r.read.note || ''); (mine.fixes = mine.fixes || []).push(say.slice(0, 400)); mine.say = ''; S.save(true); sheet(); toast('Put right');
   };
 
   // ---------------------------------------------------------------- saving: one entry in the diary, each food a line
@@ -16735,6 +17856,7 @@ try {
     made: x.md || [], src: x.sr || 'home', proc: x.pr || '', add: x.ad ? { fat: x.ad[0], sugar: x.ad[1] } : null, sure: x.su == null ? 2 : x.su, gw: x.gw, kt: x.kt, mem: x.mm, lab: x.lb, pk: x.pk });
   ACT.rdSave = () => {
     const mine = R; if (!mine || mine.busy) return;
+    if (String(mine.say || '').trim() || String((($('#rdSay') || {}).value) || '').trim()) { toast('Tap Fix first'); return; }          // 1.62: words in the Fix box are not saved by accident
     const items = mine.items.filter(it => grams(it) > 0); if (!items.length) { toast('Add a food first'); return; }
     const Fd = F(), Cl = C(), t = total(), name = items.map(it => it.name).join(', ').slice(0, 600);
     // what was learnt: a weighed size, a size typed for one, and how many of each they have
@@ -16784,7 +17906,7 @@ try {
   let memBack = null;
   ACT.rdMemOpen = () => { memBack = R && !R.busy && $('#rdRows') ? R : null; memSheet(); };
   ACT.rdMemDone = () => { const b = memBack; memBack = null; if (b) { R = b; sheet(); } else A.closeSheet(); };
-  ACT.rdMeTog = el => { st().aiKnow = el.checked ? 1 : 0; S.save(true); };
+  ACT.rdMeTog = el => { S.setPerm('aiKnow', el.checked ? 1 : 0); S.save(true); };
   ACT.rdOil = el => { const m = mem(); if (el.dataset.v) m.oil = el.dataset.v; else { delete m.oil; m.oilN = {}; } S.save(true); el.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); };
   ACT.rdForget = el => { delete mem().foods[el.dataset.k]; S.save(true); memSheet(); };
   ACT.rdForgetAll = () => { const m = mem(), was = JSON.stringify(m.foods); m.foods = {}; m.cnt = {}; S.save(true); memSheet(); const undo = window.Motion && window.Motion.undoToast; if (undo) undo('Forgotten', () => { m.foods = JSON.parse(was); S.save(true); memSheet(); }); else toast('Forgotten'); };
@@ -17336,17 +18458,31 @@ try {
   }
   // v1.14: the foods of an entry with their grams: a food from the list; each line of a photo meal (its food, or its name's food);
   // a typed food or a web answer (its name's food, for the grams its calories make). [{ fid, g, name }], and the lines with none
+  // 1.63: a food with no list food behind it can still carry its sugars, saturated fat and salt in 100 g, as the AI read them (a meal
+  // read from a photo or from words) or as a packet's label gives them: hx = [sugar, saturated fat, salt] in g, null where there is none.
+  // hxOf turns it into { sg, sf, na } (na: sodium in mg, 1 g of salt = 400 mg of sodium), or null when it has no number at all.
+  const V163 = () => window.__v163 !== false;
+  const hxNum = v => { if (v == null || v === '') return null; const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) && x >= 0 ? Math.min(100, x) : null; };
+  function hxOf(hx) {
+    if (!Array.isArray(hx)) return null;
+    const sg = hxNum(hx[0]), sf = hxNum(hx[1]), sa = hxNum(hx[2]);
+    return sg == null && sf == null && sa == null ? null : { sg, sf, na: sa == null ? null : sa * 400 };
+  }
+  // the grams of a line: what it says, else what its calories make at its calories in 100 g (a line the AI read keeps both)
+  const gramsOf = x => { const g = num(x.g); if (g > 0) return g; const k = x.per && typeof x.per === 'object' ? num(x.per.k) : 0; return k > 0 && num(x.kcal) > 0 ? num(x.kcal) / k * 100 : 0; };
+  const hxPart = x => { const h = V163() ? hxOf(x.hx) : null, g = h ? gramsOf(x) : 0; return h && g > 0 ? { hx: h, g, name: x.name } : null; };
   function partsOf(e) {
     if (Array.isArray(e.items) && e.items.length && !e.fid) {
       const parts = [], miss = [];
       for (const x of e.items) {
         if (x.fid && num(x.g) > 0) parts.push({ fid: String(x.fid), g: num(x.g), name: x.name });
         else if (x.mfid && num(x.mg) > 0) parts.push({ fid: String(x.mfid), g: num(x.mg), name: x.name });
-        else if (num(x.kcal) > 0) miss.push(String(x.name || 'Food'));
+        else { const h = hxPart(x); if (h) parts.push(h); else if (num(x.kcal) > 0) miss.push(String(x.name || 'Food')); }          // 1.63: its own numbers
       }
       return { parts, miss };
     }
     if (!e.fid && e.mfid && num(e.mg) > 0) return { parts: [{ fid: String(e.mfid), g: num(e.mg), name: e.name }], miss: [] };
+    if (!e.fid || String(e.fid).includes(':')) { const h = e.src === 'left' ? null : hxPart(e); if (h) return { parts: [h], miss: [] }; }          // 1.63: a scanned packet's label
     return null;
   }
   // one diary entry -> { v: { key: amount }, gaps: [keys the table has no number for] } or null (no vitamin data)
@@ -17409,17 +18545,26 @@ try {
   }
   // v1.20: one food's sugars and saturated fat, as dayExtra counts them for a day: { sg, sf, nsg, nsf, n } (n: its foods; nsg / nsf:
   // how many of them have a number for it). Leftovers take theirs off.
+  // 1.63: also the foods the AI read (or a packet's label): their sugars and saturated fat count here, and their salt as `na` (sodium in mg)
+  // with `nna` (how many such foods had a salt number). A list food's salt is not here: entryMicro has it, with the cooking salt.
   function entryExtra(e) {
     if (!FM && window.FOODMICRO) FM = window.FOODMICRO;
-    const out = { sg: 0, sf: 0, nsg: 0, nsf: 0, n: 0 }, ig = FM ? FM.k.indexOf('sg') : -1, ifa = FM ? FM.k.indexOf('sf') : -1;
-    const one = (fid, g, sign) => {
-      out.n++; const str = FM && fid && !String(fid).includes(':') ? FM.d[fid] : null; if (str == null || !(g > 0)) return;
+    const out = { sg: 0, sf: 0, na: 0, nsg: 0, nsf: 0, nna: 0, n: 0 }, ig = FM ? FM.k.indexOf('sg') : -1, ifa = FM ? FM.k.indexOf('sf') : -1;
+    const one = (fid, g, sign, hx) => {
+      out.n++;
+      if (hx) {
+        if (!(g > 0)) return;
+        if (hx.sg != null) { out.sg += sign * hx.sg * g / 100; out.nsg++; } if (hx.sf != null) { out.sf += sign * hx.sf * g / 100; out.nsf++; } if (hx.na != null) { out.na += sign * hx.na * g / 100; out.nna++; }
+        return;
+      }
+      const str = FM && fid && !String(fid).includes(':') ? FM.d[fid] : null; if (str == null || !(g > 0)) return;
       const ps = str.split(','), at = i => (i >= 0 && ps[i] !== undefined && ps[i] !== '' ? +ps[i] : null), a = at(ig), b = at(ifa);
       if (a != null) { out.sg += sign * a * g / 100; out.nsg++; } if (b != null) { out.sf += sign * b * g / 100; out.nsf++; }
     };
-    if (e.src === 'left') { for (const x of (e.left && e.left.parts) || []) one(x.fid, num(x.g), -1); return out; }
+    const own = x => (!(x.fid && !String(x.fid).includes(':')) && V163() ? hxOf(x.hx) : null);          // a leftover's own numbers, when no list food is behind it
+    if (e.src === 'left') { for (const x of (e.left && e.left.parts) || []) { const h = own(x); one(h ? '' : x.fid, num(x.g), -1, h); } return out; }
     const pp = partsOf(e);
-    if (pp) { pp.parts.forEach(x => one(x.fid, x.g, 1)); out.n += pp.miss.length; } else one(String(e.fid || ''), num(e.g), 1);
+    if (pp) { pp.parts.forEach(x => one(x.fid, x.g, 1, x.hx)); out.n += pp.miss.length; } else one(String(e.fid || ''), num(e.g), 1);
     return out;
   }
   // everything for one day: { tot, food, supp, by: { key: [{ name, v, from }] }, gaps: { key: n foods }, foods, nodata: [names], plans: [...] }
@@ -17451,25 +18596,45 @@ try {
   }
   // v1.12: sugars and saturated fat (not vitamins, so kept out of KEYS), for the Food tab's limits:
   // { sg, sf, foods, nsg, nsf } = grams, the foods logged that day, and how many of them had a number for each
+  // 1.63: and salt, for the foods the AI read or a packet's label gave numbers for (their own hx, see partsOf): `na` is their sodium in mg
+  // (a list food's is in dayData().tot.na, with the cooking salt), `nna` how many of the day's foods have a salt number (list or AI),
+  // and `by.na` / by.sg / by.sf rows from the AI carry `ai: 1`. A list food's own numbers always win over an hx.
   function dayExtra(key) {
     if (!FM && window.FOODMICRO) FM = window.FOODMICRO;
-    const out = { sg: 0, sf: 0, foods: 0, nsg: 0, nsf: 0, by: { sg: [], sf: [] } }, ig = FM ? FM.k.indexOf('sg') : -1, ifa = FM ? FM.k.indexOf('sf') : -1;      // v1.13: by = each food's share
+    const out = { sg: 0, sf: 0, na: 0, foods: 0, nsg: 0, nsf: 0, nna: 0, by: { sg: [], sf: [], na: [] } }, ig = FM ? FM.k.indexOf('sg') : -1, ifa = FM ? FM.k.indexOf('sf') : -1, ina = FM ? FM.k.indexOf('na') : -1;      // v1.13: by = each food's share
     for (const e of (D.food || [])) {
       if (!inDay(e, key)) continue;
       if (e.src === 'left') {                                                  // v1.13: leftovers take their sugars and saturated fat off
-        for (const p of (e.left && e.left.parts) || []) { const s = FM && p.fid && !String(p.fid).includes(':') ? FM.d[p.fid] : null; if (!s || !(p.g > 0)) continue;
+        for (const p of (e.left && e.left.parts) || []) { const s = FM && p.fid && !String(p.fid).includes(':') ? FM.d[p.fid] : null; if (!(p.g > 0)) continue;
+          if (!s) {                                                            // 1.63: a food the AI read: the same share of its own numbers
+            const h = !p.fid && V163() ? hxOf(p.hx) : null; if (!h) continue;
+            if (h.sg != null) out.sg -= h.sg * p.g / 100; if (h.sf != null) out.sf -= h.sf * p.g / 100; if (h.na != null) out.na -= h.na * p.g / 100;
+            continue;
+          }
           const ps = s.split(','), at = i => (i >= 0 && ps[i] !== undefined && ps[i] !== '' ? +ps[i] : null), a = at(ig), b = at(ifa);
           if (a != null) out.sg -= a * p.g / 100; if (b != null) out.sf -= b * p.g / 100; }
         continue;
       }
-      const pp = partsOf(e), list = pp ? pp.parts.map(p => ({ fid: p.fid, g: p.g, name: e.items ? `${e.name}: ${p.name}` : e.name })).concat(pp.miss.map(() => ({ fid: '', g: 0 }))) : [{ fid: String(e.fid || ''), g: num(e.g), name: e.name }];
+      const pp = partsOf(e), list = pp ? pp.parts.map(p => ({ fid: p.fid, hx: p.hx, g: p.g, name: e.items ? `${e.name}: ${p.name}` : e.name })).concat(pp.miss.map(() => ({ fid: '', g: 0 }))) : [{ fid: String(e.fid || ''), g: num(e.g), name: e.name }];
       for (const p of list) {                                              // v1.14: each food of a photo meal, and typed foods by their name
         out.foods++;
-        const str = FM && p.fid && !p.fid.includes(':') ? FM.d[p.fid] : null, g = p.g;
-        if (str == null || !(g > 0)) continue;
+        const g = p.g;
+        if (p.hx) {                                                          // 1.63: the AI's numbers (hx), for a food with no list food
+          const h = p.hx, add = (k, nk, v) => { if (v == null) return; out[k] += v * g / 100; out[nk]++; if (v > 0) out.by[k].push({ name: p.name, v: v * g / 100, id: e.id, ai: 1 }); };
+          const own = !e.items && e.fid && String(e.fid).includes(':') ? entryMicro(e, 0) : null;          // your own food with its own sodium: dayData has it already
+          add('sg', 'nsg', h.sg); add('sf', 'nsf', h.sf);
+          if (own && own.v && own.v.na > 0) out.nna++; else add('na', 'nna', h.na);
+          continue;
+        }
+        const str = FM && p.fid && !p.fid.includes(':') ? FM.d[p.fid] : null;
+        if (str == null || !(g > 0)) {
+          if (!e.items && V163() && p.fid && p.fid.includes(':')) { const m = entryMicro(e, 0); if (m && m.v && m.v.na > 0) out.nna++; }          // 1.63: a recipe, your own food or a supplement that has sodium
+          continue;
+        }
         const parts = str.split(','), at = i => (i >= 0 && parts[i] !== undefined && parts[i] !== '' ? +parts[i] : null), sg = at(ig), sf = at(ifa);
         if (sg != null) { out.sg += sg * g / 100; out.nsg++; if (sg > 0) out.by.sg.push({ name: p.name, v: sg * g / 100, id: e.id }); }
         if (sf != null) { out.sf += sf * g / 100; out.nsf++; if (sf > 0) out.by.sf.push({ name: p.name, v: sf * g / 100, id: e.id }); }
+        if (at(ina) != null) out.nna++;                                      // 1.63: a salt number in the table (dayData adds its sodium)
       }
     }
     return out;
@@ -17559,7 +18724,7 @@ try {
     const key = keyOf(t0 || Date.now()), plans = D.splans.filter(p => prodOf(p) && (due(p, key) || takenOn(p, key) > 0));
     const chips = plans.map(p => {
       const pr = prodOf(p), n = takenOn(p, key), on = n > 0;
-      return `<span class="sp-cw"><button class="sp-chip ${on ? 'on' : ''}" data-act="spToggle" data-id="${esc(p.id)}" data-day="${key}" aria-pressed="${on}"><span class="sp-ck">${on ? '✓' : ''}</span><span class="ellipsis">${esc(nameOf(pr))}</span><span class="xs">${esc(doseText(pr, on ? n : perDay(p)))}</span></button>${on ? `<button class="sp-less" data-act="spLessOne" data-id="${esc(p.id)}" data-day="${key}" aria-label="Take back one dose of ${esc(nameOf(pr))}">−</button>` : ''}</span>`;
+      return `<span class="sp-cw"><button class="sp-chip ${on ? 'on' : ''}" data-act="spToggle" data-id="${esc(p.id)}" data-day="${key}" aria-pressed="${on}"><span class="sp-ck">${on ? A.tick162 : ''}</span><span class="ellipsis">${esc(nameOf(pr))}</span><span class="xs">${esc(doseText(pr, on ? n : perDay(p)))}</span></button>${on ? `<button class="sp-less" data-act="spLessOne" data-id="${esc(p.id)}" data-day="${key}" aria-label="Take back one dose of ${esc(nameOf(pr))}">−</button>` : ''}</span>`;
     }).join('');
     let mini = '';
     if (ready()) {
@@ -17610,7 +18775,7 @@ try {
     if (!pr) return `<div class="list-item"><span class="sp-ic dim">?</span><div class="grow"><div class="small">A supplement you removed</div></div><button class="btn sm" data-act="spEdit" data-id="${esc(p.id)}">Fix</button></div>`;
     const how = [whenText(p), isMacro(p) ? 'in your food diary' : p.auto !== false && isDue && !ch ? 'counted for you' : ch && isDue && n !== perDay(p) ? (n ? 'changed' : 'skipped') : !isDue && n ? 'an extra day' : ''].filter(Boolean).join(' · ');
     return `<div class="sp-row ${on ? 'on' : ''}" data-id="${esc(p.id)}">
-      <button class="sp-tick" data-act="spToggle" data-id="${esc(p.id)}" data-day="${key}" aria-label="${on ? 'Taken: tap if you skipped it' : 'Not taken: tap when you take it'}" aria-pressed="${on}">${on ? '✓' : ''}</button>
+      <button class="sp-tick" data-act="spToggle" data-id="${esc(p.id)}" data-day="${key}" aria-label="${on ? 'Taken: tap if you skipped it' : 'Not taken: tap when you take it'}" aria-pressed="${on}">${on ? A.tick162 : ''}</button>
       <div class="grow tap" style="min-width:0" data-act="spEdit" data-id="${esc(p.id)}"><div class="small ellipsis" style="font-weight:600">${esc(nameOf(pr))}</div>
         <div class="xs muted ellipsis">${esc(doseText(pr, on ? n : perDay(p)))}${how ? ' · ' + esc(how) : ''}</div><div class="xs dim ellipsis">${esc(mainOf(pr, on ? n : perDay(p)))}</div></div>
       <div class="sp-step"><button class="ib" data-act="spLess" data-id="${esc(p.id)}" data-day="${key}" aria-label="Less">−</button><b>${fmtQ(n)}</b><button class="ib" data-act="spMore" data-id="${esc(p.id)}" data-day="${key}" aria-label="More">+</button></div></div>`;
@@ -17784,6 +18949,7 @@ try {
       <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="spPlPause">Pause instead</button><button class="btn danger grow" data-act="spPlDel2">Delete</button></div>`);
   };
   ACT.spPlPause = () => { const p = plan && planBy(plan.id); plan = null; A.closeSheet(); if (p && !paused(p)) ACT.spPause({ dataset: { id: p.id } }); };
+  ACT.spSwipeDel = el => { const p = planBy(el.dataset.id); if (!p) return; plan = { id: p.id }; ACT.spPlDel2(); };          // 1.62 (11): the same as Delete in the supplement's sheet, with its Undo
   ACT.spPlDel2 = () => {
     const p = plan && planBy(plan.id); if (!p) return;
     const i = D.splans.indexOf(p), logs = D.slog.filter(l => l.p === p.id), foods = (D.food || []).filter(e => e.sp === p.id && e.id === autoId(p, keyOf(e.t)));
@@ -17814,7 +18980,7 @@ try {
     const o = own; if (!o) return;
     const im = o.big || o.thumb || '';
     let body;
-    if (mode === 'reading') body = `<div class="kc-ai"><span class="kc-spin"></span> ${o.again ? 'Reading the label again with your answers…' : 'Reading the label…'}<div class="xs dim mt4">Each vitamin and mineral, and what one tablet or capsule holds.</div></div>`;
+    if (mode === 'reading') body = `<div class="kc-ai">${A.aiWait(o.again ? 'Reading the label again with your answers…' : 'Reading the label…', 'Each vitamin and mineral, and what one tablet or capsule holds.')}</div>`;
     else if (mode === 'confirm') {
       body = `<p class="small mt8">This is what the label says. <b>Is it right?</b></p>
         <div class="kc-read"><div class="kc-read-h"><b>${esc([o.b, o.n].filter(Boolean).join(' ') || 'Your supplement')}</b><span class="xs muted">one ${esc((SD.FORMS[o.form] || [o.form])[0])}</span></div>
@@ -17825,10 +18991,10 @@ try {
       const sel = (i, l) => `<select class="input sp-sel" data-i="${i}" data-f="k" aria-label="Vitamin or mineral">${KEYS.map(k => `<option value="${k}" ${l.k === k ? 'selected' : ''}>${esc(NUT[k].name)}</option>`).join('')}</select>`;
       const usel = (i, l) => `<select class="input sp-u" data-i="${i}" data-f="u" aria-label="Unit">${UNITS.map(u => `<option ${l.u === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`;
       body = `${o.note ? `<p class="xs muted mt8">${esc(o.note)}</p>` : ''}
-        ${o.listed ? '' : `<div class="row mt12" style="gap:10px"><div class="grow"><label class="lbl">Brand</label><input class="input" id="spOwnB" maxlength="40" value="${esc(o.b || '')}" placeholder="e.g. HealthKart"></div><div class="grow"><label class="lbl">Product</label><input class="input" id="spOwnN" maxlength="60" value="${esc(o.n || '')}" placeholder="e.g. Zinc 50"></div></div>
+        ${o.listed ? '' : `<div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'spOwnB', label: 'Brand', value: o.b || '', ph: 'e.g. HealthKart', attrs: 'maxlength="40" autocomplete="off"' })}</div><div class="grow">${A.fl({ id: 'spOwnN', label: 'Product', value: o.n || '', ph: 'e.g. Zinc 50', attrs: 'maxlength="60" autocomplete="off"' })}</div></div>
         <label class="lbl mt12">It comes as</label><div class="row" style="gap:8px;flex-wrap:wrap">${Object.keys(SD.FORMS).filter(f => f !== 'scoop').map(f => `<button class="chip ${o.form === f ? 'on' : ''}" data-act="spOwnForm" data-f="${f}">${SD.FORMS[f][0]}</button>`).join('')}</div>`}
         <p class="xs muted mt12">What <b>one ${esc((SD.FORMS[o.form] || [o.form])[0])}</b> holds (the label's "each ${esc((SD.FORMS[o.form] || [o.form])[0])} contains"). IU are fine: they are turned into mcg for you.</p>
-        <div id="spLines">${o.lines.map((l, i) => `<div class="sp-line">${sel(i, l)}<input class="input sp-v" type="text" inputmode="decimal" data-i="${i}" data-f="v" value="${l.v > 0 ? esc(String(l.v)) : ''}" placeholder="–" aria-label="Amount">${usel(i, l)}<button class="ib x" data-act="spOwnDel" data-i="${i}" aria-label="Remove">×</button></div>`).join('')}</div>
+        <div id="spLines" class="fl-group" role="group" aria-label="What one holds">${o.lines.map((l, i) => `<div class="sp-line">${sel(i, l)}<input class="input sp-v" type="text" inputmode="decimal" data-i="${i}" data-f="v" value="${l.v > 0 ? esc(String(l.v)) : ''}" placeholder="–" aria-label="Amount">${usel(i, l)}<button class="ib x" data-act="spOwnDel" data-i="${i}" aria-label="Remove">×</button></div>`).join('')}</div>
         <button class="btn sm mt8" data-act="spOwnLine">+ Add a vitamin or mineral</button>
         <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="${o.back === 'plan' ? 'spOwnBack' : 'closeSheet'}">${o.back === 'plan' ? 'Back' : 'Cancel'}</button><button class="btn primary grow" data-act="spOwnSave">Next</button></div>`;
     }
@@ -17854,9 +19020,11 @@ try {
   ACT.spOwnSave = () => {
     ownKeep(); const o = own; if (!o) return;
     const per = {}; for (const l of o.lines) { const v = toUnit(l.k, l.v, l.u); if (v > 0) per[l.k] = Math.round(((per[l.k] || 0) + v) * 1000) / 1000; }
-    if (!Object.keys(per).length) { toast('Type at least one vitamin or mineral and its amount'); return; }
-    if (!o.listed && !o.b && !o.n) { toast('Type its brand or name'); return; }
-    for (const k in per) if (per[k] > (NUT[k].unit === 'mg' ? 20000 : NUT[k].unit === 'g' ? 20 : 1000000)) { toast(`${NUT[k].name} looks far too high: check the unit`); return; }
+    { const bad = [];
+      if (!o.listed && !o.b && !o.n) bad.push(['spOwnB', 'Type its brand or name.']);
+      if (!Object.keys(per).length) bad.push(['spLines', 'Type at least one vitamin or mineral and its amount.']);
+      else for (const k in per) if (per[k] > (NUT[k].unit === 'mg' ? 20000 : NUT[k].unit === 'g' ? 20 : 1000000)) { bad.push(['spLines', `${NUT[k].name} looks far too high: check the unit.`]); break; }
+      if (bad.length) { A.fieldErrs(bad); return; } }
     if (o.back === 'plan' && plan) {
       if (o.listed) plan.per = per; else plan.own = Object.assign({}, plan.own || {}, { per });
       own = null; planSheet(); return;
@@ -18193,7 +19361,7 @@ try {
     const ready = SP.ready && SP.ready();
     const keys = logged.map(d => SP.keyOf(d.t0));
     const ex = keys.map(k => SP.dayExtra(k)), dd = ready ? keys.map(k => SP.dayData(k)) : [];
-    const lim = { sg: ex.reduce((a, x) => a + x.sg, 0) / n, sf: ex.reduce((a, x) => a + x.sf, 0) / n, salt: ready ? dd.reduce((a, x) => a + ((x.tot || {}).na || 0), 0) / n * 2.5 / 1000 : null };
+    const lim = { sg: ex.reduce((a, x) => a + x.sg, 0) / n, sf: ex.reduce((a, x) => a + x.sf, 0) / n, salt: ready ? (dd.reduce((a, x) => a + ((x.tot || {}).na || 0), 0) + (window.__v163 !== false ? ex.reduce((a, x) => a + (x.na || 0), 0) : 0)) / n * 2.5 / 1000 : null };          // 1.63: with the foods the AI read
     const nofig = ex.reduce((a, x) => a + (x.foods - Math.min(x.nsg, x.nsf)), 0);
     const good = [], miss = [], over = [], cut = [], easy = [];
     const sofar = partial ? ' so far' : '', week = span > 1;
@@ -18638,25 +19806,25 @@ try {
   }
   function formHtml(o) {
     const sp = BY.get(o.aid) || BY.get('other'), d = dayInfo(o.day), chip = (act, v, on, label, extra) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}" data-v="${v}"${extra || ''}>${label}</button>`;
-    let h = `${o.aid === 'other' ? `<div class="field mt8"><label class="lbl" for="mvName">What was it?</label><input class="input" id="mvName" maxlength="40" placeholder="For example: kite flying, tug of war" value="${esc(o.name || '')}"></div>` : ''}
-      <div class="row mt8" style="gap:10px"><div class="field grow"><label class="lbl" for="mvAt">Started at</label><input class="input" id="mvAt" type="time" value="${hhmm(o.t)}"></div>
-        <div class="field grow"><label class="lbl" for="mvMins">How long (minutes)</label><input class="input" id="mvMins" type="number" inputmode="numeric" min="1" max="720" value="${o.mins || ''}" placeholder="60"></div></div>
+    let h = `${o.aid === 'other' ? `<div class="mt8">${A.fl({ id: 'mvName', label: 'What was it?', value: o.name || '', ph: 'For example: kite flying, tug of war', attrs: 'maxlength="40" autocomplete="off"' })}</div>` : ''}
+      <div class="row fl-row mt8"><div class="grow">${A.fl({ id: 'mvAt', label: 'Started at', kind: 'time', value: hhmm(o.t) })}</div>
+        <div class="grow">${A.fl({ id: 'mvMins', label: 'How long', kind: 'num', mode: 'numeric', value: o.mins || '', ph: '60', suffix: 'min', attrs: 'min="1" max="720"' })}</div></div>
       <div class="chips">${[15, 30, 45, 60, 90, 120].map(m => chip('mvMinsSet', m, +o.mins === m, m < 60 ? `${m} min` : m === 60 ? '1 h' : `${g1(m / 60)} h`)).join('')}</div>
       <div class="kc-sec mt12">The calories</div>
       <div class="seg mv-how">${chip('mvHow', 'est', o.how === 'est', 'Estimate them')}${chip('mvHow', 'typed', o.how === 'typed', 'Type them')}${wOn() || o.how === 'shot' ? chip('mvHow', 'shot', o.how === 'shot', '📷 Watch photo') : ''}</div>`;
     if (o.how === 'est') {
-      if (sp.kinds) h += `<div class="field mt8"><label class="lbl" for="mvKind">${o.aid === 'swimming' ? 'Stroke and speed' : o.aid === 'skipping' ? 'How fast' : 'Speed'}, if you know it</label><select class="input" id="mvKind"><option value="-1">Not sure: go by how hard and how tired</option>${sp.kinds.map((k, i) => `<option value="${i}" ${o.k === i ? 'selected' : ''}>${esc(k[0])}</option>`).join('')}</select></div>`;
+      if (sp.kinds) h += `<div class="mt8">${A.fl({ id: 'mvKind', label: `${o.aid === 'swimming' ? 'Stroke and speed' : o.aid === 'skipping' ? 'How fast' : 'Speed'}, if you know it`, kind: 'select', options: `<option value="-1">Not sure: go by how hard and how tired</option>${sp.kinds.map((k, i) => `<option value="${i}" ${o.k === i ? 'selected' : ''}>${esc(k[0])}</option>`).join('')}` })}</div>`;
       if (!(sp.kinds && o.k >= 0)) h += `<div class="small mt8" style="font-weight:600">How hard did you play?</div><div class="chips mt4">${EFF.map((x, i) => chip('mvEff', i, o.e === i, x[0])).join('')}</div><div class="xs dim">${esc(EFF[o.e][1])}</div>
         <div class="small mt8" style="font-weight:600">How tired do you feel now?</div><div class="chips mt4">${TIRED.map((x, i) => chip('mvTired', i, o.ti === i, x[0])).join('')}</div>`;
       else h += `<p class="xs muted mt4">Your speed decides it.</p>`;
     } else if (o.how === 'typed') {
-      h += `<div class="field mt8"><label class="lbl" for="mvKc">Calories it burnt (kcal)</label><input class="input" id="mvKc" type="number" inputmode="numeric" min="1" max="5000" value="${o.kc || ''}" placeholder="${wOn() ? 'From your watch, app or the machine' : 'From your app or the machine'}"></div>
+      h += `<div class="mt8">${A.fl({ id: 'mvKc', label: 'Calories it burnt', kind: 'num', mode: 'numeric', value: o.kc || '', suffix: 'kcal', ph: wOn() ? 'From your watch, app or the machine' : 'From your app or the machine', attrs: 'min="1" max="5000"' })}</div>
         <div class="small" style="font-weight:600">That number is</div><div class="chips mt4">${chip('mvKk', 'total', o.kk === 'total', 'Total calories')}${chip('mvKk', 'active', o.kk === 'active', 'Active calories')}${chip('mvKk', '', !o.kk, 'Not sure')}</div>
         <p class="xs dim">Watches show "active" calories without what your body burns at rest, and "total" with it. Not sure counts it as total, so nothing is counted twice.</p>`;
     } else {
       const F = window.Food, n = (o.pics || []).length;
       if (n && F && F.photoStrip) h += F.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'mvPicDel', add: o.busy ? '' : 'mvShotMore', addText: 'Add a screenshot' });
-      if (o.busy) h += `<div class="kc-ai"><span class="kc-spin"></span> Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…</div>`;
+      if (o.busy) h += `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`)}</div>`;
       else if (o.err) h += `<p class="small mt8">${esc(o.err)}</p><div class="row mt8" style="gap:8px"><button class="btn grow" data-act="mvHow" data-v="typed">Type it instead</button><button class="btn primary grow" data-act="mvShotAgain">Try again</button></div>`;
       else if (o.shot) h += `<div class="mt8">${C.wkNumbers ? C.wkNumbers(o.shot) : ''}</div>`;
       else h += `<button class="btn block mt8" data-act="mvShots">📷 Choose screenshots of the activity</button><p class="xs dim mt4">The summary screen of your watch's app for this activity: its calories, time and heart rate are read for you (up to 10 screenshots).</p>`;
@@ -18750,9 +19918,11 @@ try {
   ACT.mvSave = () => {
     const o = mv; if (!o) return;
     const x = entryOf(o), d = dayInfo(o.day);
-    if (o.aid === 'other' && !x.name) { toast('Type what it was'); return; }
-    if (!(x.mins >= 1 && x.mins <= 720)) { toast('Type how long it was, in minutes'); return; }
-    if (o.how === 'typed' && !(x.kc >= 1 && x.kc <= 5000)) { toast("That calorie number doesn't look right"); return; }
+    { const bad = [];
+      if (o.aid === 'other' && !x.name) bad.push(['mvName', 'Type what it was.']);
+      if (!(x.mins >= 1 && x.mins <= 720)) bad.push(['mvMins', 'Type how long it was, in minutes.']);
+      if (o.how === 'typed' && !(x.kc >= 1 && x.kc <= 5000)) bad.push(['mvKc', x.kc > 0 ? "That calorie number doesn't look right." : 'Type the calories it burnt.']);
+      if (bad.length) { A.fieldErrs(bad); return; } }
     if (o.how === 'shot' && !(x.shot && x.shot.kcal > 0)) { toast('Add a screenshot first, or type the calories'); return; }
     if (d.onWatch && x.watch == null && !isAfter(d, x.t)) { toast('Say whether your watch was on'); return; }
     if (!(x.t >= o.day && x.t < o.day + 86400000 + 3600000)) x.t = o.day + 12 * 3600000;
@@ -19013,7 +20183,7 @@ try {
   let fab = null;
   function fabPaint(name) {
     if (!fab) { fab = document.createElement('button'); fab.id = 'fab'; fab.className = 'qfab'; fab.dataset.act = 'quickAdd'; fab.setAttribute('aria-label', 'Add something'); fab.innerHTML = '<span aria-hidden="true">+</span>'; document.getElementById('app').appendChild(fab); }
-    const show = (window.__calm === false ? ROOTS_ALL : ROOTS).includes(name) && A.depth() === 1 && !document.body.classList.contains('no-nav') && !$('.welcome, .auth');
+    const show = (window.__calm === false ? ROOTS_ALL : ROOTS).includes(name) && A.depth() === 1 && !document.body.classList.contains('no-nav') && !$('.welcome, .auth, .auth2');
     fab.classList.toggle('hidden', !show); document.body.classList.toggle('has-fab', !!show);
   }
   const after0 = A.afterRender;
@@ -19153,7 +20323,8 @@ try {
       <p class="xs dim mt12">${r.known} of ${r.parts.length} parts counted: each part is scored out of 100, weighed, and added up. 80 and over: go heavy. 60 to 79: train as planned. 40 to 59: go lighter. Under 40: rest. It is an estimate from what you logged, not a measurement, so trust how you feel over the number.</p>
       <button class="btn primary block mt16" data-act="closeSheet">Got it</button>`);
   };
-  ACT.readyGo = el => { const f = ACT[el.dataset.to]; A.closeSheet(); if (f) f(el); };
+  const GO = new Set(['todaySleep', 'openRecovery']);          // 1.62 (audit run 2): only the two places the score sends you
+  ACT.readyGo = el => { const to = el && el.dataset ? el.dataset.to : '', f = GO.has(to) ? ACT[to] : null; A.closeSheet(); if (f) f(el); };
   window.Ready = { readiness, bandOf };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
@@ -19252,7 +20423,8 @@ try {
     };
   };
   guardWeight('bodyAdd', '#bodyIn'); guardWeight('kcWeighSave', '#kcWIn');
-  ACT.oddWYes = el => { okW = +el.dataset.v; const strip = el.closest('.odd'); if (strip) strip.remove(); ACT[el.dataset.n](); };
+  const WSAVE = new Set(['bodyAdd', 'kcWeighSave']);          // 1.62 (audit run 2): only the two weight saves this question guards
+  ACT.oddWYes = el => { const n = el.dataset.n; if (!WSAVE.has(n) || typeof ACT[n] !== 'function') return; okW = +el.dataset.v; const strip = el.closest('.odd'); if (strip) strip.remove(); ACT[n](); };
   ACT.oddWFix = el => { const strip = el.closest('.odd'); if (strip) strip.remove(); const i = $(el.dataset.sel); if (i) { i.focus(); if (i.select) i.select(); } };
 
   // ---------------- an activity ----------------
@@ -19464,11 +20636,98 @@ try {
       return { id: 'gap', tone: 'info', ic: '📝', t: 'Some days have no food logged', x: `${miss} of the last 7 days. Averages and patterns only count the days you logged.`, how: 'A day counts as logged with two or more foods, or 800 kcal or more.', go: ['Open Food', 'openCalories'] };
     },
   ];
+  // ---------------- 1.63 (spec 11): "Something changed" ----------------
+  // Sleep, steps, resting heart rate, HRV, protein and calories: the last 7 days (at least 5 with a value, today not counted) against the 28 before
+  // (at least 10). It counts when the middle of the last week is at least the series' smallest step away from the earlier middle, at least SPREADS times
+  // the earlier days' usual ups and downs (1.4826 × the median distance from their median), and all but at most one of the last week's days (at least 5) lie on that side.
+  // Training: working sets a week over the last 14 days against the 28 before, 30% and at least 6 sets. The day it started is the one (3 to 14 days
+  // back) that splits the last 35 days into the two most different halves. Everything comes from the numbers the Insights page shows (daily.js).
+  const med = a => { if (!a.length) return 0; const q = a.slice().sort((x, y) => x - y), n = q.length; return n % 2 ? q[(n - 1) / 2] : (q[n / 2 - 1] + q[n / 2]) / 2; };
+  const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+  const spread = (a, m) => 1.4826 * med(a.map(v => Math.abs(v - m)));
+  // How big a shift must be against the earlier days' usual ups and downs. The design said 1.5 times and 5 of the last 7 days; on 20,000 made-up steady
+  // logs (six series with the ups and downs real days have) that raised something in about 6 of every 100 logs, three times the 2 in 100 it was meant to
+  // stay under. At 2 times, with all but at most one of the last week's days on that side, it is about 1 in 100 (t163e checks this on 4,000 logs).
+  const SPREADS = 2;
+  const sleepTxt = h => { const m = Math.round(h * 12) * 5; return `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) : ''}`; };          // 6.33 → "6 h 20"
+  const logged = f => !!(f.food && (f.food.n >= 2 || f.food.eaten >= 800));          // the same days "logged" means everywhere else here
+  const CHANGES = [
+    { k: 'sl', lane: 'sleep', need: () => 0.5, needTxt: () => '30 minutes', fmt: sleepTxt, on: () => st().recovery !== false,
+      down: { tone: 'fix', ic: '😴', t: "You're sleeping less than you were", x: (a, b, w) => `About ${a} a night since about ${w}; before that about ${b}.`, go: ['Sleep & heart', 'openRecovery'] },
+      up: { tone: 'good', ic: '😴', t: "You're sleeping more than you were", x: (a, b, w) => `About ${a} a night since about ${w}; before that about ${b}.`, go: ['Sleep & heart', 'openRecovery'] }, what: 'sleep' },
+    { k: 'st', lane: 'steps', need: m => Math.max(1500, 0.2 * m), needTxt: n => `${n0(n)} steps`, fmt: v => n0(Math.round(v / 100) * 100), on: () => true,
+      down: { tone: 'info', ic: '👟', t: "You're walking less than you were", x: (a, b, w) => `About ${a} steps a day since about ${w}; before that about ${b}.`, go: ['Open Insights', 'diOpen'] },
+      up: { tone: 'info', ic: '👟', t: "You're walking more than you were", x: (a, b, w) => `About ${a} steps a day since about ${w}; before that about ${b}.`, go: ['Open Insights', 'diOpen'] }, what: 'steps' },
+    { k: 'rh', lane: 'rest', need: () => 4, needTxt: () => '4 beats', fmt: v => String(Math.round(v)), on: () => st().recovery !== false,
+      up: { tone: 'info', ic: '❤️', t: 'Your resting heart rate is up', x: (a, b, w) => `About ${a} since about ${w}; before that about ${b}. A short night, a hard week or a cold can do that. If you feel off, go a little easier.`, go: ['Sleep & heart', 'openRecovery'] },
+      down: { tone: 'good', ic: '❤️', t: 'Your resting heart rate is down', x: (a, b, w) => `About ${a} since about ${w}; before that about ${b}.`, go: ['Sleep & heart', 'openRecovery'] }, what: 'resting heart rate' },
+    { k: 'hv', lane: 'hrv', need: m => Math.max(8, 0.15 * m), needTxt: n => `${Math.round(n)} ms`, fmt: v => `${Math.round(v)} ms`, on: () => st().recovery !== false,
+      down: { tone: 'info', ic: '💓', t: 'Your HRV is down', x: (a, b, w) => `About ${a} since about ${w}; before that about ${b}. It often dips after a short night or a hard week.`, go: ['Sleep & heart', 'openRecovery'] },
+      up: { tone: 'good', ic: '💓', t: 'Your HRV is up', x: (a, b, w) => `About ${a} since about ${w}; before that about ${b}.`, go: ['Sleep & heart', 'openRecovery'] }, what: 'HRV' },
+    { k: 'pr', lane: 'protein', need: m => Math.max(15, 0.15 * m), needTxt: n => `${Math.round(n)} g`, fmt: v => `${Math.round(v)} g`, on: calOn, food: true,
+      down: { tone: 'fix', ic: '🥚', t: "You're eating less protein than you were", x: (a, b, w) => `About ${a} a day since about ${w}; before that about ${b}.`, go: ['Open Food', 'openCalories'] },
+      up: { tone: 'good', ic: '🥚', t: "You're eating more protein than you were", x: (a, b, w) => `About ${a} a day since about ${w}; before that about ${b}.`, go: ['Open Food', 'openCalories'] }, what: 'protein' },
+    { k: 'kc', lane: 'eaten', need: m => Math.max(250, 0.12 * m), needTxt: n => `${n0(Math.round(n / 10) * 10)} kcal`, fmt: v => `${n0(Math.round(v / 10) * 10)} kcal`, on: calOn, food: true,
+      down: { tone: 'info', ic: '🍽', t: "You're eating less than you were", x: (a, b, w) => `About ${a} a day on the days you logged, since about ${w}; before that about ${b}. Neither is wrong: it is worth knowing when your weight is not moving the way you want.`, go: ['Open Food', 'openCalories'] },
+      up: { tone: 'info', ic: '🍽', t: "You're eating more than you were", x: (a, b, w) => `About ${a} a day on the days you logged, since about ${w}; before that about ${b}. Neither is wrong: it is worth knowing when your weight is not moving the way you want.`, go: ['Open Food', 'openCalories'] }, what: 'calories' },
+  ];
+  // the last 35 days before today, oldest first: a number or null for each
+  function dayVals(c) {
+    const Dl = window.Daily; if (!Dl || !Dl.daysBack || !Dl.LANES) return null;
+    const L = Dl.LANES.find(x => x.k === c.lane); if (!L) return null;
+    return Dl.daysBack(36).slice(0, 35).map(f => { if (c.food && !logged(f)) return null; const v = L.get(f); return v != null && v > 0 ? v : null; });
+  }
+  // the numbers and the day it started, or null (exported for the tests)
+  function shiftOf(vals, need) {
+    if (!vals || vals.length < 35) return null;
+    const rec = vals.slice(28).filter(v => v != null), old = vals.slice(0, 28).filter(v => v != null);
+    if (rec.length < 5 || old.length < 10) return null;
+    const mo = med(old), mr = med(rec), shift = mr - mo, dir = shift > 0 ? 1 : -1, nd = need(mo);
+    if (Math.abs(shift) < nd - 1e-9 || Math.abs(shift) < SPREADS * spread(old, mo) - 1e-9 || rec.filter(v => (v - mo) * dir > 0).length < Math.max(5, rec.length - 1)) return null;
+    // since when: of the days 3 to 14 back, the one that splits the 35 days into the two most different halves
+    let best = 0, bd = 7;
+    for (let d = 3; d <= 14; d++) {
+      const r = vals.slice(35 - d).filter(v => v != null), e = vals.slice(0, 35 - d).filter(v => v != null);
+      if (r.length < 3 || e.length < 10) continue;
+      const diff = (mean(r) - mean(e)) * dir; if (diff > best + 1e-9) { best = diff; bd = d; }
+    }
+    const r2 = vals.slice(35 - bd).filter(v => v != null), e2 = vals.slice(0, 35 - bd).filter(v => v != null);
+    const a = r2.length >= 3 && e2.length >= 10 && (med(r2) - med(e2)) * dir > 0 ? { now: med(r2), was: med(e2) } : { now: mr, was: mo };
+    return { dir, shift, need: nd, back: bd, now: a.now, was: a.was, nRec: rec.length, nOld: old.length };
+  }
+  function changeOf(c) {
+    if (!c.on()) return null;
+    const vals = dayVals(c); if (!vals) return null;
+    const sh = shiftOf(vals, c.need); if (!sh) return null;
+    const side = sh.dir > 0 ? c.up : c.down; if (!side) return null;
+    const when = A.fmtDate(day0(Date.now()) - sh.back * DAY);
+    return { id: 'ch' + c.k + (sh.dir > 0 ? 'u' : 'd'), tone: side.tone, ic: side.ic, t: side.t, x: side.x(c.fmt(sh.now), c.fmt(sh.was), when), go: side.go,
+      how: `The middle ${c.what} of your last 7 days (${sh.nRec} had one) against the 28 days before them (${sh.nOld} had one), not counting today. It is shown when the last week is at least ${c.needTxt(sh.need)} ${sh.dir > 0 ? 'above' : 'below'} the earlier days, at least twice their usual ups and downs, and nearly all of the last 7 days (all but one at most, and at least 5) are on that side. "Since about" is the day in the last two weeks that splits the last 5 weeks into the two most different halves${c.food ? '; days with no food logged are left out' : ''}.` };
+  }
+  // training: working sets a week, the last 14 days against the 28 before
+  function trainChange() {
+    if (window.Use && window.Use.gym && !window.Use.gym()) return null;
+    const now = Date.now(), a = now - 14 * DAY, b = now - 42 * DAY; let rec = 0, old = 0, first = Infinity;
+    for (const s of D.sessions) {
+      if (s.keep === false) continue; if (s.start < first) first = s.start;
+      if (s.start < b || s.start > now) continue;
+      let n = 0; for (const it of s.items) if (!it.skipped) n += (it.sets || []).filter(S.work).length;
+      if (s.start >= a) rec += n; else old += n;
+    }
+    if (first > b) return null;          // needs 6 weeks of history: a new log has no "before"
+    const r = rec / 2, o = old / 4; if (!(o > 0) || Math.abs(r - o) < 6 - 1e-9 || Math.abs(r - o) < 0.3 * o - 1e-9) return null;
+    const up = r > o, ra = Math.round(r), ro = Math.round(o);
+    return { id: 'chtr' + (up ? 'u' : 'd'), tone: 'info', ic: '🏋️', t: up ? "You're training more than you were" : "You're training less than you were",
+      x: ra === 0 ? `No sets logged in the last 2 weeks; about ${ro} sets a week before.` : `About ${ra} sets a week against ${ro} before.`,
+      how: 'Working sets you ticked (warm-ups and workouts kept off the record are not counted), a week at a time: the last 14 days against the 28 days before them. It is shown when the two differ by 30% or more and by at least 6 sets a week.', go: ['Open History', 'root:history'] };
+  }
+  CHANGES.forEach(c => RULES.push(() => changeOf(c)));
+  RULES.push(trainChange);
   const ORDER = { fix: 0, good: 1, info: 2 };
   let memo = null, memoKey = '';
   function all(force) {
     if (!on()) return [];
-    const key = [D.food.length, D.sessions.length, (D.checks || []).length, (D.body || []).length, st().weekGoal, st().kcal, Math.floor(Date.now() / 600000)].join('|');
+    const key = [D.food.length, D.sessions.length, (D.checks || []).length, (D.acts || []).length, (D.body || []).length, st().weekGoal, st().kcal, Math.floor(Date.now() / 600000)].join('|');
     if (!force && memo && key === memoKey) return memo;
     const out = []; for (const f of RULES) { try { const r = f(); if (r) out.push(r); } catch (e) { /* one rule failing never hides the others */ } }
     out.sort((a, b) => ORDER[a.tone] - ORDER[b.tone]);
@@ -19544,6 +20803,53 @@ try {
     if (e.kind === 'flat') return `Your heaviest set has not been rising over your last ${e.n} workouts, so at this pace the goal is not getting closer.`;
     return `At this pace (+${A.fmtW(r1(e.perWeek))} ${u} a week over your last ${e.n} workouts) ${e.far ? 'in more than two years' : `around <b>${dm(e.at)}</b>`}${e.late == null || e.far ? '' : e.late > 3 ? `, ${e.late} days after your date` : e.late < -3 ? `, ${-e.late} days ahead of your date` : ', right on your date'}.`;
   }
+  // 1.63: "In 12 weeks": where the heaviest set could be, as a likely range. From the heaviest working set of each workout in the last 16
+  // weeks, the next 12 weeks are played forward 2,000 times with this person's own gaps between workouts and their own changes from one
+  // workout to the next (never under 70% or over 160% of where it is now). The same log always gives the same numbers (mulberry32,
+  // seeded from the exercise, the number of workouts and the time of the latest one). { kind: none | few | old | range, … }
+  const RUNS = 2000, CPD = [28, 56, 84];
+  const hash32 = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const mulberry32 = a => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const rangeMemo = new Map();
+  function liftRange(id) {
+    const ex = S.getEx(id); if (window.__v163 === false || !ex || ex.track !== 'weight') return { kind: 'none' };
+    const now = Date.now(), u = A.unit(), step = A.wStepSize ? A.wStepSize(ex) : (u === 'lb' ? 5 : 2.5);
+    const pts = S.sessionsFor(id).filter(r => r.session.keep !== false && r.session.start >= now - 112 * DAY && r.session.start <= now + 60000).map(r => ({ t: r.session.start, v: Math.max(0, ...r.sets.map(x => num(x.w))) })).filter(p => p.v > 0).reverse();
+    if (!pts.length) return { kind: 'few', n: 0 };
+    const first = pts[0], last = pts[pts.length - 1];
+    if (pts.length < 6 || last.t - first.t < 28 * DAY) return { kind: 'few', n: pts.length };
+    if (now - last.t > 28 * DAY) return { kind: 'old', n: pts.length, last: last.t };      // nothing recent to replay (not in the spec: a plain sentence instead of "in 12 weeks" from an old start)
+    const gl = (D.ex[id] || {}).goal, rec = (A.recordsFor(id).w || {}).v || 0, goalW = gl && gl.w > 0 && rec < gl.w ? gl.w : 0;
+    const key = [id, pts.length, last.t, u, step, goalW, gl && gl.by || 0, Math.round(now / DAY)].join('|'), hit = rangeMemo.get(key); if (hit) return hit;
+    const gaps = [], chg = [];
+    for (let i = 1; i < pts.length; i++) { gaps.push(Math.max(0.5, (pts[i].t - pts[i - 1].t) / DAY)); chg.push(pts[i].v - pts[i - 1].v); }
+    const rnd = mulberry32(hash32(id + '|' + pts.length + '|' + last.t)), start = last.v, low = start * 0.7, high = start * 1.6;
+    const cp = [new Float64Array(RUNS), new Float64Array(RUNS), new Float64Array(RUNS)], reach = goalW ? new Float64Array(RUNS) : null;
+    for (let k = 0; k < RUNS; k++) {
+      let t = 0, cur = start, ci = 0, rt = Infinity;
+      while (ci < 3) {
+        const tn = t + gaps[(rnd() * gaps.length) | 0];
+        while (ci < 3 && CPD[ci] < tn) { cp[ci][k] = cur; ci++; }
+        if (ci >= 3) break;
+        t = tn; cur = Math.min(high, Math.max(low, cur + chg[(rnd() * chg.length) | 0]));
+        if (goalW && rt === Infinity && cur >= goalW) rt = t;
+      }
+      if (reach) reach[k] = rt;
+    }
+    const at = i => { const a = Float64Array.from(cp[i]).sort(), q = f => a[Math.round(f * (RUNS - 1))]; return [q(0.1), q(0.5), q(0.9)]; };
+    const rs = v => Math.round(Math.round(v / step) * step * 100) / 100, raw = [at(0), at(1), at(2)];
+    const wk = raw.map((r, i) => ({ w: 4 * (i + 1), lo: rs(r[0]), mid: rs(r[1]), hi: rs(r[2]), raw: r }));
+    const e = wk[2], startR = rs(start), srt = gaps.slice().sort((a, b) => a - b), gap = srt[Math.floor(srt.length / 2)];
+    let goal = null;
+    if (goalW) {
+      const byD = gl.by && gl.by > now ? (gl.by - now) / DAY : Infinity, within = byD < 84 ? byD : 84; let c = 0; for (let k = 0; k < RUNS; k++) if (reach[k] <= within) c++;
+      goal = { w: goalW, by: byD < 84 ? gl.by : 0, frac: c / RUNS, tens: Math.round(10 * c / RUNS) };
+    }
+    const out = { kind: 'range', unit: u, step, n: pts.length, first: first.t, last: last.t, start, startR, now, dots: pts.filter(p => p.t >= now - 56 * DAY), wk, lo: e.lo, mid: e.mid, hi: e.hi,
+      one: raw[2][2] - raw[2][0] < step - 1e-9, flat: e.mid === startR, down: e.mid < startR, goal, runs: RUNS, how: { gap, chg: chg.reduce((a, b) => a + b, 0) / chg.length, chgLo: Math.min(...chg), chgHi: Math.max(...chg) } };
+    if (rangeMemo.size > 80) rangeMemo.clear();
+    rangeMemo.set(key, out); return out;
+  }
   function goalLines() {
     const rows = [], w = weightLine(); if (w) rows.push(`<div class="list-item tap pat-it" data-act="openBody"><span class="pat-ic" aria-hidden="true">⚖</span><div class="grow" style="min-width:0"><div class="small" style="font-weight:700">Body weight</div><div class="xs muted">${w}</div></div><span class="chev">›</span></div>`);
     Object.keys(D.ex).filter(id => D.ex[id].goal && S.getEx(id)).forEach(id => { const l = liftLine(id); if (l) rows.push(`<div class="list-item tap pat-it" data-act="openEx" data-id="${esc(id)}"><span class="pat-ic" aria-hidden="true">🎯</span><div class="grow" style="min-width:0"><div class="small" style="font-weight:700">${esc(S.getEx(id).name)} → ${A.fmtW(D.ex[id].goal.w)} ${A.unit()}</div><div class="xs muted">${l}</div></div><span class="chev">›</span></div>`); });
@@ -19557,7 +20863,11 @@ try {
   ACT.goalKgSet = () => { const g = num(st().goalKg); A.openSheet(`<h2>Goal weight</h2><p class="small muted">The weight you are working towards. GymDay only uses it to say when you would get there at your pace.</p>
     <div class="row mt12" style="gap:10px"><input class="input grow" id="goalKgIn" type="number" inputmode="decimal" step="any" placeholder="Goal in ${A.unit()}" value="${g > 0 ? g : ''}"><button class="btn primary" data-act="goalKgSave">Save</button></div>${g > 0 ? `<button class="btn ghost block mt12" data-act="goalKgDel">Remove the goal</button>` : ''}`, sh => { const i = sh.querySelector('#goalKgIn'); if (i) setTimeout(() => i.focus(), 200); }); };
   ACT.goalKgSave = () => { const v = num(($('#goalKgIn') || {}).value), lb = A.unit() === 'lb'; if (!(v >= (lb ? 55 : 25) && v <= (lb ? 550 : 250))) { window.toast('Type the weight you are aiming for'); return; } st().goalKg = Math.round(v * 10) / 10; S.save(true); A.closeSheet(); A.rerender(); window.toast('Goal weight saved'); };
-  ACT.goalKgDel = () => { delete st().goalKg; S.save(true); A.closeSheet(); A.rerender(); window.toast('Goal weight removed'); };
+  ACT.goalKgDel = () => {
+    const was = st().goalKg; delete st().goalKg; S.save(true); A.closeSheet(); A.rerender();
+    const back = () => { if (st().goalKg == null && was != null) { st().goalKg = was; S.save(true); A.rerender(); } };      // 1.62 (12): with a way back
+    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Goal weight removed', back); else window.toast('Goal weight removed');
+  };
 
   // ---------------- where they show ----------------
   const I = window.Insights;
@@ -19568,7 +20878,591 @@ try {
   window.SettingsRows.push(() => `<div class="row" style="padding:6px 0"><div class="grow">Patterns<div class="xs dim">Spots things in your log that are easy to miss, like protein dropping at weekends or a lift going up, with the numbers behind each</div></div><input type="checkbox" data-bind="optPatterns" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>`);
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optPatterns') { st().patterns = t.checked; memo = null; S.save(true); window.toast(t.checked ? 'Patterns are on' : 'Patterns are off'); } });
 
-  window.Patterns = { all, slope, weightEta, weightLine, liftEta, liftLine, homeCard, foodDays };
+  window.Patterns = { all, slope, weightEta, weightLine, liftEta, liftLine, liftRange, homeCard, foodDays, shiftOf, trainChange, CHANGES };
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== weeksim.js ==== */
+try {
+/* GymDay 1.63 (29) Try a week: lay your days out over Monday to Sunday and see, before anything is saved, how many sets each body part
+   gets in the week and how rested each training day would be.
+   - Sets are counted as the Muscles page counts them (a full set for each body part an exercise is for, half for each that helps; planned
+     sets, 3 when none is set) against the person's own weekly targets (Plus.setsGoal).
+   - Rest is the Recovery rule of progress.js (8 hard sets tire a part fully; it is back after 48 to 72 hours) on the planned workouts: each
+     one at the person's usual start time (the middle of the last 10; 18:00 with none), lasting their usual time, every planned set done,
+     no sleep or food factor. The week is run twice and the second shown, so Monday feels last week's weekend.
+   - Nothing is saved until "Use this week" (settings.week and settings.schedule, with Undo).
+   WeekSim.run(plan, opts) is a plain function (plan = 7 day ids or days, Monday first, '' for rest); WeekSim.recAt is the same maths as
+   Progress.recovery for a list of workouts, so a test can hold the two together. */
+(function () {
+  'use strict';
+  const A = window.App, S = window.Store, I = window.Insights, F = window.BodyFig;
+  if (!A || !A.VIEWS || !S || !I || !F || !I.partsOf || !I.exAreas) return;
+  const { esc, ACT, VIEWS, $ } = A, D = S.data, toast = m => window.toast(m);
+  const DAY = 86400000, HOUR = 3600000, MIN = 60000;
+  const on = () => window.__v163 !== false;
+  const WDN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], WDS = WDN.map(n => n.slice(0, 3));
+  const dow = slot => (slot + 1) % 7;                              // slot 0 is Monday (getDay 1) … slot 6 is Sunday (getDay 0)
+  const BODY0 = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Core', 'Quads', 'Hamstrings', 'Glutes', 'Calves'];
+  const bodyList = () => (window.Plus && window.Plus.SG_BODY && window.Plus.SG_BODY.length ? window.Plus.SG_BODY : BODY0);
+  const goalOf = g => (window.Plus && window.Plus.setsGoal ? window.Plus.setsGoal(g) : 10);
+  const capOf = g => Math.max(20, goalOf(g) + 10);                // as the Muscles page: over this is "over 20" (or over your target + 10)
+  const whole = v => (v > 0 && v < 0.5 ? '<1' : String(Math.round(v)));
+  const setWord = w => (w === '1' || w === '<1' ? 'set' : 'sets');
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const nOf = it => Math.max(1, +it.sets || 3);                    // planned sets (progress.js dayRest counts the same)
+  const dayObj = x => (x && typeof x === 'object' ? x : x ? S.getDay(x) : null);
+  const dayList = () => (D.days || []).filter(d => d && d.id);
+  const clock = m => (A.clockOf ? A.clockOf(Math.floor(m / 60), m % 60) : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);          // the app's own 12 or 24 hour clock
+  const recLevel = p => (p >= 100 ? 'rc-g' : p >= 65 ? 'rc-b' : p >= 35 ? 'rc-y' : 'rc-r');          // as the Recovery screen: green, blue, yellow, red
+
+  // =====================================================================================================
+  // The numbers
+  // =====================================================================================================
+  // Planned sets per body part for a list of days (the Muscles page's counting, as if every planned set is done)
+  function setsOf(days) {
+    const sets = {}; bodyList().forEach(g => { sets[g] = 0; });
+    for (const d of days) for (const it of (d.items || [])) {
+      const ex = S.getEx(it.ex); if (!ex) continue;
+      const n = nOf(it), p = I.partsOf(ex);
+      p.main.forEach(g => { if (g in sets) sets[g] += n; });
+      p.help.forEach(g => { if (g in sets) sets[g] += n / 2; });
+    }
+    return sets;
+  }
+  // The Recovery rule (progress.js recovery(): same filter, same load, same hours, same rounding) on planned workouts:
+  // list = [{ start, end, items: [{ ex, n }] }]; k = how fast parts come back (1 = usual). Returns how recovered each part is just then.
+  function recAt(now, list, k, areas) {
+    k = k > 0 ? k : 1; areas = areas || (ex => I.exAreas(ex));
+    const fat = {}, left = {}; F.AREAS.forEach(a => { fat[a.id] = 0; left[a.id] = 0; });
+    for (const w of list) {
+      const end = w.end || w.start;
+      if (!(end > now - 5 * DAY && w.start <= now)) continue;
+      const sets = {};
+      for (const it of w.items) { const ex = S.getEx(it.ex); if (!ex || !(it.n > 0)) continue; const p = areas(ex); for (const a of Object.keys(p.lv)) sets[a] = (sets[a] || 0) + it.n * p.w(a); }
+      const h = Math.max(0, (now - end) / HOUR);
+      for (const a of Object.keys(sets)) { const load = Math.min(1, sets[a] / 8), T = (48 + 24 * load) / k; if (h < T) { fat[a] += load * (1 - h / T); left[a] = Math.max(left[a], T - h); } }
+    }
+    const rec = {}; F.AREAS.forEach(a => { rec[a.id] = Math.round((1 - Math.min(1, fat[a.id])) * 20) * 5; });
+    return { rec, left };
+  }
+  // which earlier workout tires part `a` the most just before `now`
+  function causeOf(now, list, a, k, areas) {
+    let best = null;
+    for (const w of list) {
+      const end = w.end || w.start; if (!(end > now - 5 * DAY && w.start <= now)) continue;
+      let sets = 0;
+      for (const it of w.items) { const ex = S.getEx(it.ex); if (!ex || !(it.n > 0)) continue; const p = areas(ex); if (a in p.lv) sets += it.n * p.w(a); }
+      if (!sets) continue;
+      const load = Math.min(1, sets / 8), T = (48 + 24 * load) / k, h = Math.max(0, (now - end) / HOUR); if (h >= T) continue;
+      const c = load * (1 - h / T);
+      if (!best || c > best.c + 1e-9 || (Math.abs(c - best.c) <= 1e-9 && w.start > best.w.start)) best = { w, c };
+    }
+    return best && best.w;
+  }
+  // the person's usual start time and length of a workout: the middle of their last 10 (18:00 and an hour with none)
+  function usual() {
+    const last = (D.sessions || []).filter(s => s && s.start).slice().sort((a, b) => b.start - a.start).slice(0, 10);
+    if (!last.length) return { startMin: 18 * 60, lenMin: 60, n: 0 };
+    const med = a => { a = a.slice().sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+    const starts = last.map(s => { const d = new Date(s.start); return d.getHours() * 60 + d.getMinutes(); });
+    const lens = last.filter(s => s.end > s.start).map(s => (s.end - s.start) / MIN);
+    return { startMin: Math.round(med(starts)), lenMin: lens.length ? Math.max(20, Math.min(180, Math.round(med(lens)))) : 60, n: last.length };
+  }
+  // one planned workout seen from just before it starts: how rested its day is (as dayRest on the Recovery screen: what its exercises
+  // are for, weighted by planned sets), its most tired body part, and which earlier day tired it
+  function measure(wk, r, list, k, areas) {
+    let sum = 0, wt = 0, sets = 0; const gs = [], gw = {};
+    for (const it of wk.items) {
+      const ex = S.getEx(it.ex); if (!ex) continue; sets += it.n;
+      areas(ex).main.forEach(a => { sum += r.rec[a] * it.n; wt += it.n; const g = F.group(a); if (g) { if (!gs.includes(g)) gs.push(g); gw[g] = (gw[g] || 0) + it.n; } });
+    }
+    const pct = wt ? Math.round(sum / wt) : null; let tired = null, from = null;
+    if (pct != null) {
+      for (const g of gs) {
+        let lo = 100, at = null; F.PARTS.forEach(id => { if (F.group(id) === g && r.rec[id] < lo) { lo = r.rec[id]; at = id; } });
+        if (lo < 100 && (!tired || lo < tired.pct || (lo === tired.pct && gw[g] > gw[tired.g]))) tired = { g, pct: lo, at };
+      }
+      if (tired) { const c = causeOf(wk.start, list, tired.at, k, areas); if (c) from = { slot: c.slot, id: c.d.id, name: c.d.name, days: Math.round((wk.start - c.start) / DAY) }; }
+    }
+    return { slot: wk.slot, id: wk.d.id, name: wk.d.name, sets, pct, tired: tired ? { g: tired.g, pct: tired.pct } : null, from };
+  }
+  // plan = seven day ids (or days), Monday first, '' or null for rest. Returns the second of two runs of the week.
+  function run(plan, o) {
+    o = o || {}; plan = plan || [];
+    const u = usual(), startMin = o.startMin != null ? o.startMin : u.startMin, lenMin = o.lenMin != null ? o.lenMin : u.lenMin, k = o.k > 0 ? o.k : 1;
+    const base = o.base != null ? o.base : A.weekStartOf(Date.now()), memo = new Map();
+    const areas = ex => { let p = memo.get(ex.id); if (!p) { p = I.exAreas(ex); memo.set(ex.id, p); } return p; };
+    const days = [0, 1, 2, 3, 4, 5, 6].map(s => dayObj(plan[s])), list = [], out = [];
+    for (let w = 0; w < 2; w++) days.forEach((d, slot) => {
+      if (!d) return;
+      const start = base + (w * 7 + slot) * DAY + startMin * MIN;
+      const wk = { slot, d, start, end: start + lenMin * MIN, items: (d.items || []).map(it => ({ ex: it.ex, n: nOf(it) })) };
+      if (w === 1) out.push(measure(wk, recAt(start, list, k, areas), list, k, areas));
+      list.push(wk);
+    });
+    const real = days.filter(Boolean), pcts = out.map(x => x.pct).filter(x => x != null);
+    return { days: out, sets: setsOf(real), min: pcts.length ? Math.min(...pcts) : null, sum: pcts.reduce((a, b) => a + b, 0), startMin, lenMin, n: real.length };
+  }
+  // =====================================================================================================
+  // One line of advice
+  // =====================================================================================================
+  const gapWord = n => ({ 1: 'one day', 2: 'two days', 3: 'three days' }[n] || plural(n, 'day'));
+  function advice(plan, res, o) {
+    if (!res.n) return null;
+    const low = res.days.filter(x => x.pct != null && x.pct < 65).sort((a, b) => a.pct - b.pct || a.slot - b.slot)[0];
+    if (low) {
+      // swap the day with another weekday: the swap that leaves the most tired training day the least tired (then the best total, then the nearest weekday)
+      let best = null;
+      for (let j = 0; j < 7; j++) {
+        if (j === low.slot) continue;
+        const p2 = plan.slice(); p2[low.slot] = plan[j]; p2[j] = plan[low.slot];
+        const r2 = run(p2, o); if (r2.min == null) continue;
+        if (!best || r2.min > best.min || (r2.min === best.min && (r2.sum > best.sum || (r2.sum === best.sum && Math.abs(j - low.slot) < Math.abs(best.j - low.slot))))) best = { j, min: r2.min, sum: r2.sum };
+      }
+      if (best && (best.min >= 65 || best.min >= res.min + 10)) {
+        const there = dayObj(plan[best.j]);
+        const lead = low.from ? `${low.name} comes ${gapWord(low.from.days)} after ${low.from.name}` : `${low.name} starts at ${low.pct}% rested`;
+        return { kind: 'swap', a: low.slot, b: best.j, text: `${lead}: ${there ? 'swap it with' : 'move it to'} ${WDN[best.j]}?` };
+      }
+      return { kind: 'rest', slot: low.slot, text: `${low.name} starts at ${low.pct}% rested${low.tired ? ` (${low.tired.g} ${low.tired.pct}%)` : ''}: a rest day before it would help.` };
+    }
+    // a body part under its target (one the person cares about: it has sets in the plan, was trained in the last 4 weeks, or has a target of their own)
+    const own = D.settings.setsGoal || {};
+    let recent = {}; try { recent = I.muscleStats(Date.now() - 28 * DAY, Date.now() + DAY).sets || {}; } catch (e) { }
+    const cand = bodyList().filter(g => (res.sets[g] || 0) < goalOf(g) && ((res.sets[g] || 0) > 0 || recent[g] > 0 || +own[g] >= 2))
+      .sort((a, b) => (goalOf(b) - res.sets[b]) - (goalOf(a) - res.sets[a]))[0];
+    if (cand) {
+      const v = res.sets[cand] || 0, w = whole(v), verb = /s$/.test(cand) ? 'get' : 'gets';
+      return { kind: 'sets', part: cand, text: v === 0 ? `${cand} ${verb} no sets a week: add an exercise or a day.` : `${cand} ${verb} ${w} ${setWord(w)} a week: add sets or a day.` };
+    }
+    return { kind: 'ok', text: 'Every training day starts at least 65% rested.' };
+  }
+  // =====================================================================================================
+  // The page
+  // =====================================================================================================
+  let sim = null;            // { plan: [7 ids], start: [7 ids], moved: [slots] } while the page is open; nothing here is saved
+  let dragged = false;       // a press-and-hold drag has just ended: the click that follows is not a tap
+  // where it starts: the weekly schedule, else the order of the last 7 days (each workout on its weekday), else empty
+  function startPlan() {
+    const wk = D.settings.week || {}, out = ['', '', '', '', '', '', ''];
+    let any = false; for (let s = 0; s < 7; s++) { const id = wk[dow(s)]; if (id && S.getDay(id)) { out[s] = id; any = true; } }
+    if (any) return out;
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0); const from = t0.getTime() - 6 * DAY, to = t0.getTime() + DAY;
+    for (const s of (D.sessions || []).slice().sort((a, b) => a.start - b.start)) {
+      if (!(s.start >= from && s.start < to) || !s.dayId || !S.getDay(s.dayId)) continue;
+      const slot = (new Date(s.start).getDay() + 6) % 7; if (!out[slot]) out[slot] = s.dayId;
+    }
+    return out;
+  }
+  const fresh = () => { const p = startPlan(); return { plan: p.slice(), start: p.slice(), moved: [] }; };
+  const daySets = d => (d.items || []).reduce((a, it) => a + (S.getEx(it.ex) ? nOf(it) : 0), 0);
+  const dayCount = d => (d.items || []).filter(it => S.getEx(it.ex)).length;
+
+  function slotHtml(s) {
+    const d = sim.plan[s] && S.getDay(sim.plan[s]), mv = sim.moved.includes(s);
+    return `<div class="ws-slot ${d ? 'ws-has' : 'ws-off'}${mv ? ' ws-moved' : ''}" role="button" tabindex="0" data-act="wsPick" data-slot="${s}" aria-label="${WDN[s]}: ${d ? esc(d.name) : 'Rest'}. Tap to change${d ? ', press and hold to move it' : ''}.">
+      <span class="ws-wd">${WDS[s]}</span><span class="ws-nm">${d ? esc(d.name) : 'Rest'}</span>${d ? `<span class="ws-end"><span class="ws-n">${plural(daySets(d), 'set')}</span><span class="ws-grip" aria-hidden="true">≡</span></span>` : ''}</div>`;
+  }
+  function setsHtml(res) {
+    const list = bodyList(), SC = Math.max(25, ...list.map(capOf), ...list.map(g => res.sets[g] || 0));
+    const own = !!(window.Plus && window.Plus.customGoals && window.Plus.customGoals());
+    return list.map(g => {
+      const v = res.sets[g] || 0, gl = goalOf(g), cap = capOf(g), z = v > cap ? 'hi' : v >= gl ? 'ok' : 'lo';
+      const note = z === 'ok' ? (gl === 10 ? 'in 10–20 ✓' : `your ${gl} ✓`) : z === 'hi' ? `over ${cap}` : `${whole(gl - v)} short`;
+      return `<div class="ws-row" data-g="${esc(g)}" data-z="${z}"><div class="row"><span class="nm grow">${esc(g)}</span><span class="ws-t ws-${z}">${note}</span><span class="n">${whole(v)}</span></div>
+        <div class="ws-bar"><i style="left:${(gl * 100 / SC).toFixed(2)}%;width:${((cap - gl) * 100 / SC).toFixed(2)}%"></i><b class="ws-${z}" style="width:${Math.min(100, v / SC * 100).toFixed(1)}%"></b></div></div>`;
+    }).join('') + `<p class="xs dim mt8">Planned sets, counted as on the Muscles page: a full set for each body part an exercise is for, half for each that helps. ${own ? 'The band is your own target.' : 'The band is 10 to 20 sets.'} <button class="linkish" data-act="setsGoalOpen">Your targets</button></p>`;
+  }
+  function restHtml(res) {
+    const rows = res.days.map(x => {
+      if (x.pct == null) return `<div class="ws-rest" data-slot="${x.slot}"><div class="row"><span class="grow"><b>${WDS[x.slot]}</b> · ${esc(x.name)}</span><span class="xs muted">no exercises yet</span></div></div>`;
+      const lv = recLevel(x.pct);
+      const why = x.pct >= 100 || !x.tired ? 'Fully rested' : `Most tired: ${esc(x.tired.g)} ${x.tired.pct}%${x.from ? ` · ${esc(x.from.name)}, ${plural(x.from.days, 'day')} before` : ''}`;
+      return `<div class="ws-rest" data-slot="${x.slot}" data-lv="${lv}"><div class="row"><span class="grow"><b>${WDS[x.slot]}</b> · ${esc(x.name)}</span><span class="small rc-t ${lv}">${x.pct}%</span></div>
+        <div class="bar mt4 ${lv}"><div style="width:${x.pct}%"></div></div><div class="xs muted mt4">${why}</div></div>`;
+    }).join('');
+    return rows + `<p class="xs dim mt8">Worked out with the Recovery rule: each workout starts at ${esc(clock(res.startMin))} (your usual time) and lasts ${esc(A.fmtDur ? A.fmtDur(res.lenMin * MIN) : res.lenMin + ' min')}, and every planned set gets done. Sleep and food are not counted, so a real day can come out a little lower.</p>`;
+  }
+  function body() {
+    if (!dayList().length) return `<div class="card ws-none" id="wsNone"><h3>Make a day first</h3><p class="small muted mt4">A day is your list of exercises, like Push day or Leg day. Once you have one or two, you can lay them out over the week here and see what the week would do.</p><button class="btn primary mt12" data-act="newDay">Create a day</button></div>`;
+    const res = run(sim.plan), adv = advice(sim.plan, res);
+    let h = `<div class="card ws-plan"><div class="ws-slots" id="wsSlots" role="group" aria-label="Your week">${[0, 1, 2, 3, 4, 5, 6].map(slotHtml).join('')}</div>
+      <p class="xs dim mt8">Tap a day to change it. Press and hold a day, then drag it onto another weekday to swap them.</p></div>`;
+    if (!res.n) h += `<div class="card"><p class="small muted">Give the weekdays you train a day. The sets each body part gets and how rested you would be show up here.</p></div>`;
+    else {
+      h += `<div class="card ws-sets" id="wsSets"><h3>Sets a week</h3>${setsHtml(res)}</div>
+        <div class="card" id="wsRest"><h3>How rested you'd be</h3><p class="xs dim mb8">Just before each training day.</p>${restHtml(res)}</div>
+        <div class="card ws-adv" id="wsAdvice" data-kind="${adv.kind}"><div class="row"><div class="grow small">${esc(adv.text)}</div>${adv.kind === 'swap' ? `<button class="btn sm primary" data-act="wsTry" data-a="${adv.a}" data-b="${adv.b}">Try it</button>` : ''}</div></div>`;
+    }
+    return h + `<div class="row ws-foot mt12"><button class="btn" data-act="wsReset">Start over</button><button class="btn primary grow" data-act="wsUse" ${res.n ? '' : 'disabled'}>Use this week</button></div>
+      <p class="xs dim mt8">Nothing is saved until you press Use this week. It sets your weekly schedule and switches it on.</p>`;
+  }
+  function refresh(say) {
+    const el = $('#wsBody'); if (!el || !sim) return;
+    el.innerHTML = body();
+    const live = $('#wsLive'); if (live && say) live.textContent = say;
+  }
+  function chooseHtml(slot) {
+    const cur = sim.plan[slot] || '';
+    const row = (id, title, sub) => `<div class="list-item ws-opt${cur === id ? ' ws-cur' : ''}" role="button" tabindex="0" data-act="wsSet" data-slot="${slot}" data-id="${esc(id)}" aria-pressed="${cur === id}"><div class="grow" style="min-width:0"><div class="ellipsis" style="font-weight:600">${title}</div><div class="xs muted">${sub}</div></div>${cur === id ? '<span class="ws-tick" aria-hidden="true">✓</span>' : ''}</div>`;
+    return `<h2>${WDN[slot]}</h2>${row('', 'Rest', 'No workout')}${dayList().map(d => row(d.id, esc(d.name), `${plural(dayCount(d), 'exercise')} · ${plural(daySets(d), 'set')}`)).join('')}<button class="btn block mt12" data-act="closeSheet">Close</button>`;
+  }
+  const nameAt = s => { const d = sim.plan[s] && S.getDay(sim.plan[s]); return d ? d.name : 'Rest'; };
+  function swap(a, b, say) {
+    const p = sim.plan, t = p[a]; p[a] = p[b]; p[b] = t; sim.moved = [a, b];
+    refresh(say || `${nameAt(a)} on ${WDN[a]}, ${nameAt(b)} on ${WDN[b]}`);
+  }
+  VIEWS.weeksim = {
+    html() {
+      if (!sim) sim = fresh();
+      return `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Try a week</h1><div class="sub">See the week before you train it</div></div></div>
+        <div id="wsBody">${body()}</div><div class="sr-only" role="status" aria-live="polite" id="wsLive"></div>`;
+    },
+    mount() { wire(); },
+    leave() { sim = null; dragged = false; }
+  };
+  ACT.weekSimOpen = () => { sim = null; A.go('weeksim'); };
+  ACT.wsPick = el => { if (!sim || dragged) return; const s = +el.dataset.slot; if (s >= 0 && s < 7) A.openSheet(chooseHtml(s)); };
+  ACT.wsSet = el => {
+    if (!sim) return; const s = +el.dataset.slot, id = el.dataset.id || '';
+    if (!(s >= 0 && s < 7) || (id && !S.getDay(id))) return;
+    if ((sim.plan[s] || '') === id) { A.closeSheet(); return; }                       // the same choice again changes nothing
+    sim.plan[s] = id; sim.moved = [s]; A.closeSheet(); refresh(`${WDN[s]}: ${nameAt(s)}`);
+  };
+  ACT.wsTry = el => {
+    if (!sim) return; const a = +el.dataset.a, b = +el.dataset.b; if (!(a >= 0 && a < 7 && b >= 0 && b < 7) || a === b) return;
+    const name = nameAt(a); swap(a, b); toast(`${name} is on ${WDN[b]} now`);
+  };
+  ACT.wsReset = () => { if (!sim) return; sim.plan = sim.start.slice(); sim.moved = []; refresh('Back to where you started'); };
+  ACT.wsUse = () => {
+    if (!sim || !sim.plan.some(id => id && S.getDay(id))) return;
+    const st = D.settings, had = Object.prototype.hasOwnProperty.call(st, 'week'), old = had ? JSON.parse(JSON.stringify(st.week)) : null, sched = st.schedule;
+    const wk = {}; sim.plan.forEach((id, s) => { if (id && S.getDay(id)) wk[dow(s)] = id; });
+    const changed = () => { S.save(true); if (window.Native && window.Native.changed) window.Native.changed(); };
+    st.week = wk; st.schedule = true; changed();
+    const n = Object.keys(wk).length, msg = `Your weekly schedule is set: ${plural(n, 'training day')}`;
+    A.back();
+    const undoFn = () => {
+      if (had) st.week = old; else delete st.week;
+      if (sched === undefined) delete st.schedule; else st.schedule = sched;
+      changed(); A.rerender(); toast('Your old schedule is back');
+    };
+    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast(msg, undoFn); else toast(msg);
+  };
+
+  // Press and hold a day, then drag it onto another weekday: they swap. A tap (no hold) opens the choice. Scrolling works until the hold.
+  function wire() {
+    const root = $('#wsBody'); if (!root || root.dataset.ws) return; root.dataset.ws = '1';
+    let g = null, hold = 0;
+    const rows = () => [...root.querySelectorAll('.ws-slot')];
+    const stop = () => { clearTimeout(hold); hold = 0; };
+    const lift = () => {
+      if (!g || g.on || !document.body.contains(g.row)) return;
+      g.on = true; dragged = true; g.rows = rows(); g.rects = g.rows.map(r => r.getBoundingClientRect());
+      try { g.row.setPointerCapture(g.id); } catch (e) { }
+      g.row.classList.add('ws-lift'); root.classList.add('ws-dragging');
+      if (S.isAndroid && window.Android && window.Android.vibrate) { try { window.Android.vibrate(15); } catch (e) { } }
+    };
+    const clear = () => { root.classList.remove('ws-dragging'); rows().forEach(r => { r.classList.remove('ws-lift', 'ws-over'); r.style.transform = ''; }); };
+    root.addEventListener('pointerdown', e => {
+      if (g || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      const row = e.target.closest ? e.target.closest('.ws-slot.ws-has') : null; if (!row) return;
+      g = { row, from: +row.dataset.slot, to: +row.dataset.slot, id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false };
+      stop(); hold = setTimeout(lift, 380);
+    });
+    root.addEventListener('pointermove', e => {
+      if (!g || e.pointerId !== g.id) return;
+      if (!g.on) { if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 10) { stop(); g = null; } return; }       // moved before the hold: it is a scroll
+      e.preventDefault();
+      g.row.style.transform = `translateY(${e.clientY - g.y0}px)`;
+      const y = e.clientY, last = g.rects.length - 1; let to = g.from;
+      g.rects.forEach((r, i) => { if (y >= r.top && y < r.bottom) to = i; });
+      if (y < g.rects[0].top) to = 0; else if (y >= g.rects[last].bottom) to = last;
+      if (to !== g.to) { g.to = to; g.rows.forEach((r, i) => r.classList.toggle('ws-over', i === to && i !== g.from)); }
+    });
+    root.addEventListener('pointerup', e => {
+      if (!g || e.pointerId !== g.id) return;
+      stop(); const d = g; g = null; if (!d.on) return;                      // a tap: the click that follows opens the choice
+      clear(); setTimeout(() => { dragged = false; }, 400);                 // the click that follows a drag is not a tap
+      if (d.to !== d.from) swap(d.from, d.to); else refresh();
+    });
+    root.addEventListener('pointercancel', e => {
+      if (!g || e.pointerId !== g.id) return;
+      stop(); const on = g.on; g = null; if (on) { clear(); setTimeout(() => { dragged = false; }, 400); refresh(); }
+    });
+    root.addEventListener('touchmove', e => { if (g && g.on && e.cancelable) e.preventDefault(); }, { passive: false });
+    root.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.ws-slot')) e.preventDefault(); });
+    root.addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault(); } }, true);
+  }
+
+  // =====================================================================================================
+  // Ways in: Settings → More features → Weekly schedule (insights.js draws the link), the Muscles page, Find
+  // =====================================================================================================
+  const mh = VIEWS.muscles && VIEWS.muscles.html;
+  if (mh) VIEWS.muscles.html = function () {
+    const h = mh.apply(this, arguments);
+    return on() ? h + `<div class="card tap ws-link" data-act="weekSimOpen" role="button" tabindex="0"><div class="row"><div class="grow"><div class="title">Try a week</div><div class="xs muted mt4">Lay your days out over Monday to Sunday and see these numbers, and how rested you would be, before you train it.</div></div><span class="dim" aria-hidden="true">›</span></div></div>` : h;
+  };
+  window.WeekSim = { run, recAt, setsOf, advice, usual, startPlan, WDN };
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== recap.js ==== */
+try {
+/* GymDay 1.63 (18) Week recap: one page for a Monday-to-Sunday week, all worked out on the phone from what is logged.
+   Training (workouts, gym time, sets, weight lifted, the weekly goal and its streak), up to 3 new bests, the body parts with the most sets and
+   the ones skipped (counted as the Muscles page counts), sleep, food and steps (counted as Daily's range words count them), arrows against the
+   week before, and "One thing for next week". Where it shows: a card on Today from Sunday 17:00 to the end of Monday (M.recapSeen puts it
+   away for that week), a tile in History → Progress, a chip on Insights. "Share to a club" posts one line of training to a club's chat
+   (Cloud.clubs.chatSend, with Undo = chatDelete): never food, sleep or body weight.
+   The page is VIEWS.weekrecap (VIEWS.recap is the monthly "This month" page). WeekRecap.weekOf(w0) is a plain function so a test can hold
+   the numbers against the log. */
+(function () {
+  'use strict';
+  const A = window.App, S = window.Store;
+  if (!A || !A.VIEWS || !S) return;
+  const { esc, ACT, VIEWS, $ } = A, D = S.data, M = S.meta, st = () => D.settings, toast = m => window.toast(m);
+  const on = () => window.__v163 !== false;
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], WDS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const MIN = 60000;
+  const plus = (t0, n) => { const d = new Date(t0); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime(); };
+  const dm = t => { const d = new Date(t); return `${d.getDate()} ${MON[d.getMonth()]}`; };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const whole = v => (v > 0 && v < 0.5 ? '<1' : String(Math.round(v)));
+  const n0 = v => Math.round(v || 0).toLocaleString('en-US');
+  const hm = m => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? `${h} h${r ? ' ' + r + ' min' : ''}` : `${r} min`; };
+  const gymOn = () => !window.Use || !window.Use.gym || window.Use.gym();
+  const foodOn = () => { const C = window.Calories; return !!(C && C.on && C.on()); };
+  const BODY0 = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Core', 'Quads', 'Hamstrings', 'Glutes', 'Calves'];
+  const bodyList = () => (window.Plus && window.Plus.SG_BODY && window.Plus.SG_BODY.length ? window.Plus.SG_BODY : BODY0);
+  const goalNow = () => (st().weekGoal == null ? 3 : +st().weekGoal || 0);
+  const KINDS = ['Heaviest weight', 'Strongest set', 'Most lifted in one workout'];
+  const C = () => window.Cloud;
+  const signed = () => { const c = C(); return !!(c && c.configured && c.signedIn && c.signedIn()); };
+
+  // ------------------------------------------------------------------------------------------------ the numbers of one week
+  // the week that starts on Monday w0: everything the page and the card need
+  function weekOf(w0) {
+    const w1 = plus(w0, 7), now = Date.now(), I = window.Insights, Dl = window.Daily;
+    const ss = D.sessions.filter(s => s.start >= w0 && s.start < w1).sort((a, b) => a.start - b.start);
+    let ms = 0, sets = 0, vol = 0;
+    for (const s of ss) {
+      ms += S.gymMs(s);
+      for (const it of (s.items || [])) {
+        if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue;
+        const done = (it.sets || []).filter(x => x.done); if (!done.length) continue;
+        sets += done.length; if (ex.track !== 'time') vol += done.reduce((t, x) => t + S.volOf(ex, x, s.start), 0);
+      }
+    }
+    const goal = goalNow(), done = A.doneIn ? A.doneIn(w0, w1) : ss.length;
+    let streak = 0;
+    if (goal && done >= goal) { streak = 1; for (let b = 1; b < 520; b++) { if (A.doneIn(A.weekStartOf(w0, b), A.weekStartOf(w0, b - 1)) >= goal) streak++; else break; } }
+    // new bests: one a body of work, the best kind first, the latest first; at most 3
+    const byEx = {};
+    for (const s of ss) for (const p of (s.prs || [])) {
+      const ex = S.getEx(p.ex); if (!ex || !p.text) continue; const k = KINDS.indexOf(p.kind); if (k < 0) continue;
+      const cur = byEx[p.ex]; if (!cur || k < cur.k || (k === cur.k && s.start >= cur.t)) byEx[p.ex] = { ex, kind: p.kind, k, text: String(p.text), t: s.start };
+    }
+    // the saved words are "62.5 kg (was 60)" or "62.5 × 6 (was 60 × 6)": both halves get the unit
+    const unitize = t => (/^[\d.,]+(\s*×\s*[\d.,]+)?$/.test(t) ? t.replace(/^([\d.,]+)/, `$1 ${A.unit()}`) : t);
+    const recs = Object.values(byEx).sort((a, b) => a.k - b.k || b.t - a.t).slice(0, 3).map(r => {
+      const now_ = r.text.replace(/\s*\(was [^)]*\)\s*$/, '').trim(), was = ((r.text.match(/\(was ([^)]*)\)\s*$/) || [])[1] || '').trim();
+      return Object.assign(r, { now: unitize(now_), was: unitize(was) });
+    });
+    // muscles: counted as the Muscles page counts them
+    const groups = bodyList(); let mu = null, top = [], skipped = [];
+    if (I && I.muscleStats) {
+      mu = I.muscleStats(w0, w1).sets; const before = I.muscleStats(plus(w0, -28), w0).sets;
+      top = groups.filter(g => mu[g] >= 0.5).sort((a, b) => mu[b] - mu[a] || groups.indexOf(a) - groups.indexOf(b)).slice(0, 2).map(g => ({ g, n: mu[g] }));
+      skipped = groups.filter(g => !(mu[g] > 0) && before[g] >= 1).sort((a, b) => before[b] - before[a] || groups.indexOf(a) - groups.indexOf(b)).map(g => ({ g, before: before[g] }));
+    }
+    // sleep, food and steps: the same counting as Daily's range words
+    let rs = null;
+    if (Dl && Dl.facts && Dl.rangeStats) { const days = []; for (let i = 0; i < 7; i++) days.push(Dl.facts(plus(w0, i), true)); rs = Dl.rangeStats(days); }
+    const ready = now >= plus(w0, 6) + 17 * 3600000;          // from Sunday 17:00 the week can be looked back on
+    return { w0, w1, n: ss.length, ms, sets, vol, goal, done, streak, recs, groups, mu, top, skipped, rs, ready, over: now >= w1, ss };
+  }
+
+  // ------------------------------------------------------------------------------------------------ "One thing for next week"
+  const missed = (w0, goal) => goal > 0 && A.doneIn(w0, plus(w0, 7)) < goal;
+  function tipOf(d, p) {
+    const rs = d.rs, lc = x => x.toLowerCase();
+    if (d.skipped.length) {
+      const g = d.skipped[0].g, go = ACT.openBalance ? ['Balance my week', 'openBalance'] : ACT.openMuscles ? ['Open Muscles', 'openMuscles'] : null;
+      return { id: 'skip', text: `Add a few sets for ${lc(g)}: none this week, after ${whole(d.skipped[0].before)} in the 4 weeks before.`, go };
+    }
+    if (rs && rs.nights >= 3 && rs.sleep <= rs.need * 60 - 30)
+      return { id: 'sleep', text: `You slept about ${hm(rs.sleep)} a night, ${hm(rs.need * 60 - rs.sleep)} under the ${rs.need} h you need. An earlier night or two would help.`, go: ACT.openRecovery ? ['Sleep & heart', 'openRecovery'] : null };
+    if (rs && foodOn() && rs.withP >= 3 && rs.hitP * 2 < rs.withP)
+      return { id: 'protein', text: `Your protein target was reached on ${rs.hitP} of ${rs.withP} days you logged. Add a protein food to the meals you eat most.`, go: ACT.kcWhatNow ? ['What should I eat?', 'kcWhatNow'] : null };
+    if (d.goal > 0 && missed(d.w0, d.goal) && missed(plus(d.w0, -7), d.goal))
+      return { id: 'goal', text: d.goal > 1 ? `The weekly goal of ${d.goal} was missed two weeks running. Try ${d.goal - 1} a week for a few weeks, then build back up.` : 'The weekly goal was missed two weeks running. Pick the day that suits you best and put it in your plan.', go: ACT.goalEdit ? ['Change goal', 'goalEdit'] : null };
+    return { id: 'keep', text: 'Keep doing what you are doing.', go: null };
+  }
+
+  // ------------------------------------------------------------------------------------------------ what a club sees: training only
+  const clean = s => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return Array.from(t).length > 40 ? Array.from(t).slice(0, 39).join('') + '…' : t; };
+  function shareText(d) {
+    const parts = [`My week: ${plural(d.n, 'workout')}${d.ms > 0 ? ', ' + A.fmtDur(d.ms) : ''}`];
+    if (d.goal > 0 && d.done >= d.goal) parts.push('goal reached');
+    const nb = d.recs.filter(r => r.kind !== KINDS[2]).map(r => `${clean(r.ex.name)} ${r.now}`);
+    if (nb.length) parts.push('New bests: ' + nb.join(', '));
+    return Array.from(parts.join(' · ') + '.').slice(0, 500).join('');
+  }
+
+  // ------------------------------------------------------------------------------------------------ the page
+  let cur = null;                 // { w0 } while the page is open
+  let clubsCache = null, clubsAsked = false;
+  const firstWeek = () => { let t = Infinity; for (const s of D.sessions) if (s.start < t) t = s.start; return t === Infinity ? null : A.weekStartOf(t); };
+  // the week the page opens on: this week, unless it has no workout yet and last week has
+  function startWeek() {
+    const w = A.weekStartOf(Date.now()), has = a => D.sessions.some(s => s.start >= a && s.start < plus(a, 7));
+    const cw = cardWeek(); if (cw != null) return cw;
+    return !has(w) && has(A.weekStartOf(w, 1)) ? A.weekStartOf(w, 1) : w;
+  }
+  const arrow = (cur_, prev, thr, fmt) => {
+    if (prev == null || cur_ == null) return '';
+    const dif = cur_ - prev, up = dif >= thr, down = dif <= -thr;
+    return `<span class="wr-ar" aria-hidden="true">${up ? '↑' : down ? '↓' : '='}</span><span class="sr-only">, ${up ? 'up from ' + fmt(prev) + ' the week before' : down ? 'down from ' + fmt(prev) + ' the week before' : 'the same as the week before'}</span>`;
+  };
+  // a number stays with its unit when a long time has to wrap: "2 h" / "25 min", never "2 h 25" / "min"
+  const keepUnits = t => String(t).replace(/(\d) (h|min)\b/g, '$1\u00a0$2');
+  const tile = (v, k, extra) => `<div class="stat"><div class="v">${v}${extra || ''}</div><div class="k">${k}</div></div>`;
+  function clubsNow() { const l = window.CloudUI && window.CloudUI.clubs ? window.CloudUI.clubs() : null; return Array.isArray(l) ? l : Array.isArray(clubsCache) ? clubsCache : []; }
+  function canShare(d) { const c = C(), pr = c && c.profile ? c.profile() : null; return !!(signed() && pr && pr.share && pr.share !== 'none' && clubsNow().length && d.n > 0); }
+  function shareRow(d) {
+    return canShare(d) ? `<div class="card wr-share"><button class="btn primary block" data-act="recapShare">Share to a club</button><p class="xs dim mt8">One line about your training goes to the club chat. Never food, sleep or body weight.</p></div>` : '';
+  }
+  function html() {
+    if (!cur) cur = { w0: startWeek() };
+    const w0 = cur.w0, d = weekOf(w0), p = weekOf(plus(w0, -7)), now = Date.now(), isNow = plus(w0, 7) > now, fw = firstWeek();
+    const canBack = fw != null && w0 > fw;
+    // the title, then the two buttons that move between weeks, with words (two chevrons side by side read as one thing, and wrap at big text)
+    let h = `<div class="top"><button class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>Week of ${dm(w0)}</h1><div class="sub">Mon ${dm(w0)} to Sun ${dm(plus(w0, 6))}${d.ready || d.over ? '' : ' · so far'}</div></div></div>
+      <div class="wr-nav"><button class="btn sm" data-act="wrWeek" data-d="-1" ${canBack ? '' : 'disabled'}><span aria-hidden="true">‹</span> Earlier week</button><button class="btn sm" data-act="wrWeek" data-d="1" ${isNow ? 'disabled' : ''}>Later week <span aria-hidden="true">›</span></button></div>`;
+    const rs = d.rs, prs = p.rs;
+    const anySleep = rs && rs.nights > 0, anyFood = rs && foodOn() && rs.fd > 0, anySteps = rs && rs.stp > 0;
+    if (!d.n && !anySleep && !anyFood && !anySteps) return h + `<div class="empty" id="wrEmpty"><div class="big">🗓</div><h2>Nothing logged ${isNow ? 'yet' : 'this week'}</h2><p>${isNow ? 'Finish a workout and this week starts filling in.' : 'No workouts, sleep, food or steps were logged in this week.'}</p></div>`;
+    h += `<div id="wrBody">`;
+    // 1. training
+    if (d.n) {
+      const showA = p.n > 0;
+      h += `<div class="stats" id="wrTrain">${tile(d.n, d.n === 1 ? 'workout' : 'workouts', showA ? arrow(d.n, p.n, 1, String) : '')}${tile(keepUnits(A.fmtDur(d.ms)), 'in the gym', showA ? arrow(d.ms, p.ms, 10 * MIN, A.fmtDur) : '')}</div>
+        <div class="stats">${tile(d.sets, d.sets === 1 ? 'set' : 'sets')}${A.repsOn() && d.vol ? tile(A.fmtBig(d.vol), A.unit() + ' lifted') : ''}</div>`;
+    }
+    if (d.goal > 0 && (d.n || d.done)) {
+      const reached = d.done >= d.goal;
+      h += `<div class="card wr-goal" id="wrGoal"><span aria-hidden="true">${reached ? '🎯' : '🔸'}</span> ${reached ? `Goal of ${d.goal} reached${d.streak > 1 ? `, ${d.streak} weeks in a row` : ''}` : `Goal: ${d.done} of ${d.goal} workouts${d.ready || d.over ? '' : ' so far'}`}</div>`;
+    }
+    // 3. new bests
+    if (d.recs.length) h += `<div class="card" id="wrBests"><h3 class="mb8">New bests</h3>${d.recs.map(r => `<div class="cmp-row"><span class="grow"><span aria-hidden="true">🏆</span> ${esc(r.ex.name)}<span class="xs muted" style="display:block">${esc(r.kind)}</span></span><span style="text-align:right">${esc(r.now)}${r.was ? `<span class="xs muted" style="display:block">was ${esc(r.was)}</span>` : ''}</span></div>`).join('')}</div>`;
+    // 4. muscles
+    if (d.mu && (d.top.length || d.skipped.length)) {
+      h += `<div class="card" id="wrMuscles"><h3 class="mb8">Muscles</h3>`;
+      if (d.top.length) h += `<div class="cmp-row wr-cmp"><span class="grow muted">Most sets</span><span style="text-align:right">${d.top.map(x => `${esc(x.g)} ${whole(x.n)}`).join(' · ')}</span></div>`;
+      if (d.skipped.length) h += `<div class="cmp-row wr-cmp"><span class="grow muted">${d.ready || d.over ? 'Skipped' : 'Not yet this week'}</span><span style="text-align:right">${d.skipped.slice(0, 4).map(x => esc(x.g)).join(', ')}</span></div>`;
+      h += `<p class="xs dim mt8">Counted as the Muscles page counts. Skipped means no set this week after some in the 4 weeks before.</p></div>`;
+    }
+    // 5 to 7. sleep, food, steps
+    const rows = [];
+    if (anySleep) rows.push(['😴', `Slept <b>${hm(rs.sleep)}</b> a night on average: ${rs.enough === rs.nights ? (rs.nights === 1 ? 'enough' : `enough on all ${rs.nights} nights`) : `${rs.enough} of ${plural(rs.nights, 'night')} reached the ${rs.need} h you need`}.${prs && prs.nights >= 3 && rs.nights >= 3 ? arrow(rs.sleep, prs.sleep, 10, hm) : ''}`]);
+    if (anyFood) rows.push(['🍽', `Food logged on <b>${plural(rs.fd, 'day')}</b>${rs.withP ? `; protein target reached on ${rs.hitP} of ${rs.withP}` : ''}.`]);
+    if (anySteps) rows.push(['👟', `About <b>${n0(rs.steps)} steps</b> a day.`]);
+    if (rows.length) h += `<div class="card" id="wrOther"><h3 class="mb8">Away from the gym</h3>${rows.map(r => `<div class="wr-row"><span aria-hidden="true">${r[0]}</span><span class="grow">${r[1]}</span></div>`).join('')}</div>`;
+    // 9. one thing for next week
+    if (d.ready || d.over) {
+      const t = tipOf(d, p);
+      h += `<div class="card wr-tip" id="wrTip" data-tip="${t.id}"><h3 class="mb8">One thing for next week</h3><p>${esc(t.text)}</p>${t.go ? `<button class="btn mt8" data-act="wrGo" data-go="${esc(t.go[1])}">${esc(t.go[0])}</button>` : ''}</div>`;
+    }
+    h += `<div id="wrShare">${shareRow(d)}</div></div>`;
+    return h;
+  }
+  // when a club list arrives after the page is drawn, the Share button joins it
+  function paintShare() {
+    const b = $('#wrShare'); if (!b || !cur) return;
+    b.innerHTML = shareRow(weekOf(cur.w0));
+  }
+  function loadClubs() {
+    const c = C(); if (!signed() || !c.clubs || !c.clubs.list || clubsAsked) return;
+    if (clubsNow().length) { paintShare(); return; }
+    clubsAsked = true;
+    c.clubs.list().then(l => { clubsCache = Array.isArray(l) ? l : []; paintShare(); }).catch(() => { clubsAsked = false; });
+  }
+  VIEWS.weekrecap = { html, mount() { loadClubs(); }, leave() { cur = null; share = null; clubsAsked = false; } };
+  ACT.weekRecapOpen = el => {
+    const w = el && el.dataset && el.dataset.w ? +el.dataset.w : 0;
+    cur = { w0: w > 0 ? w : startWeek() };
+    const cw = cardWeek(); if (cw != null && cw === cur.w0) { M.recapSeen = cw; S.saveMeta(); }      // looked at: the card goes
+    A.go('weekrecap');
+  };
+  ACT.wrWeek = el => {
+    if (!cur) return; const dd = +el.dataset.d, w = dd < 0 ? A.weekStartOf(cur.w0, 1) : plus(cur.w0, 7), fw = firstWeek();
+    if (dd < 0 && (fw == null || cur.w0 <= fw)) return; if (dd > 0 && plus(cur.w0, 7) > Date.now()) return;
+    cur.w0 = w; share = null; A.rerender();
+  };
+  // 1.63 (audit M1): only the actions the tips point to, as readyGo and oddWYes do: never any other action (a delete, a reset)
+  const WR_GO = new Set(['openBalance', 'openMuscles', 'openRecovery', 'kcWhatNow', 'goalEdit']);
+  ACT.wrGo = el => { const a = el && el.dataset ? el.dataset.go : ''; if (a && WR_GO.has(a) && typeof ACT[a] === 'function') ACT[a]({ dataset: {} }); };
+
+  // ------------------------------------------------------------------------------------------------ Share to a club
+  let share = null;          // { w0, text, club, busy } while the sheet is open
+  const showErr = m => { const b = $('#authErr'); if (b) { b.textContent = m; b.classList.remove('hidden'); } };
+  function shareSheet() {
+    const s = share, cl = clubsNow();
+    return `<h2>Share your week</h2><p class="small muted mb8">${cl.length > 1 ? 'Pick a club. ' : ''}This is exactly what goes into the club chat:</p>
+      <div class="card wr-quote" id="wrWords">${esc(s.text)}</div>
+      ${cl.length > 1 ? `<div class="menu wr-clubs" role="radiogroup" aria-label="Club">${cl.map(c => `<button class="btn block${c.id === s.club ? ' on' : ''}" role="radio" aria-checked="${c.id === s.club}" data-act="wrClub" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>` : `<p class="small mb8">To: <b>${esc((cl[0] || {}).name || 'your club')}</b></p>`}
+      <p class="xs dim">Only your training: never food, sleep or body weight. You can take it back with Undo.</p>
+      <div class="auth-err hidden" id="authErr"></div>
+      <div class="row mt12"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="wrSend" data-act="recapShareGo"${A.tok}${s.club ? '' : ' disabled'}>Send</button></div>`;
+  }
+  ACT.recapShare = () => {
+    if (!cur || !signed()) return;
+    const d = weekOf(cur.w0), cl = clubsNow(); if (!canShare(d)) return;
+    share = { w0: cur.w0, text: shareText(d), club: cl.length === 1 ? cl[0].id : '', busy: false };
+    A.openSheet(shareSheet(), null, () => { share = null; });
+  };
+  ACT.wrClub = el => {
+    if (!share) return; const id = el.dataset.id; if (!clubsNow().some(c => c.id === id)) return; share.club = id;
+    document.querySelectorAll('#sheet .wr-clubs [data-act="wrClub"]').forEach(b => { const o = b.dataset.id === id; b.classList.toggle('on', o); b.setAttribute('aria-checked', String(o)); });
+    const sb = $('#wrSend'); if (sb) sb.disabled = false;
+  };
+  ACT.recapShareGo = async el => {
+    if (!share || !share.club || share.busy || !signed()) return;
+    const cl = clubsNow().find(c => c.id === share.club), pr = C().profile ? C().profile() : null;
+    if (!cl || !pr || pr.share === 'none') return;
+    const text = share.text, id = share.club; share.busy = true; if (el) el.disabled = true;
+    try {
+      const r = await C().clubs.chatSend(id, text);
+      const mine = ((r && r.messages) || []).filter(m => m && m.me && m.body === text).pop();
+      A.closeSheet(); share = null;
+      const msg = `Sent to ${cl.name}`;
+      if (mine && mine.id != null && window.Motion && window.Motion.undoToast) window.Motion.undoToast(msg, async () => { try { await C().clubs.chatDelete(mine.id); toast('Message taken back'); } catch (e) { toast((e && e.message) || 'Could not take it back'); } });
+      else toast(msg);
+    } catch (e) { if (share) share.busy = false; if (el) el.disabled = false; showErr((e && e.message) || 'Could not send it. Try again.'); }
+  };
+
+  // ------------------------------------------------------------------------------------------------ the Today card
+  // from Sunday 17:00 to the end of Monday: the week that has just finished (or is about to)
+  function cardWeek() {
+    if (!on() || !gymOn()) return null;
+    const now = Date.now(), d = new Date(now), dw = d.getDay();
+    const back = dw === 0 && d.getHours() >= 17 ? 0 : dw === 1 ? 1 : null; if (back == null) return null;
+    return A.weekStartOf(now, back);
+  }
+  function recapCard() {
+    const w0 = cardWeek(); if (w0 == null || M.recapSeen === w0) return '';
+    const w1 = plus(w0, 7), ss = D.sessions.filter(s => s.start >= w0 && s.start < w1); if (!ss.length) return '';
+    const ms = ss.reduce((a, s) => a + S.gymMs(s), 0), goal = goalNow(), done = A.doneIn ? A.doneIn(w0, w1) : ss.length;
+    const line = [plural(ss.length, 'workout'), ms > 0 ? A.fmtDur(ms) : '', goal > 0 && done >= goal ? 'goal reached' : ''].filter(Boolean).join(' · ');
+    return `<div class="card" id="recapCard"><div class="row"><div class="k2 grow">Your week in review</div><span class="xs accent" data-act="weekRecapOpen" data-w="${w0}" role="button" tabindex="0">Open ›</span></div>
+      <div class="small mt4">${esc(line)}</div>
+      <div class="row mt8"><button class="btn sm primary" data-act="weekRecapOpen" data-w="${w0}">See my week</button><button class="btn sm ghost" data-act="weekRecapAway" data-w="${w0}">Put away</button></div></div>`;
+  }
+  ACT.weekRecapAway = el => { const w = +el.dataset.w; if (!(w > 0)) return; M.recapSeen = w; S.saveMeta(); A.rerender(); };
+  const T = window.Today;
+  if (T && T.top) { const top0 = T.top; T.top = () => recapCard() + top0(); }
+
+  window.WeekRecap = { weekOf, tipOf, shareText, cardWeek, recapCard, startWeek, KINDS };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== eatpat.js ==== */
@@ -19964,7 +21858,8 @@ try {
     const q = A.quickState();
     const btns = q.paused ? [['resume', 'Resume'], ['finish', 'Finish workout']]
       : [q.canTick && ['tick', 'Tick set ✓'], q.canNext && ['next', q.nextLabel], q.allDone && ['finish', 'Finish workout'], ['pause', 'Pause']].filter(Boolean).slice(0, 3);
-    return { title: a.dayName || 'Workout', text: q.text, chip: q.chip, base: a.start + (a.paused || 0), paused: q.paused, elapsed: q.paused ? S.liveMs(a) : 0,
+    // 1.63: sub: the line with the next set and its weight, for the line under the timer on the lock screen card (WorkoutNotifier)
+    return { title: a.dayName || 'Workout', text: q.text, sub: window.__v163 !== false ? q.text : '', chip: q.chip, base: a.start + (a.paused || 0), paused: q.paused, elapsed: q.paused ? S.liveMs(a) : 0,
       done: q.done, total: q.total, segs: q.segs, btns };
   }
   // A button on the card or the widget was pressed. Runs even while the app is not on screen.
@@ -20094,6 +21989,19 @@ try {
   // v1.27: the evening wrap-up (Wrap.java), on at 9 pm to start with (the owner's choice)
   const wrapOn = () => D.settings.wrap !== false;
   const wrapMin = () => minsOf(D.settings.wrapAt, AT.wrap());
+  // 1.63 (spec 6): notifications in fresh words. The phone picks one of each list by the day of the year (list[dayOfYear % length]);
+  // the first of each list is the wording up to 1.62, so a phone that ignores "wd" says what it always said. Only the words change:
+  // the numbers, their order and what they mean never do. mt/mf = morning brief (title, nothing yet), et/en/er/ed = evening wrap-up
+  // (title, no meals, no workout, rest day), mr = the meal reminder's title.
+  const WD163 = {
+    mt: ['Good morning', 'Morning', "Here's your day", 'Your morning brief', 'Today in GymDay'],
+    mf: ["Tap for today's readiness and sleep", "Open GymDay for today's readiness", 'Your readiness is one tap away'],
+    et: ['Your day in GymDay', 'Your day in short', 'Today, wrapped up', 'How today went', 'Day done'],
+    en: ['No meals logged today. Add them before you sleep.', "Today's meals aren't in yet. Add them before bed.", 'Nothing logged for food today. A minute now keeps your week right.'],
+    er: ['No workout today', 'No training today', 'A day off the gym'],
+    ed: ['Rest day', 'Rest day: recover well', 'Rest day today'],
+    mr: ['Log your first meal', 'Nothing logged yet today', 'What have you eaten so far?'],
+  };
   function todayData(now) {
     now = now || Date.now();
     const C = window.Calories, F = window.Food, T = window.Today, R = window.Ready, d0 = new Date(now); d0.setHours(0, 0, 0, 0);
@@ -20113,6 +22021,7 @@ try {
     if (today.length) o.wn = [...new Set(today)].join(' + ').slice(0, 60);
     if (N3()) {
       o.v = 2; o.mOn = mealChkOn() && food; o.mMin = mealChkMin();
+      if (window.__v163 !== false) { o.wd = {}; for (const k in WD163) o.wd[k] = WD163[k].slice(); }          // a copy each time: nothing that changes the data can change the lists
       try { const sl = window.Progress && window.Progress.sleepOf ? window.Progress.sleepOf(now) : null; if (sl && sl.min > 0) o.sl = Math.round(sl.min); } catch (e) { }
       try { const ws = A.weekStartOf(now), we = new Date(ws); we.setDate(we.getDate() + 7); o.wkGoal = gymOn() ? (D.settings.weekGoal == null ? 3 : +D.settings.weekGoal || 0) : 0; o.wkDone = A.doneIn(ws, Infinity); o.wkEnd = we.getTime(); } catch (e) { }
       if (food && F.occasions) try { o.nm = F.occasions(C.dayOf(t0).food).length; } catch (e) { }
@@ -20488,6 +22397,23 @@ try {
   const phoneCan = () => !!(window.__speech || (has('speechStart') && (!has('speechOk') || N.speechOk())));
   const can = () => ON() && (phoneCan() || earsReady());
   const LANGS = [['en-IN', 'English'], ['hi-IN', 'हिन्दी'], ['ta-IN', 'தமிழ்']], LNAME = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil' };
+  // 1.63 (the owner's "AI fix, words only"): in a food box, in English, when some of what was heard isn't clear, the words heard
+  // (never the sound) and GymDay's own attempt can go to GymDay's server, which asks Claude what food was most likely said. Its own
+  // permission (vxAi, through Store.setPerm; 0 = not now), asked once in the panel and changed in Settings → More features.
+  // window.__heardAi stands in for the server in tests.
+  const V163 = () => window.__v163 !== false;
+  const aiCan = () => V163() && !!P && P.ctx === 'food' && P.mode !== 'set' && /^en/i.test(lang()) && navigator.onLine !== false
+    && !!(window.__heardAi || (window.Cloud && window.Cloud.configured && window.Cloud.heard && window.Cloud.signedIn && window.Cloud.signedIn()));
+  const FILL = new Set('a an the of and with plus also some little bit handful handfuls cup cups bowl bowls plate plates glass glasses katori katoris piece pieces slice slices spoon spoons tablespoon tablespoons teaspoon teaspoons tbsp tsp g gm gms gram grams kg kilo ml litre liter half full small medium large big extra i had ate have my for breakfast lunch dinner snack today just'.split(' '));
+  const NUMW = /^(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)$/;
+  // is some of it unclear: a word with choices under it, one put right by sound, or a word that is no food, amount or small word
+  function unclear(ws) {
+    const K = known('food');
+    return ws.some(x => {
+      if ((x.opts && x.t0 == null) || x.fixed === 'sound') return true;
+      return fold(x.t).split(' ').filter(Boolean).some(w => !(/\d/.test(w) || NUMW.test(w) || FILL.has(w) || (K && (K.has(w) || (w.endsWith('s') && K.has(w.slice(0, -1)))))));
+    });
+  }
   const lang = () => (LANGS.some(l => l[0] === D.settings.voiceLang) ? D.settings.voiceLang : 'en-IN');
   const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9%]+/g, ' ').trim();
   // 1.58: the voice button is five bars (the owner chose it from six on 16 Dec 2026); they move while GymDay listens
@@ -20497,7 +22423,13 @@ try {
   const COMMON = new Set(('a an the and with of in on for to at from by or no not without plus less more extra some little bit one two three four five six seven eight nine ten half quarter full double single small medium large big ' +
     'cup cups glass glasses bowl bowls plate plates piece pieces slice slices spoon spoons tablespoon teaspoon tbsp tsp katori grams gram kilo kg ml litre liter serving servings packet packets scoop scoops handful ' +
     'i had ate have eaten drank it was were my me is are this that then also about around home made homemade restaurant canteen fried boiled grilled roasted baked steamed raw cooked plain sweet spicy hot cold fresh ' +
-    'breakfast lunch dinner snack morning evening night today yesterday sugar salt oil ghee butter milk water rice dal roti curd tea coffee egg eggs chicken fish paneer how what why when which should can do does much many reps sets weight workout exercise day week').split(' '));
+    'breakfast lunch dinner snack morning evening night today yesterday sugar salt oil ghee butter milk water rice dal roti curd tea coffee egg eggs chicken fish paneer how what why when which should can do does much many reps sets weight workout exercise day week ' +
+    // 1.63: everyday words people say around their food, so a misheard food is never put "right" into "tank you" or "veal free"
+    'you your yours we our us they them their he she him her his its be been being am will would could shall just like know think thank thanks please yes yeah okay ok sorry hello hi bye goodbye well so very really ' +
+    'only now here there where who whose go going gone went gonna wanna gotta get got give gave take took make say said see saw look looking hear heard feel felt want need let lets come came put keep thing things ' +
+    'something nothing anything everything people time times good great nice fine bad better best all any each every both few other another same own new old first last long short right left done ' +
+    'dont doesnt didnt isnt arent wasnt werent wont cant couldnt wouldnt shouldnt im ive youre youve theyre thats theres whats hes shes after before again still even ever never always sometimes maybe because if than ' +
+    'though while until since into onto over under up down out off through back away together alone friend friends family mother father mom dad brother sister wife husband son daughter office school work').split(' '));
   const STAPLES = ('roti chapati phulka paratha naan puri dosa idli vada uttapam upma poha pongal sambar rasam dal tadka rajma chole chana paneer bhurji palak aloo gobi bhindi baingan sabzi poriyal kootu curry korma biryani pulao khichdi curd raita lassi buttermilk chaas ghee ' +
     'chutney pickle papad katori thali kheer halwa payasam ladoo jalebi samosa pakora bhel pav bhaji vada pav dhokla thepla ragi jowar bajra millet oats sprouts moong masoor toor urad besan sooji atta maida whey protein shake banana apple mango papaya guava').split(' ');
   const HOMO = { to: 'two', too: 'two', tu: 'two', for: 'four', fore: 'four', won: 'one', van: 'one', ate: 'eight', tree: 'three', free: 'three', sex: 'six', hall: 'half' };
@@ -20580,7 +22512,8 @@ try {
   let P = null;          // { el, ctx, mode, state: 'listen' | 'work' | 'heard' | 'error', partial, list, words, sel, edit, err, rms: [], t0, guard }
   const root = () => { let r = document.getElementById('vxPanel'); if (!r) { r = document.createElement('div'); r.id = 'vxPanel'; r.className = 'vx-panel hidden'; r.setAttribute('role', 'dialog'); r.setAttribute('aria-label', 'Speak instead of typing'); document.body.appendChild(r); } return r; };
   const ERR = { 9: 'GymDay needs the microphone to hear you. Allow it in the phone’s Settings → Apps → GymDay → Permissions.', 2: 'The speech service needs a connection, or its offline language pack.', 1: 'The speech service needs a connection, or its offline language pack.', 12: 'This phone’s speech service doesn’t have that language. Try English.', 13: 'This phone’s speech service doesn’t have that language yet. Try English.',
-    20: 'GymDay’s voice model didn’t start. Try again, or use the phone’s speech service this time.', 21: 'GymDay’s voice model isn’t on this phone any more.' };
+    20: 'GymDay’s voice model didn’t start. Try again, or use the phone’s speech service this time.', 21: 'GymDay’s voice model isn’t on this phone any more.',
+    22: 'The more accurate voice model couldn’t start on this phone, so GymDay switched to the standard one. If it has to download (142 MB), voice works again when that’s done.' };          // 1.63
   function html() {
     const langs = `<div class="vx-langs" role="group" aria-label="Language">${LANGS.map(([k, nm]) => `<button class="chip sm ${lang() === k ? 'on' : ''}" data-act="vxLang" data-v="${k}" aria-pressed="${lang() === k}">${nm}</button>`).join('')}</div>`;
     if (P.state === 'listen') return `<div class="vx-h"><div class="vx-k vx-kl">${ICON('vx-ico vx-on')}Listening${P.cont ? '<span class="vx-k2">until you tap Stop or Send</span>' : ''}</div>${langs}</div>
@@ -20588,7 +22521,8 @@ try {
       <div class="vx-live" id="vxLive" aria-live="polite">${liveHtml()}</div>
       ${P.cont ? `<div class="row vx-btns"><button class="btn vx-x" data-act="vxCancel" aria-label="Cancel">✕</button><button class="btn grow" data-act="vxStop">Stop</button><button class="btn primary grow" data-act="vxSend">Send</button></div>`
         : `<div class="row vx-btns"><button class="btn" data-act="vxCancel">Cancel</button><button class="btn primary grow" data-act="vxDone">Done</button></div>`}`;
-    if (P.state === 'offer' || P.state === 'dl') return offerHtml();
+    if (P.state === 'offer' || P.state === 'dl' || P.state === 'up') return offerHtml();
+    if (P.state === 'fix') return `<div class="vx-h"><div class="vx-k">Checking the words with AI…</div></div><div class="vx-live" id="vxFix"><span class="kc-spin"></span> ${esc(P.words.map(x => x.t).join(' '))}</div><div class="row vx-btns"><button class="btn grow" data-act="vxAiSkip">Use as heard</button></div>`;
     if (P.state === 'work') return `<div class="vx-h"><div class="vx-k">${P.eng === 'ears' ? 'Getting the last words…' : 'Matching your words…'}</div></div><div class="vx-live"><span class="kc-spin"></span> ${esc(P.partial || '')}</div><div class="row vx-btns"><button class="btn grow" data-act="vxCancel">Cancel</button></div>`;
     if (P.state === 'error') return `<div class="vx-h"><div class="vx-k vx-kerr">Didn’t catch that</div>${langs}</div><div class="vx-live" id="vxErr">${esc(P.err || 'Try again, a little closer to the phone.')}</div>
       <div class="row vx-btns"><button class="btn" data-act="vxCancel">Cancel</button>${P.eng === 'ears' && P.code === 20 && phoneCan() ? '<button class="btn grow" data-act="vxPhone">Phone’s speech</button>' : ''}<button class="btn primary grow" data-act="vxAgain">Try again</button></div>`;
@@ -20601,6 +22535,8 @@ try {
       ${w ? `<div class="vx-opts" id="vxOpts">${P.edit ? `<input class="input grow" id="vxEditIn" data-novoice="1" value="${esc(w.t)}" aria-label="Change this word" autocapitalize="off" enterkeyhint="done"><button class="btn" data-act="vxEditOk">OK</button>`
         : choices(w).map(o => `<button class="chip ${fold(o) === fold(w.t) ? 'on' : ''}" data-act="vxPick" data-v="${esc(o)}">${esc(o)}</button>`).join('') + `<button class="chip" data-act="vxEdit">Edit word</button><button class="chip" data-act="vxDrop" aria-label="Remove this word">Remove</button>`}</div>`
         : `<p class="xs muted vx-hint">${unsure ? 'Tap an underlined word to change it.' : P.words.some(x => x.fixed && x.t0 != null) ? 'Words GymDay put right are marked: tap one to see what it heard.' : 'Tap any word to change it.'}</p>`}
+      ${P.aiDone ? '<p class="xs muted vx-ai-st" id="vxAiSt">Checked with AI.</p>' : P.aiFail ? '<p class="xs muted vx-ai-st" id="vxAiSt">Couldn’t check with AI just now: these are GymDay’s own words.</p>' : ''}
+      ${P.aiAsk && D.settings.vxAi == null && aiCan() ? `<div class="vx-ai" id="vxAiAsk"><div class="small"><b>Check these words with AI?</b></div><p class="xs muted mt4">Some words weren’t clear. GymDay can send the words it heard (never your voice) to GymDay’s server, which asks <b>Claude, an AI made by Anthropic</b>, what food you most likely said. Nothing else about you goes, and nothing is kept. You can change this in Settings → More features.</p><div class="row mt8" style="gap:8px"><button class="btn sm" data-act="vxAiNo">Not now</button><button class="btn sm primary grow" data-act="vxAiYes"${A.tok}>Check with AI</button></div></div>` : ''}
       <div class="row vx-btns"><button class="btn" data-act="vxAgain">Say it again</button><button class="btn primary grow" data-act="vxUse">Use this</button></div>`;
   }
   // 1.58: a word's choices: what GymDay put it right to (fx), what was heard (t0), what is shown, the other guesses; each once
@@ -20650,34 +22586,55 @@ try {
     if (P) engineStop(false);
     P = { el: el || null, ctx: o.ctx || (o.mode === 'set' ? 'gym' : ctxOf(el)), mode: o.mode || 'text', state: 'listen', partial: '', list: [], words: [], sel: null, edit: false, err: '', rms: [], ready: false, segs: [], after: '' };
     P.cont = P.mode !== 'set' && contOk();
-    if (offer || (lang() === 'en-IN' && !D.settings.vxPhone && (eInfo() || {}).dl)) { offered = true; P.state = (eInfo(true) || {}).dl ? 'dl' : 'offer'; paint(); return; }
+    if (offer || (lang() === 'en-IN' && !D.settings.vxPhone && (eInfo() || {}).dl && !earsReady())) { offered = true; P.state = (eInfo(true) || {}).dl ? 'dl' : 'offer'; paint(); return; }          // (1.63: a download while a model is ready doesn't stop listening)
+    if (upOffer()) { offeredUp = true; P.state = 'up'; paint(); return; }          // 1.63: the more accurate model, offered once to someone with the standard one
     paint(); engineStart();
   }
   function fail(code) { if (!P) return; clearTimeout(P.guard); P.state = 'error'; P.code = code; P.err = ERR[code] || (code === 7 || code === 6 ? '' : code === -1 ? (P.eng === 'ears' ? 'GymDay couldn’t use the microphone. Another app may be using it: try again.' : "The phone's speech service didn't start. Try again.") : ''); paint(); }
 
   // ---------------- 1.59: GymDay's own listener: offering it and the download ----------------
   let offered = false;          // offered once each time GymDay is opened (and not for 3 days after "Not now")
+  // 1.63 (the owner chose More accurate as the default for everyone): someone who already has the standard model is offered
+  // the more accurate one once, the next time they use voice in English (Not now: not again; Settings keeps the choice). It
+  // downloads in the background while the standard one keeps listening.
+  let offeredUp = false;
+  const upOffer = () => {
+    if (!V163() || offeredUp || D.settings.vxBigNo || lang() !== 'en-IN' || D.settings.vxPhone) return false;
+    const i = eInfo(true) || {}, E = EN();
+    return !!E && typeof E.earsUse === 'function' && i.totalM != null && !!i.can && !!i.have && !i.big && !i.haveM && !i.dl && !i.bigBroken;
+  };
   const MB = b => Math.round((+b || 0) / 1e6);          // as Android counts: 142,300,974 bytes = 142 MB
   function offerHtml() {
     const i = eInfo() || {}, tot = MB(i.total || 142300974), got = MB(i.got), pc = i.total ? Math.min(100, Math.round(100 * (i.got || 0) / i.total)) : 0;
+    if (P.state === 'up') {
+      const totM = MB(i.totalM || 269306511);
+      return `<div class="vx-h"><div><div class="vx-t">A more accurate voice model</div><div class="vx-k">GymDay’s voice model · More accurate · ${totM} MB, once</div></div><button class="ib" data-act="vxUpNo" aria-label="Close">✕</button></div>
+      <ul class="vx-why"><li>Gets about 4 more food names in 100 right</li><li>Downloads in the background: voice keeps working with the one you have</li><li>Then it replaces that one, so it doesn’t take extra space for long</li></ul>
+      ${i.metered ? `<p class="xs vx-warn">You’re on mobile data: Wi-Fi is better for ${totM} MB.</p>` : ''}
+      <p class="xs muted vx-hint">It’s slower on older phones. You can switch back in Settings → More features → GymDay’s voice model.</p>
+      <div class="row vx-btns"><button class="btn" data-act="vxUpNo">Not now</button><button class="btn primary grow" data-act="vxUpGo"${A.tok}>Download (${totM} MB)</button></div>`;
+    }
     if (P.state === 'dl') return `<div class="vx-h"><div><div class="vx-t">Getting GymDay’s voice model</div><div class="vx-k">${got} of ${tot} MB · ${pc}%</div></div><button class="ib" data-act="vxCancel" aria-label="Close">✕</button></div>
       <div class="vx-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}" aria-label="Download"><i style="width:${pc}%"></i></div>
       <p class="xs muted vx-hint">${P.dlErr ? esc(P.dlErr) : 'You can keep using GymDay: it carries on in the background and starts listening here when it’s ready.'}</p>
       <div class="row vx-btns"><button class="btn" data-act="vxDlStop">${P.dlErr ? 'Close' : 'Stop download'}</button>${phoneCan() ? '<button class="btn grow" data-act="vxPhone">Phone’s speech now</button>' : ''}${P.dlErr ? '<button class="btn primary grow" data-act="vxGet">Try again</button>' : ''}</div>`;
     return `<div class="vx-h"><div><div class="vx-t">Better voice for GymDay</div><div class="vx-k">GymDay’s own voice model · ${tot} MB, once</div></div><button class="ib" data-act="vxCancel" aria-label="Close">✕</button></div>
       <ul class="vx-why"><li>Keeps listening until you tap Stop or Send, with no beeps and no restarting</li><li>Leans towards Indian foods and your exercises</li><li>Works without internet, and what you say stays on your phone</li></ul>
-      ${i.metered ? '<p class="xs vx-warn">You’re on mobile data: Wi-Fi is better for 142 MB.</p>' : ''}
+      ${i.metered ? `<p class="xs vx-warn">You’re on mobile data: Wi-Fi is better for ${tot} MB.</p>` : ''}
       <p class="xs muted vx-hint">It’s Moonshine’s English model, downloaded once from Moonshine’s server. Hindi and Tamil keep the phone’s speech service. You can remove it in Settings.</p>
       <div class="row vx-btns"><button class="btn" data-act="vxLater">${phoneCan() ? 'Not now' : 'Close'}</button><button class="btn primary grow" data-act="vxGet">Download (${tot} MB)</button></div>`;
   }
   const getModel = () => { const E = EN(); if (E) { try { E.earsGet(); } catch (e) { /* no listener */ } } einfoT = 0; };
   ACT.vxGet = () => { if (!P) { getModel(); A.rerender && A.rerender(); return; } P.state = 'dl'; P.dlErr = ''; getModel(); paint(); };
+  ACT.vxUpNo = () => { D.settings.vxBigNo = Date.now(); S.save(); if (!P) return; P.state = 'listen'; paint(); engineStart(); };
+  ACT.vxUpGo = () => { const E = EN(); try { if (E && typeof E.earsUse === 'function') E.earsUse('medium'); } catch (e) { /* nothing */ } einfoT = 0; toast('Getting the more accurate voice model in the background'); if (!P) return; P.state = 'listen'; paint(); engineStart(); };
   ACT.vxLater = () => { D.settings.vxLater = Date.now(); S.save(); if (!P) return; if (!phoneCan()) { close(); return; } P.state = 'listen'; paint(); engineStart(); };
   ACT.vxPhone = () => { if (!P) return; engineStop(false); P.forcePhone = true; P.state = 'listen'; P.partial = ''; P.segs = []; P.after = ''; P.rms = []; P.ready = false; if (!phoneCan()) { close(); return; } P.cont = P.mode !== 'set' && !!(window.__speech ? window.__speech.cont : has('speechListen')); paint(); engineStart(); };
   ACT.vxDlStop = () => { const E = EN(); if (!P || !P.dlErr) { try { if (E) E.earsCancel(); } catch (e) { /* nothing */ } } close(); };
-  ACT.vxEarsGet = () => { getModel(); toast('Downloading GymDay’s voice model (142 MB)…'); A.rerender && A.rerender(); };
+  const chosenMB = () => { const i = eInfo(true) || {}; return MB(i.big ? (i.totalM || 269306511) : (i.totalS || i.total || 142300974)); };          // 1.63: the chosen model's size
+  ACT.vxEarsGet = () => { getModel(); toast(`Downloading GymDay’s voice model (${chosenMB()} MB)…`); A.rerender && A.rerender(); };
   ACT.vxEarsStop = () => { const E = EN(); try { if (E) E.earsCancel(); } catch (e) { /* nothing */ } einfoT = 0; setTimeout(() => A.rerender && A.rerender(), 400); };
-  ACT.vxEarsRemove = () => { if (!confirmed('vxRm')) { toast('Tap Remove again to delete the voice model (142 MB)'); return; } const E = EN(); try { if (E) E.earsRemove(); } catch (e) { /* nothing */ } };
+  ACT.vxEarsRemove = () => { if (!confirmed('vxRm')) { toast(`Tap Remove again to delete the voice model (${chosenMB()} MB)`); return; } const E = EN(); try { if (E) E.earsRemove(); } catch (e) { /* nothing */ } };
   let cf = { k: '', t: 0 };
   const confirmed = k => { const ok = cf.k === k && Date.now() - cf.t < 4000; cf = ok ? { k: '', t: 0 } : { k, t: Date.now() }; return ok; };
   window.onEars = (kind, arg) => {
@@ -20698,14 +22655,42 @@ try {
   };
   // Settings → More features, under Voice logging: the model, and the phone's speech service instead
   function earsRowInner() {
-    const i = eInfo(true) || {}, tot = MB(i.total || 142300974);
-    const st = i.have ? `Ready · ${tot} MB on this phone` : i.dl ? `Downloading · ${MB(i.got)} of ${tot} MB` : i.err ? esc(i.err) : `Not downloaded · ${tot} MB, once`;
-    const btn = i.have ? '<button class="btn sm" data-act="vxEarsRemove">Remove</button>' : i.dl ? '<button class="btn sm" data-act="vxEarsStop">Stop</button>' : `<button class="btn sm primary" data-act="vxEarsGet">Download</button>`;
-    return `<div class="row" style="padding:6px 0;gap:10px"><div class="grow">GymDay’s voice model<div class="xs dim">Keeps listening until Stop or Send, with no beeps; works offline and what you say stays on your phone. English. ${st}</div></div>${btn}</div>
+    const i = eInfo(true) || {}, E = EN();
+    // 1.63 (the owner, 20 Dec: "I want it all as one build"): two models to choose from, when the phone's side knows both
+    const two = V163() && i.totalM != null && !!E && typeof E.earsUse === 'function';
+    const big = two && !!i.big, totS = MB(i.totalS || (two ? 0 : i.total) || 142300974), totM = MB(i.totalM || 269306511), tot = two ? (big ? totM : totS) : MB(i.total || 142300974);
+    const here = two ? (big ? !!i.haveM : !!i.haveS) : !!i.have;          // the chosen model is on the phone
+    let st;
+    if (i.dl) st = `Downloading${two ? (i.dlBig ? ' the more accurate model' : ' the standard model') : ''} · ${MB(i.got)} of ${MB(i.total)} MB`;
+    else if (two && big && i.bigBroken) st = esc(i.err || ERR[22]);
+    else if (two && !here && (big ? i.haveS : i.haveM)) st = `Using the ${big ? 'standard' : 'more accurate'} model until this one is downloaded (${tot} MB)`;
+    else if (here) st = `Ready · ${tot} MB on this phone`;
+    else st = i.err ? esc(i.err) : `Not downloaded · ${tot} MB, once`;
+    const btn = i.dl ? '<button class="btn sm" data-act="vxEarsStop">Stop</button>' : here || (!two && i.have) ? '<button class="btn sm" data-act="vxEarsRemove">Remove</button>' : `<button class="btn sm primary" data-act="vxEarsGet">Download</button>`;
+    const pick = two ? `<div class="chips vx-models" role="radiogroup" aria-label="Which voice model"><button class="chip${big ? '' : ' on'}" role="radio" aria-checked="${!big}" data-act="vxModel" data-m="small">Standard · ${totS} MB</button><button class="chip${big ? ' on' : ''}" role="radio" aria-checked="${big}" data-act="vxModel" data-m="medium">More accurate · ${totM} MB</button></div>
+      <div class="xs dim" style="padding:0 0 8px">More accurate gets about 4 more food names in 100 right; it’s a bigger download and slower on older phones. GymDay keeps one on your phone: the other is removed once the chosen one is ready.</div>` : '';
+    return `<div class="row" style="padding:6px 0;gap:10px"><div class="grow">GymDay’s voice model<div class="xs dim">Keeps listening until Stop or Send, with no beeps; works offline and what you say stays on your phone. English. ${st}</div></div>${btn}</div>${pick}
       ${i.have || i.dl ? `<div class="row" style="padding:4px 0 8px"><div class="grow">Use the phone’s speech service instead<div class="xs dim">The older way: it stops after pauses and plays a tone</div></div><input type="checkbox" data-bind="optVxPhone" ${D.settings.vxPhone ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''}`;
   }
+  // 1.63: Standard or More accurate. The chosen one is used at once if it is on the phone; otherwise it downloads (on mobile
+  // data, a second tap first) and the one on the phone keeps listening until it is ready.
+  ACT.vxModel = el => {
+    const m = el && el.dataset ? el.dataset.m : '', E = EN();
+    if (!E || typeof E.earsUse !== 'function' || (m !== 'small' && m !== 'medium')) return;
+    const i = eInfo(true) || {}, want = m === 'medium';
+    if (!!i.big === want && !(want && i.bigBroken)) return;
+    const have = want ? i.haveM : i.haveS, size = MB(want ? (i.totalM || 269306511) : (i.totalS || 142300974));
+    if (!have && i.metered && !confirmed('vxModel' + m)) { toast(`You’re on mobile data: tap again to download ${size} MB`); return; }
+    try { E.earsUse(m); } catch (e) { return; }
+    einfoT = 0;
+    toast(have ? (want ? 'Using the more accurate voice model' : 'Using the standard voice model') : `Downloading the ${want ? 'more accurate' : 'standard'} voice model (${size} MB)…`);
+    setTimeout(() => { const row = document.getElementById('earsRow'); if (row) row.innerHTML = earsRowInner(); }, 300);
+  };
   window.SettingsRows = window.SettingsRows || [];
   window.SettingsRows.push(() => (ON() && earsCan() ? `<div id="earsRow">${earsRowInner()}</div>` : ''));
+  // 1.63: the AI check of what was heard in a food box (its own permission)
+  window.SettingsRows.push(() => (ON() && V163() && window.Cloud && window.Cloud.configured ? `<div class="row" style="padding:6px 0" id="vxAiRow"><div class="grow">Check what was heard with AI<div class="xs dim">In food boxes, when some words aren’t clear: GymDay sends only the words it heard (never your voice), and Claude, an AI made by Anthropic, works out the food you most likely said. Counts as one AI read.</div></div><input type="checkbox" data-bind="optVxAi"${A.tok} ${D.settings.vxAi ? 'checked' : ''} style="width:22px;height:22px" aria-label="Check what was heard with AI"></div>` : ''));
+  document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optVxAi') { if (t.checked && !(t.closest && t.closest('#vxAiRow') && t.dataset.tok === A.tok.replace(/^ data-tok="|"$/g, ''))) { t.checked = false; return; } S.setPerm('vxAi', t.checked ? Date.now() : 0); S.save(true); } });          // (audit L1: switching it on only from GymDay's own row)
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optVxPhone') { D.settings.vxPhone = t.checked; S.save(); } });
   // 1.59: GymDay's own listener writes sentences with capitals ("Two idli and Sambar."): in a food or workout box the stop or comma
   // at the end goes and the words are small, as typed (not "I", nor short names in capitals like EZ or KFC); Ask and notes keep it
@@ -20762,14 +22747,66 @@ try {
     return H.join(segs.map(s => H.fix(s.list, P.ctx, lang(), s.conf).words), P.ctx);
   }
   function contDone() {
-    if (!P || P.state === 'heard') return;
+    if (!P || P.state === 'heard' || P.state === 'fix') return;
     const ws = contWords().map(x => (x.fixed && x.t0 != null ? Object.assign(x, { fx: x.t }) : x)); P.partial = '';
     if (!ws.length) { fail(7); return; }
     P.words = ws; P.orig = ws; P.view = 'orig'; P.en = null; P.enFrom = ''; P.sel = null; P.edit = false; P.list = [ws.map(x => x.t).join(' ')];
     if (D.settings.vxEn && window.ToEnglish && window.ToEnglish.can(lang(), P.ctx)) toEn();
+    if (aiStep()) return;          // 1.63: checked with AI first (then done() as below)
+    done();
+  }
+  // the words shown to check, or (Send) put in the box straight away
+  function done() {
+    if (!P) return;
     if (P.after === 'send') { const el = P.el; ACT.vxUse(); if (el && el.id === 'askIn' && ACT.askSend) ACT.askSend(); return; }          // in Ask, Send sends the question
     P.state = 'heard'; paint();
   }
+  // 1.63: when to check with AI: some of it unclear, allowed (or asked once, on the Check screen; Send never waits for the question)
+  function aiStep() {
+    if (!aiCan() || !P.words.length || !unclear(P.words)) return false;
+    if (D.settings.vxAi == null) { if (P.after !== 'send') P.aiAsk = true; return false; }
+    if (!D.settings.vxAi) return false;
+    aiRun(); return true;
+  }
+  function aiRun() {
+    const mine = P, said = (P.segs && P.segs.length ? P.segs.map(x => x.list[0]).join(', ') : (P.list || [])[0] || '').slice(0, 300), local = P.words.map(x => x.t).join(' ').slice(0, 300);
+    P.state = 'fix'; P.aiAsk = false; P.aiFail = false; paint();
+    const call = window.__heardAi ? Promise.resolve().then(() => window.__heardAi({ said, fixed: local })) : window.Cloud.heard(said, local);
+    Promise.race([Promise.resolve(call).catch(() => null), new Promise(r => setTimeout(() => r(null), 12000))]).then(r => {
+      if (P !== mine || P.state !== 'fix') return;
+      const h = r && r.heard;
+      if (h && typeof h.text === 'string' && h.text.trim() && !h.kept) { P.words = aiWords(P.words, h); P.orig = P.words; P.list = [P.words.map(x => x.t).join(' ')]; P.aiDone = true; }
+      else if (h && h.kept) P.aiDone = true;
+      else P.aiFail = true;
+      done();
+    });
+  }
+  // the AI's words over GymDay's: a word that stayed keeps what it had; between two such words, the AI's words for what GymDay had
+  // there, one piece for each food (split at "and", "with" and commas), marked, with what GymDay had as what was heard
+  function aiWords(ws, h) {
+    const H = window.Heard, toks = String(h.text).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).slice(0, 80);
+    const a = ws.map(x => fold(x.t)), b = toks.map(t => fold(t));
+    const anchors = (H && H._align ? H._align(a, b) : []).filter(([i, j]) => a[i] && a[i] === b[j]);
+    const out = []; let pi = 0, pj = 0;
+    const flush = (i1, j1) => {
+      const heard = ws.slice(pi, i1).map(x => (x.t0 != null ? x.t0 : x.t)).join(' ').trim();
+      let piece = [];
+      const push = () => { if (!piece.length) return; const t = piece.join(' '); out.push(heard && fold(heard) !== fold(t) ? { t, t0: heard, fx: t, fixed: 'ai' } : { t }); piece = []; };
+      for (let j = pj; j < j1; j++) { if (/^(and|with|aur)$/.test(b[j]) || !b[j]) { push(); out.push({ t: toks[j] }); } else piece.push(toks[j]); }
+      push();
+    };
+    for (const [i, j] of anchors) { flush(i, j); out.push(Object.assign({}, ws[i])); pi = i + 1; pj = j + 1; }
+    flush(ws.length, toks.length);
+    for (const u of Array.isArray(h.unsure) ? h.unsure.slice(0, 3) : []) {          // a part the AI wasn't sure of: its guesses are the choices
+      const f = fold(String(u.heard || '')); if (!f || !Array.isArray(u.guesses) || !u.guesses.length) continue;
+      let k = out.findIndex(o => fold(o.t) === f); if (k < 0) k = out.findIndex(o => fold(o.t).includes(f));
+      if (k >= 0) out[k].opts = u.guesses.slice(0, 3).map(String);
+    }
+    return out;
+  }
+  ACT.vxAiYes = () => { if (!P) return; S.setPerm('vxAi', Date.now()); S.save(true); P.aiAsk = false; if (P.state === 'heard' && aiCan()) { P.after = 'check'; aiRun(); } else paint(); };
+  ACT.vxAiNo = () => { if (!P) return; S.setPerm('vxAi', 0); S.save(true); P.aiAsk = false; paint(); };
+  ACT.vxAiSkip = () => { if (!P || P.state !== 'fix') return; P.state = 'skip'; done(); };          // (a late answer is then let go)
   // what has been heard so far (put right), and the words still coming, lighter
   function liveHtml() {
     if (!P) return '';
@@ -21064,6 +23101,163 @@ try {
     for (const [k, n] of K) { if (k[0] !== w[0] || Math.abs(k.length - w.length) > max) continue; const d = dist(w, k, max); if (d < bd || (d === bd && best && n > best[1])) { bd = d; best = [k, n]; } }
     return bd <= max ? best : null;
   }
+  // ---- 1.63: whole food names by how they sound ------------------------------------------------------------------------------
+  // GymDay's own listener gives one text and no other guesses, and it splits a food name it doesn't know into English words
+  // ("pisa rat to" for pesarattu, "charlie batu ray" for chole bhature). So in a food box every run of one to four words between
+  // amounts and "and" / "with" is also compared with the food names GymDay knows, as sounds: letters that sound alike count as
+  // nearly the same (b and p, d and t, s and z, r and l), vowels count little, and a close name takes its place. Your own foods
+  // come first, then the everyday Indian foods and their other names, then the rest of the food list. A run that already is a
+  // food name is never changed, and a run of ordinary words needs a much closer match than one with a word GymDay doesn't know.
+  const V163 = () => window.__v163 !== false;
+  const VOW = new Set(['a', 'e', 'i', 'o', 'u']);
+  function ps(t) {          // a name as sounds: ch, sh, ph as one sound each, the h of bh, dh, kh... dropped, doubled letters once
+    const x = fold(t).replace(/oe\b/g, 'o').replace(/[^a-z]/g, '')          // (the silent e of joe, toe)
+      .replace(/ph/g, 'f').replace(/sh/g, 'S').replace(/ch/g, 'C').replace(/zh/g, 'l').replace(/th/g, 't').replace(/([bdgjkpt])h/g, '$1')
+      .replace(/ck/g, 'k').replace(/q/g, 'k').replace(/x/g, 'ks').replace(/c(?=[eiy])/g, 's').replace(/c/g, 'k').replace(/w/g, 'v')
+      .replace(/y(?![aeiou])/g, 'i').replace(/ee|ea|ie|ey/g, 'i').replace(/oo|ou/g, 'u');
+    return x.replace(/(.)\1+/g, '$1');
+  }
+  const NEAR = new Map();
+  for (const [a, b, c] of [['b', 'p', 0.4], ['b', 'v', 0.3], ['p', 'f', 0.4], ['v', 'f', 0.4], ['b', 'f', 0.6], ['d', 't', 0.35], ['g', 'k', 0.4], ['s', 'z', 0.3],
+    ['j', 'z', 0.3], ['s', 'S', 0.4], ['C', 'S', 0.4], ['C', 'j', 0.4], ['j', 'S', 0.6], ['s', 'C', 0.6], ['r', 'l', 0.5], ['r', 'd', 0.6], ['n', 'm', 0.5],
+    ['k', 'C', 0.7], ['y', 'i', 0.3], ['v', 'u', 0.5], ['l', 'n', 0.7], ['t', 'C', 0.7]]) { NEAR.set(a + b, c); NEAR.set(b + a, c); }
+  const subC = (a, b) => (a === b ? 0 : VOW.has(a) && VOW.has(b) ? (/^(ei|ie|ou|uo)$/.test(a + b) ? 0.2 : 0.3) : NEAR.get(a + b) || 1);
+  const indelC = c => (VOW.has(c) ? 0.4 : c === 'h' ? 0.3 : c === 'r' || c === 'y' ? 0.5 : c === 'n' ? 0.6 : 0.8);
+  function pdist(a, b, cap) {          // the weighted edit distance of two sound strings, given up once past cap
+    const n = a.length, m = b.length; let p = new Float64Array(m + 1);
+    for (let j = 1; j <= m; j++) p[j] = p[j - 1] + indelC(b[j - 1]);
+    for (let i = 1; i <= n; i++) {
+      const c = new Float64Array(m + 1), da = indelC(a[i - 1]); c[0] = p[0] + da; let low = c[0];
+      for (let j = 1; j <= m; j++) { const v = Math.min(p[j] + da, c[j - 1] + indelC(b[j - 1]), p[j - 1] + subC(a[i - 1], b[j - 1])); c[j] = v; if (v < low) low = v; }
+      if (low > cap) return cap + 1;
+      p = c;
+    }
+    return p[m];
+  }
+  let PH = null;
+  function phrases() {          // the food names to compare with: { list: [{ name, s, n }], by: Map(length -> list), has: Set(name) }
+    const F = window.Food, DB = F && F.dbRaw ? F.dbRaw() : null, St = window.Staples, FN = window.FOOD_NAMES, data = window.Store && window.Store.data;
+    const sig = (DB ? DB.list.length : 0) + ':' + (St && St.LIST ? St.LIST.length : 0) + ':' + (data && data.food ? data.food.length : 0) + ':' + (data && data.myFoods ? data.myFoods.length : 0);
+    if (PH && PH.sig === sig) return PH;
+    const m = new Map(), alt = new Set(), add = (name, n, br) => {
+      const f = fold(String(name || '').replace(/\([^)]*\)?/g, ' ').split(',')[0]).replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!f || f.length < 3 || f.length > 26 || f.split(' ').length > 3) return;
+      if (br) { if (!m.has(f)) { m.set(f, n); alt.add(f); } return; }          // (a bracket name: only where no list has it as a name)
+      alt.delete(f);
+      if (!(m.get(f) >= n)) m.set(f, n);
+    };
+    // (1.63 Opus: the other name in a food list name's brackets is a name too: "Moong bean dosa (Pesarattu)" gives pesarattu; not a
+    //  description: nothing with a number or a word like with, about, plate or fried)
+    const BR = /\d|\b(with|and|or|about|like|per|plate|plates|serving|servings|cup|cups|katori|bowl|bowls|piece|pieces|slice|slices|raw|cooked|boiled|fried|baked|roasted|dry|whole|without|homemade|home|made|style|type|plain|large|small|medium|sweetened|unsweetened|salted|unsalted|fresh|frozen|canned|ready|instant|mix|powder|brand|eaten|out|thick|thin|wet|spicy|mild|hot|cold|keto|toppings|africa|america|europe|asia)\b/;
+    if (DB) for (const x of DB.list) if (x.src !== 8) {
+      add(x.name, 1);
+      const br = /^[gif]/.test(String(x.id || '')) && /\(([^)]{3,40})\)/.exec(String(x.name || ''));          // (GymDay's own, IFCT and INDB names)
+      if (br) for (const a of br[1].split(/[,;/]/)) { const f = fold(a).replace(/\s+/g, ' ').trim(); if (f && !BR.test(f)) add(f, 1, true); }
+    }
+    for (const v of FOOD.values()) add(v.to, 3);
+    if (FN && FN.dishes) for (const k in FN.dishes) { add(k, 3); for (const a of FN.dishes[k] || []) add(a, 2); }
+    if (St && St.LIST) for (const r of St.LIST) { add(r[1], 4); for (const a of r[4] || []) add(a, 4); }
+    if (data) { for (const e of (data.food || []).slice(-300)) if (e && e.src !== 'left') add(e.name, 6); for (const e of data.myFoods || []) add(e && e.name, 6); }
+    const list = [...m.entries()].map(([name, n]) => ({ name, s: ps(name), n, x: alt.has(name) ? 0.02 : 0 })).filter(e => e.s.length >= 3);          // x: a bracket name's small handicap
+    const by = new Map(); for (const e of list) { const k = e.s.length; if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
+    PH = { sig, list, by, has: new Set(list.map(e => e.name)) };
+    return PH;
+  }
+  // the closest food name to a run of words (as sounds) under thr: { e, sc } or null
+  function nearName(text, thr) {
+    const P = phrases(); if (!P) return null;
+    const s = ps(text), L = s.length; if (L < 3) return null;
+    const cap = thr * (L + 3); let best = null;
+    for (let len = Math.max(3, Math.floor(L * 0.6)); len <= Math.ceil(L * 1.45); len++) {
+      // (1.63 Opus, for speed, the same answer: a name can only win if its distance is under what would beat the best so far;
+      //  every letter one string has more than the other costs at least 0.3)
+      const mx = Math.max(L, len), lim = Math.min(cap, (Math.min(thr, best ? best.sc : thr) + 0.024) * mx);
+      if (Math.abs(L - len) * 0.3 > lim) continue;
+      for (const e of P.by.get(len) || []) {
+        const c = best ? Math.min(cap, (Math.min(thr, best.sc) + 0.024) * mx) : lim;
+        const d = pdist(s, e.s, c); if (d > c) continue;
+        const sc = d / Math.max(L, e.s.length) - Math.min(e.n, 6) * 0.004 + e.x;
+        if (!best || sc < best.sc) best = { e, sc };
+      }
+    }
+    return best && best.sc <= thr ? best : null;
+  }
+  const MIS_AND = new Set(['in', 'an', 'end', 'n', 'un', 'ant', 'en', 'on']);
+  const NUMW = /^(thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen)$/;
+  const STOPW = new Set(['of', 'i', 'had', 'ate', 'have', 'some', 'my', 'the', 'for', 'is', 'was', 'today', 'just', 'also', 'like']);
+  function phraseFix(ws, K) {
+    const P = phrases(); if (!P || !ws.length) return ws;
+    const fw = ws.map(x => fold(x.t));
+    // (1.63 Opus: a word the older fixer guessed by sound is also tried as it was heard: "pisa rat to" for pesarattu, where the older
+    //  fixer had made it "paisa raita"; and such a guess, even a food word, holds its place less strongly than a word heard as itself)
+    const guessed = x => x.t0 != null && (x.fixed === 'sound' || x.fixed === 'guess');
+    const hw = ws.map(x => fold(guessed(x) ? x.t0 : x.t));
+    const sep = i => { const w = fw[i]; return !w || isNum(w) || NUMW.test(w) || /\d/.test(w) || UNIT.has(w) || LINK.has(w) || STOPW.has(w) || (MIS_AND.has(w) && i > 0); };
+    const isName = t => P.has.has(t) || (/s$/.test(t) && (P.has.has(t.replace(/es$/, '')) || P.has.has(t.replace(/s$/, ''))));          // "dry fruits" is "dry fruit"'s own plural
+    const cands = [];
+    for (let i = 0; i < ws.length; i++) {
+      if (sep(i)) continue;
+      for (let j = i; j < Math.min(ws.length, i + 4); j++) {
+        if (j > i && sep(j)) break;
+        const words = fw.slice(i, j + 1), text = words.join(' '), comma = ws.slice(i, j).some(x => x.p);
+        if (isName(text) && !comma) {
+          const weak = j === i && guessed(ws[i]);
+          cands.push({ i, j, to: null, sc: j > i ? -1 : weak ? 0.08 : 0.02 });
+          if (!weak) continue;
+          const hc = COMMON().has(hw[i]), h1 = nearName(hw[i], Math.min(knownWord(hw[i], K) ? 0.16 : 0.3, hc ? 0.12 : 1));
+          if (h1 && h1.e.name !== text && !(hc && h1.e.n < 2)) cands.push({ i, j, to: h1.e.name, sc: h1.sc });
+          continue;
+        }          // (one known word can still be part of a name heard a little wrong: "kuthi paratha")
+        // a food word heard as itself is never swapped for another food: a run of only such words stays, and a longer run may
+        // only become a name that keeps each of them (or one that sounds the same: "kothu paratha" is "kothu parotta")
+        const prot = words.filter((w, k) => ws[i + k].t0 == null && domainWord(w, K));
+        if (prot.length === words.length) continue;
+        const allKnown = words.every((w, k) => ws[i + k].t0 != null || knownWord(w, K)), thr = allKnown ? 0.16 : 0.3;
+        // everyday English ("thank you", "feel free") becomes a food only when it sounds very close to one people eat often
+        // (so such a run is only looked for under 0.12: the same answer, found sooner)
+        const common = words.every((w, k) => ws[i + k].t0 == null && COMMON().has(w));
+        let hit = nearName(text, common ? Math.min(thr, 0.12) : thr);
+        if (hit && common && hit.e.n < 2) hit = null;
+        const hws = hw.slice(i, j + 1), htext = hws.join(' ');
+        if (htext !== text) {
+          const hc = hws.every(w => COMMON().has(w)), h2 = nearName(htext, Math.min(hws.every(w => knownWord(w, K)) ? 0.16 : 0.3, hc ? 0.12 : 1));
+          if (h2 && !(hc && h2.e.n < 2) && (!hit || h2.sc < hit.sc)) hit = h2;
+        }
+        if (!hit) continue;
+        if (prot.length) { const toks = hit.e.name.split(' ').map(ps); if (!prot.every(w => { const a = ps(w); return toks.some(t => pdist(a, t, 9) <= 0.25 * Math.max(a.length, t.length) || (a.length >= 2 && t.startsWith(a))); })) continue; }          // ("joe wahroti" is "jowar roti")
+        cands.push({ i, j, to: hit.e.name, sc: hit.sc + (comma ? 0.03 : 0) - (j - i) * 0.015 });          // a longer run that fits as well wins
+      }
+    }
+    cands.sort((a, b) => a.sc - b.sc || (b.j - b.i) - (a.j - a.i));
+    const used = new Array(ws.length).fill(false), pick = [];
+    for (const c of cands) {
+      let free = true; for (let k = c.i; k <= c.j; k++) if (used[k]) free = false;
+      if (!free) continue;
+      for (let k = c.i; k <= c.j; k++) used[k] = true;
+      if (c.to && c.to !== fw.slice(c.i, c.j + 1).join(' ')) pick.push(c);
+    }
+    if (!pick.length) return ws;
+    pick.sort((a, b) => a.i - b.i);
+    const out = []; let k = 0;
+    for (const c of pick) {
+      while (k < c.i) out.push(ws[k++]);
+      const span = ws.slice(c.i, c.j + 1);
+      out.push({ t: c.to, p: span[span.length - 1].p, t0: span.map(x => (x.t0 != null ? x.t0 : x.t) + (x === span[span.length - 1] ? '' : x.p)).join(' '), fixed: 'sound' });
+      k = c.j + 1;
+    }
+    while (k < ws.length) out.push(ws[k++]);
+    return out;
+  }
+  // "in", "an", "end" heard between two foods is "and" ("idli in sambar"); "do" heard for two before a food at the start
+  function andFix(ws, K) {
+    const food = x => !!x && (x.fixed === 'sound' || domainWord(fold(x.t), K) || /^\d/.test(fold(x.t)));
+    return ws.map((x, i) => {
+      const w = fold(x.t);
+      if (x.t0 == null && MIS_AND.has(w) && i > 0 && !ws[i - 1].p && ws[i - 1].t0 != null && food(ws[i - 1]) && food(ws[i + 1])) return Object.assign({}, x, { t: 'and', t0: x.t, fixed: 'list' });          // (only after a word put right: "pasta in white sauce" stays)
+      if (x.t0 == null && w === 'do' && i === 0 && ws[1] && food(ws[1])) return Object.assign({}, x, { t: 'two', t0: x.t, fixed: 'number' });
+      return x;
+    });
+  }
   // word-by-word alignment of two guesses (the edit steps between them): pairs [i in a, j in b] that stand for each other
   function align(a, b) {
     const n = a.length, m = b.length, D = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
@@ -21115,6 +23309,7 @@ try {
         out.push(x);
       }
       ws = out;
+      if (ctx === 'food' && V163() && window.__vxPhrase !== false) ws = andFix(applyNumbers(phraseFix(ws, K), ctx, K), K);          // 1.63: whole food names by sound (__vxPhrase: tests)
     }
     // what is still unsure: other choices under it (another guess's word there, or the closest known word)
     if (K) {
@@ -21142,7 +23337,7 @@ try {
     });
     return out;
   }
-  window.Heard = { fix, join, fold, sound, FOOD, GYM, _align: align };
+  window.Heard = { fix, join, fold, sound, FOOD, GYM, _align: align, _ps: ps, _pdist: pdist, _near: (t, thr) => nearName(t, thr == null ? 0.3 : thr), _phrases: () => phrases() };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== toen.js ==== */
@@ -21667,7 +23862,7 @@ try {
     const o = mc; if (!o) return;
     const pic = o.pics && o.pics[0] ? `<img class="mc-pic" src="${o.pics[0].thumb || o.pics[0].big}" alt="Your photo">` : '';
     let body;
-    if (o.busy) body = `<p class="small"><span class="kc-spin"></span> Looking at the machine…</p><p class="xs dim mt4">The photo is sent to the AI service set up for your account, only to be read.</p>`;
+    if (o.busy) body = A.aiWait('Looking at the machine…', 'The photo is sent to the AI service set up for your account, only to be read.');
     else if (o.err) body = `<p class="small">${esc(o.err)}</p>`;
     else {
       const m = o.res.machine || {}, exs = (m.ids || []).map(id => S.getEx(id)).filter(Boolean);
@@ -22294,7 +24489,10 @@ try {
   ACT.missDrop = el => {
     const s = find(el.dataset.id); if (!s) return;
     D.sessions = D.sessions.filter(x => x !== s); S.data.sessions = D.sessions; S.save(true); A.closeSheet(); A.rerender();
-    toast('Removed'); setTimeout(showNext, 400);
+    // 1.62 (12): with a way back (the next question waits until the Undo has gone)
+    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Removed', () => { if (D.sessions.some(x => x.id === s.id)) return; D.sessions.push(s); D.sessions.sort((a, b) => a.start - b.start); S.data.sessions = D.sessions; S.save(true); A.rerender(); });
+    else toast('Removed');
+    setTimeout(showNext, 400);
   };
   // Today: until it's answered
   function missCard() {
@@ -22501,9 +24699,10 @@ try {
 
   // ============================================================ 61: a program from a photo or pasted text
   let prog = null;          // { busy, days: [{ name, on, items: [{ x, ex }] }], name, note }
+  const PGSTEP = ['Choose', 'Read', 'Check'];          // 1.62 (8): the steps joined by a line
   ACT.progImport = () => {
     prog = null;
-    A.openSheet(`<h2>Import a program</h2><p class="small muted">A gym whiteboard, a printed plan, a screenshot of a post, or the text of a program: the AI reads the days and their exercises, and GymDay finds each one in its library.</p>
+    A.openSheet(`<h2>Import a program</h2>${A.steps162 ? A.steps162('prog', 0, 3, PGSTEP) : ''}<p class="small muted">A gym whiteboard, a printed plan, a screenshot of a post, or the text of a program: the AI reads the days and their exercises, and GymDay finds each one in its library.</p>
       <div class="kc-ways mt8" style="grid-template-columns:repeat(3,1fr)"><button class="kc-way" data-act="progShot" data-cam="1"><span>📷</span>Photo</button><button class="kc-way" data-act="progShot"><span>🖼</span>Gallery</button><button class="kc-way" data-act="progPaste"><span>📋</span>Paste text</button></div>
       <p class="xs dim mt8">One AI read. Nothing changes until you look the days over and add them.</p><button class="btn block mt12" data-act="closeSheet">Cancel</button>`);
   };
@@ -22512,13 +24711,13 @@ try {
     const pics = F && F.pickPhotos ? await F.pickPhotos({ max: cam ? 1 : 4, camera: cam, side: 1600 }) : [];
     if (pics && pics.length) progRead({ images: pics.map(p => p.big) });
   };
-  ACT.progPaste = () => A.openSheet(`<h2>Paste a program</h2><p class="small muted">Days, exercises, sets and reps, as they're written.</p>
+  ACT.progPaste = () => A.openSheet(`<h2>Paste a program</h2>${A.steps162 ? A.steps162('prog', 0, 3, PGSTEP) : ''}<p class="small muted">Days, exercises, sets and reps, as they're written.</p>
       <textarea class="input mt8" id="pgPaste" rows="10" maxlength="6000" style="height:auto;min-height:180px;line-height:1.4" placeholder="Day 1: Push&#10;Bench press 4×8&#10;Incline dumbbell press 3×10-12&#10;…"></textarea>
       <div class="row mt16"><button class="btn" data-act="progImport">Back</button><button class="btn primary grow" data-act="progPasteGo">Read it</button></div>`);
   ACT.progPasteGo = () => { const t = String(($('#pgPaste') || {}).value || '').trim(); if (t.length < 20) { toast('Paste the whole program first'); return; } progRead({ text: t }); };
   async function progRead(o) {
     const mine = prog = { busy: true };
-    paint(`<h2>Reading the program</h2><p class="small muted mt12" id="pgBusy"><span class="kc-spin"></span> ${o.text ? 'Reading what you pasted' : 'Reading the photo'}… about 15 seconds.</p>`, () => { if (prog === mine) prog = null; });
+    paint(`<h2>Reading the program</h2>${A.steps162 ? A.steps162('prog', 1, 3, PGSTEP) : ''}<div id="pgBusy">${A.aiWait(`${o.text ? 'Reading what you pasted' : 'Reading the photo'}… about 15 seconds.`)}</div>`, () => { if (prog === mine) prog = null; });
     let r = null, err = '';
     try {
       if (window.__programAi) r = await window.__programAi(o);                                       // tests
@@ -22548,7 +24747,7 @@ try {
     const on = o.days.filter(d => d.on), nNew = new Set(on.flatMap(d => d.items.filter(i => !i.ex).map(i => fold(i.x.name)))).size;
     const rows = o.days.map((d, di) => `<div class="card pg-day ${d.on ? '' : 'off'}" style="background:var(--bg3)"><div class="row"><b class="grow">${esc(d.name)}</b><button class="btn sm" data-act="progDay" data-i="${di}">${d.on ? 'Leave out' : 'Add it'}</button></div>
       ${d.items.map(i => `<div class="xs mt4"><span class="muted">${esc(i.x.name)} · ${setsText(i.x)}</span> → ${i.ex ? `<b>${esc(i.ex.name)}</b>` : `<b>new:</b> ${esc(title(i.x.name))}`}</div>`).join('')}</div>`).join('');
-    paint(`<h2>${esc(o.name || 'Your program')}</h2><p class="small muted">${plural(o.days.length, 'day')} read. Each exercise is matched to the library; one that isn't there is added as your own.</p>
+    paint(`<h2>${esc(o.name || 'Your program')}</h2>${A.steps162 ? A.steps162('prog', 2, 3, PGSTEP) : ''}<p class="small muted">${plural(o.days.length, 'day')} read. Each exercise is matched to the library; one that isn't there is added as your own.</p>
       <div class="mt8">${rows}</div>${o.note ? `<p class="xs dim">${esc(o.note)}</p>` : ''}${window.Safety ? window.Safety.aiLink('Program read', o.days.map(d => d.name + ': ' + d.items.map(i => i.x.name).join(', ')).join(' | ')) : ''}
       <button class="btn primary block mt12" data-act="progAdd" ${on.length ? '' : 'disabled'}>${on.length ? `Add ${plural(on.length, 'day')}${nNew ? ` and ${plural(nNew, 'new exercise')}` : ''}` : 'Nothing to add'}</button>
       <button class="btn block mt8" data-act="closeSheet">Cancel</button>`, () => { if (prog === o) prog = null; });
@@ -23323,7 +25522,7 @@ try {
       }
       h += `${axisRow(days, sel)}</div>
         <p class="xs dim di-hint">Swipe the day card, or slide a finger across the charts, to go from day to day. A dashed line is your target; where the line breaks, a small dot marks a day with nothing logged.${lanes.some(x => x.z) ? ` Green is the safe zone, amber needs improvement, red the danger zone. Resting heart rate and HRV are compared with your own usual, not with a health range. <button class="linkish" data-act="diZones">What the zones mean</button>` : ''} General fitness information, not medical advice.</p>
-        ${shortH}<div class="row di-more"><span class="xs muted">More:</span>${window.Patterns ? `<button class="chip" data-act="patOpen">Patterns</button>` : ''}<button class="chip" data-act="openRecap">This month</button><button class="chip" data-act="openYear">Year</button>${recOn() ? `<button class="chip" data-act="openRecovery">Recovery</button>` : ''}</div>`;
+        ${shortH}<div class="row di-more"><span class="xs muted">More:</span>${window.Patterns ? `<button class="chip" data-act="patOpen">Patterns</button>` : ''}<button class="chip" data-act="openRecap">This month</button>${window.WeekRecap && window.__v163 !== false && ACT.weekRecapOpen ? '<button class="chip" data-act="weekRecapOpen">Week recap</button>' : ''}<button class="chip" data-act="openYear">Year</button>${recOn() ? `<button class="chip" data-act="openRecovery">Recovery</button>` : ''}</div>`;
       anim = false;
       return h;
     },
@@ -23877,31 +26076,79 @@ try {
   const buzz = ms => { try { if (S.isAndroid && window.Android.vibrate) window.Android.vibrate(ms); } catch (e) { } };
   const nav = $('#nav');
 
-  // ---------------- bottom bar: one highlight that slides, and that follows a finger dragged along the bar; the screen changes as it goes ----------------
-  const pill = document.createElement('span'); pill.id = 'navpill'; nav.insertBefore(pill, nav.firstChild); nav.classList.add('has-pill');
+  // ---------------- bottom bar (1.63: the Pill is the only bar, the owner's choice of 20 Dec) ----------------
+  // The open tab shows its icon and name in a pill that slides and widens to the next tab; the other tabs make room and show only their
+  // icons. A finger dragged along the bar carries the pill: it floats over the tabs (they keep one width, so nothing moves under the
+  // finger), is as wide as the icon and name of the tab under the finger, and the screen changes as the finger goes. (1.62 also had
+  // Lens, Hop and Notch; they are gone.)
+  const pill = document.createElement('span'); pill.id = 'navpill'; pill.innerHTML = '<span class="np-ic" aria-hidden="true"></span><span class="np-t" aria-hidden="true"></span>'; nav.insertBefore(pill, nav.firstChild); nav.classList.add('has-pill');
+  const npIc = pill.firstChild, npT = pill.lastChild;
   const btns = () => $$('#nav .nav-btn').filter(b => !b.hidden && b.offsetWidth > 0 && getComputedStyle(b).display !== 'none');          // 1.35.2: not a hidden tab (Clubs when signed out)
+  let lastX = new Map();
+  const ease = 'cubic-bezier(.2, .9, .25, 1)';
+  const tabName = q => { const ic = q.querySelector('.nav-ic'), t = ic && ic.nextElementSibling; return t && t.tagName === 'SPAN' ? t.textContent.trim() : ''; };          // (a tap's ripple is a span too, but it comes after the name)
+  const fill = q => { const ic = q.querySelector('.nav-ic'); npIc.innerHTML = ic ? ic.innerHTML : ''; npT.textContent = tabName(q); };          // the pill's own copy of a tab's icon and name (shown only while a finger slides)
+  // the pill slides and widens to the new tab; the other tabs glide to their new places (they move because the open one is wider),
+  // and the new tab's name fades in
+  function placePill(b, instant, x0, w0, x1, w1) {
+    const list = btns(), moves = [], anim = !instant && !calm() && !!pill.animate && x0 != null;
+    if (anim) list.forEach(q => { const was = lastX.get(q), now = q.offsetLeft; if (was != null && Math.abs(was - now) > 1) moves.push([q, was - now]); });
+    lastX = new Map(list.map(q => [q, q.offsetLeft]));
+    pill.style.transition = 'none'; pill.style.opacity = '1'; pill.style.width = w1 + 'px'; pill.style.transform = `translateX(${x1}px)`;
+    if (!anim || (Math.abs(x1 - x0) < 1 && Math.abs(w1 - w0) < 1 && !moves.length)) return;
+    try {
+      if (pill._lens) pill._lens.cancel();
+      pill._lens = pill.animate([{ transform: `translateX(${x0}px)`, width: w0 + 'px' }, { transform: `translateX(${x1}px)`, width: w1 + 'px' }], { duration: 320, easing: ease });
+      moves.forEach(([q, dx]) => { if (q._flip) q._flip.cancel(); q._flip = q.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 320, easing: ease }); });
+      const ic = b.querySelector('.nav-ic'), t = ic && ic.nextElementSibling && ic.nextElementSibling.tagName === 'SPAN' ? ic.nextElementSibling : null;          // the name (a tap's ripple is a span too)
+      if (t && Math.abs(x1 - x0) > 1) t.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 110, easing: 'ease-out', fill: 'backwards' });
+    } catch (e) { }
+  }
   function place(b, instant) {
     if (!b) { pill.style.opacity = '0'; return; }
-    pill.style.transition = instant || calm() ? 'none' : '';
-    pill.style.opacity = '1'; pill.style.width = b.offsetWidth + 'px'; pill.style.transform = `translateX(${b.offsetLeft}px)`;
+    const w1 = b.offsetWidth, x1 = b.offsetLeft, m = /translateX\((-?[\d.]+)px\)/.exec(pill.style.transform || ''), x0 = m ? parseFloat(m[1]) : null, w0 = parseFloat(pill.style.width) || w1;
+    placePill(b, instant, x0, w0, x1, w1);
   }
   const placeOn = instant => place($('#nav .nav-btn.on'), instant);
   let first = true;
   const after1 = A.afterRender;
-  A.afterRender = name => { if (after1) after1(name); if (!nav.classList.contains('dragging')) placeOn(first); first = false; };      // while a finger slides the highlight, the finger places it
+  A.afterRender = name => { if (after1) after1(name); if (!nav.classList.contains('dragging')) placeOn(first); first = false; };      // while a finger slides the pill, the finger places it
   window.addEventListener('resize', () => placeOn(true));
   placeOn(true);
 
   let nd = null;                                   // a drag along the bar
-  nav.addEventListener('touchstart', e => { if (e.touches.length === 1) nd = { x: e.touches[0].clientX, on: false, to: null }; }, { passive: true });
+  // the pill under a finger: centred on it, never outside the bar's own inner edges, as wide as the tab it is on needs
+  function dragPlace() {
+    if (!nd || !nd.on || !nd.to) return;
+    const cs = getComputedStyle(nav), padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+    const w = Math.max(nd.pw.get(nd.to) || 0, pill.getBoundingClientRect().width || 0);          // (while it narrows, its old width still counts, so it never pokes out)
+    nd.cx = Math.max(padL + w / 2, Math.min(nav.clientWidth - padR - w / 2, nd.fx));
+    pill.style.transform = `translateX(${nd.cx.toFixed(1)}px) translateX(-50%)`;
+  }
+  pill.addEventListener('transitionend', e => { if (e.propertyName === 'width') dragPlace(); });          // the new width has arrived: the pill's edge may now go closer to the end of the bar
+  window.NavBar162 = {
+    restyle() { lastX = new Map(); if (pill._lens) { try { pill._lens.cancel(); } catch (e) { } } btns().forEach(q => { if (q._flip) { try { q._flip.cancel(); } catch (e) { } } }); placeOn(true); },
+    mode: () => 'pill',
+    state: () => ({ dragging: nav.classList.contains('dragging'), to: nd && nd.to ? nd.to.dataset.nav : null, cx: nd ? nd.cx : null }),          // (for the tests)
+  };
+  nav.addEventListener('touchstart', e => { if (e.touches.length === 1) nd = { x: e.touches[0].clientX, on: false, to: null, fx: 0, cx: 0, pw: null }; }, { passive: true });
   nav.addEventListener('touchmove', e => {
     if (!nd) return; const x = e.touches[0].clientX;
-    if (!nd.on) { if (Math.abs(x - nd.x) < 12) return; nd.on = true; pill.style.transition = 'none'; nav.classList.add('dragging'); }
+    if (!nd.on) {
+      if (Math.abs(x - nd.x) < 12) return;
+      nd.on = true; nav.classList.add('dragging');
+      if (pill._lens) { try { pill._lens.cancel(); } catch (err) { } }
+      lastX = new Map(btns().map(q => [q, q.offsetLeft]));          // the tabs are all one width while a finger drags (anim162.css)
+      // how wide the pill is on each tab, measured once through the pill's own rules (its padding, gap, icon and name), the width left to the content
+      pill.style.transition = 'none'; pill.style.opacity = '1'; pill.style.width = 'auto';
+      nd.pw = new Map(btns().map(q => { fill(q); return [q, pill.getBoundingClientRect().width]; }));
+      pill.style.transition = calm() ? 'none' : 'width .16s ease';
+    }
     const r = nav.getBoundingClientRect(), list = btns(), w = list[0].offsetWidth;
-    const min = list[0].offsetLeft, max = list[list.length - 1].offsetLeft;
-    pill.style.transform = `translateX(${Math.max(min, Math.min(max, x - r.left - w / 2))}px)`;
-    const b = list.reduce((best, cur) => (Math.abs(cur.offsetLeft + w / 2 - (x - r.left)) < Math.abs(best.offsetLeft + w / 2 - (x - r.left)) ? cur : best), list[0]);
-    if (b !== nd.to) { nd.to = b; list.forEach(q => q.classList.toggle('aim', q === b)); switchTo(b); }
+    nd.fx = x - r.left - nav.clientLeft;          // the finger, in the bar's own coordinates (the pill's left: 0 is the bar's inner edge)
+    const b = list.reduce((best, cur) => (Math.abs(cur.offsetLeft + w / 2 - nd.fx) < Math.abs(best.offsetLeft + w / 2 - nd.fx) ? cur : best), list[0]);
+    if (b !== nd.to) { nd.to = b; list.forEach(q => q.classList.toggle('aim', q === b)); fill(b); pill.style.width = nd.pw.get(b) + 'px'; switchTo(b); }
+    dragPlace();
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
   // the screen changes as soon as the finger reaches another tab, not when it lifts; one redraw per frame at most
@@ -23911,10 +26158,12 @@ try {
   const navEnd = e => {
     if (!nd) return; const d = nd; nd = null;
     if (tabFrame) { cancelAnimationFrame(tabFrame); goNow(); }      // a quick flick: the last tab it reached
+    let x0 = 0, w0 = 0;
+    if (d.on) { const pr = pill.getBoundingClientRect(), nr = nav.getBoundingClientRect(); x0 = pr.left - nr.left - nav.clientLeft; w0 = pr.width; }          // where the pill is now (it may still be widening)
     nav.classList.remove('dragging'); btns().forEach(q => q.classList.remove('aim'));
     if (!d.on) return;
     if (e.cancelable) e.preventDefault();          // the drag is not also a tap
-    pill.style.transition = '';
+    pill.style.transition = 'none'; pill.style.width = w0 + 'px'; pill.style.transform = `translateX(${x0.toFixed(2)}px)`;          // its left edge, so it glides from here onto the open tab
     placeOn();
   };
   nav.addEventListener('touchend', navEnd); nav.addEventListener('touchcancel', navEnd);
@@ -23960,29 +26209,97 @@ try {
     setTimeout(() => next.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }), 60);
   });
 
-  // ---------------- "Removed · Undo" ----------------
-  let undoT = null;
+  // ---------------- messages: "Removed · Undo", "Try again", and plain ones; they stack (1.62, 20) ----------------
+  // The newest message shows in #toast. When another one arrives while it is still there, the one showing moves into a small pile
+  // beside it (#toastStack162: above it, or below when the message sits at the top), keeping its own buttons and its own timer, so
+  // an Undo is not lost to the next message. Three show at most; the oldest leaves when a fourth comes, and when the newest goes
+  // the one before it comes back to the front for what it had left. `end(why)` is what a message does when it goes ('undo' when
+  // Undo was tapped, 'button', 'time', 'pushed' or 'hide'), so a delete that waits for its Undo (5) can be sent to the server when
+  // the time runs out and never when Undo was tapped.  entry = { msg, btns: [{ label, fn, alt, undo }], ms, hold, end, timer, el, due }
+  const MAXMSG = 3;
+  let curE = null; const piled = [];                    // piled: oldest first
+  const mainEl = () => $('#toast');
+  function stackEl() {
+    let s = $('#toastStack162');
+    if (!s) { s = document.createElement('div'); s.id = 'toastStack162'; s.className = 'toast tstack162 hidden'; s.setAttribute('role', 'group'); s.setAttribute('aria-label', 'Earlier messages'); document.body.appendChild(s); }
+    return s;
+  }
+  function placeStack() {
+    const s = stackEl(), t = mainEl();
+    s.style.setProperty('--mh', (t.classList.contains('hidden') ? 0 : t.offsetHeight) + 'px');
+    s.classList.toggle('hidden', (!piled.length && !s.querySelector('.tcard162')) || t.classList.contains('hidden'));       // a card still folding away keeps its place until it has gone
+  }
+  const btnsHtml = e => e.btns.map((b, i) => `<button class="undo${b.alt ? ' alt' : ''}" data-i="${i}">${A.esc(b.label)}</button>`).join('');
+  function wireBtns(root, e) { root.querySelectorAll('button.undo').forEach(b => { b.onclick = () => { const bt = e.btns[+b.dataset.i]; finish(e, bt && bt.undo ? 'undo' : 'button'); if (bt && bt.fn) bt.fn(); }; }); }
+  const arm = (e, ms) => { clearTimeout(e.timer); e.due = Date.now() + ms; e.timer = setTimeout(() => finish(e, 'time'), ms); };
+  function dropCard(e, quick) {
+    if (!e.el) return; const el = e.el; e.el = null;
+    if (quick || calm()) el.remove(); else { el.classList.add('out'); setTimeout(() => { el.remove(); placeStack(); }, 220); }
+  }
+  function finish(e, why) {
+    if (e.gone) return; e.gone = true; clearTimeout(e.timer);
+    if (e === curE) {
+      curE = null; const t = mainEl(); t.classList.add('hidden'); t.classList.remove('with-undo'); t.onpointerdown = t.onpointerup = t.onpointercancel = null;
+      const nx = piled.pop();                           // the one before it comes back to the front for the time it had left
+      if (nx) { dropCard(nx, true); curE = nx; showMain(nx, Math.max(nx.btns.length ? 1500 : 900, (nx.due || 0) - Date.now())); }
+    } else { const i = piled.indexOf(e); if (i >= 0) piled.splice(i, 1); dropCard(e); }
+    try { if (typeof e.end === 'function') e.end(why); } catch (err) { }
+    placeStack();
+  }
+  function showMain(e, ms) {
+    const t = mainEl();
+    if (e.btns.length) { t.innerHTML = `<span>${A.esc(e.msg)}</span>${btnsHtml(e)}`; t.classList.add('with-undo'); wireBtns(t, e); }
+    else { t.textContent = e.msg; t.classList.remove('with-undo'); }
+    t.onpointerdown = t.onpointerup = t.onpointercancel = null;
+    if (e.hold) { t.onpointerdown = () => clearTimeout(e.timer); t.onpointerup = t.onpointercancel = () => arm(e, 3000); }
+    t.classList.remove('hidden');
+    arm(e, ms == null ? e.ms : ms);
+  }
+  function demote(e) {                                  // the message that was showing goes into the pile, for the time it had left
+    const s = stackEl(), card = document.createElement('div');
+    card.className = 'tcard162' + (e.btns.length ? ' with-undo' : '');
+    if (!e.btns.length) card.setAttribute('aria-hidden', 'true');
+    card.innerHTML = `<span>${A.esc(e.msg)}</span>${btnsHtml(e)}`; wireBtns(card, e);
+    e.el = card; piled.push(e); s.insertBefore(card, s.firstChild);      // the newest in the pile sits next to the message
+    clearTimeout(e.timer); const left = Math.max(e.btns.length ? 1500 : 900, (e.due || 0) - Date.now()); arm(e, left);
+    while (piled.length > MAXMSG - 1) finish(piled[0], 'pushed');
+  }
+  function push(e) {
+    const t = mainEl(), shown = curE && !curE.gone && !t.classList.contains('hidden');
+    if (shown && !curE.btns.length && !e.btns.length && curE.msg === e.msg) { arm(curE, e.ms); return; }       // the same plain message again: it stays, for longer
+    if (shown) demote(curE);
+    curE = e; showMain(e); placeStack();
+    if (piled.length && !calm()) { t.style.animation = 'none'; void t.offsetWidth; t.style.animation = ''; }
+  }
+  new MutationObserver(placeStack).observe(mainEl(), { attributes: true, attributeFilter: ['class'], childList: true, characterData: true });
   // v1.23: `more` = { label, fn } adds a second button before Undo (Edit, for a meal logged straight from its photo)
-  function undoToast(msg, undo, more) {
-    const t = $('#toast'); t.innerHTML = `<span>${A.esc(msg)}</span>${more ? `<button class="undo alt">${A.esc(more.label)}</button>` : ''}<button class="undo">Undo</button>`; t.classList.remove('hidden'); t.classList.add('with-undo');
-    clearTimeout(undoT); const done = () => { t.classList.add('hidden'); t.classList.remove('with-undo'); t.onpointerdown = t.onpointerup = t.onpointercancel = null; };
-    t.querySelector('.undo:not(.alt)').onclick = () => { done(); undo(); };
-    if (more) t.querySelector('.undo.alt').onclick = () => { done(); more.fn(); };
+  // 1.62: `end(why)` (optional) is told how the message went (see above)
+  function undoToast(msg, undo, more, end) {
     // 1.42 (67): a long message stays longer (about a second for every 15 letters, 10 s at most), and not while a finger is on it
     const nw = window.__calm !== false, ms = nw ? Math.min(10000, Math.max(more ? 8000 : 5000, 2500 + String(msg).length * 65)) : more ? 8000 : 5000;
-    undoT = setTimeout(done, ms);
-    if (nw) { t.onpointerdown = () => clearTimeout(undoT); t.onpointerup = t.onpointercancel = () => { clearTimeout(undoT); undoT = setTimeout(done, 3000); }; }
+    push({ msg: String(msg), btns: (more ? [{ label: more.label, fn: more.fn, alt: true }] : []).concat([{ label: 'Undo', fn: undo, undo: true }]), ms, hold: nw, end });
   }
-  const toast0 = window.toast; window.toast = m => { clearTimeout(undoT); const t = $('#toast'); t.classList.remove('with-undo'); t.onpointerdown = t.onpointerup = t.onpointercancel = null; toast0(m); };
+  window.toast = m => push({ msg: String(m), btns: [], ms: 2200 });
+  // 1.62 (12): a delete the server cannot take back (your chat message, a comment, a plan, stopping a shared link): the thing is hidden at once
+  // by hide(), and the server is told (send) only when the Undo is over: its time ran out, another message pushed it off, or the page was
+  // hidden or closed. Undo first brings it back (show) and nothing is sent. If the server says no, show() puts it back and says so.
+  window.Motion.later = (msg, hide, show, send, failMsg) => {
+    let settled = false; const back = e => { try { show(); } catch (x) { } if (failMsg !== false) window.toast(((e && e.message) || failMsg || "That couldn't be done.") + ' It is back.'); };
+    try { hide(); } catch (e) { }
+    undoToast(msg, () => { if (settled) return; settled = true; try { show(); } catch (e) { } }, null, why => {
+      if (settled || why === 'undo') return; settled = true;
+      try { const r = send(); if (r && typeof r.catch === 'function') r.catch(back); } catch (e) { back(e); }
+    });
+  };
+  window.Motion.pageHidden = () => { [curE].concat(piled).forEach(e => { if (e && !e.gone && e.end) finish(e, 'hide'); }); };      // a message waiting on its Undo is settled when the page goes away
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') window.Motion.pageHidden(); });
+  window.addEventListener('pagehide', () => window.Motion.pageHidden());
   // 1.33 (47): something that could not be done, in plain words, with Try again when trying again can help (no internet, the
   // server busy); a "no" from the server (not allowed, not found) is only said
   A.failToast = (e, retry) => {
     const msg = (e && e.message) || String(e || 'Something went wrong'), again = retry && (!e || e.offline || !e.status || e.status >= 500 || e.status === 429);
     if (!again) { window.toast(msg); return; }
-    const t = $('#toast'); t.innerHTML = `<span>${A.esc(msg)}</span><button class="undo">Try again</button>`; t.classList.remove('hidden'); t.classList.add('with-undo');
-    clearTimeout(undoT); const done = () => { t.classList.add('hidden'); t.classList.remove('with-undo'); };
-    t.querySelector('.undo').onclick = () => { done(); retry(); };
-    undoT = setTimeout(done, 7000);
+    push({ msg, btns: [{ label: 'Try again', fn: retry }], ms: 7000 });
   };
   // removing an exercise from a day: straight away, with a way back, instead of a question first
   ACT.dayRemove = el => {
@@ -24002,7 +26319,7 @@ try {
 
   // ---------------- pull down to refresh (on screens that say how: VIEWS[name].refresh) ----------------
   let pd = null; const ptr = document.createElement('div'); ptr.id = 'ptr'; ptr.innerHTML = '<i></i>'; document.body.appendChild(ptr);
-  const canRefresh = () => { const v = A.VIEWS[A.top().name]; return v && typeof v.refresh === 'function' && $('#sheet').classList.contains('hidden'); };
+  const canRefresh = () => { const v = A.VIEWS[A.top().name]; return v && typeof v.refresh === 'function' && $('#sheet').classList.contains('hidden') && !document.body.classList.contains('sel-mode'); };          // (not while ticking several)
   document.addEventListener('touchstart', e => { pd = null; if (e.touches.length === 1 && window.scrollY <= 0 && canRefresh() && !e.target.closest('.chat-list, input, textarea, #nav, .bz.zoomed')) pd = { y: e.touches[0].clientY, x: e.touches[0].clientX, d: 0, on: false }; }, { passive: true });
   document.addEventListener('touchmove', e => {
     if (!pd) return;
@@ -24048,7 +26365,7 @@ try {
       ${d.items.length ? `<button class="btn block primary" data-act="dayMenuStart" data-id="${d.id}">▶&nbsp; Start this day</button>` : ''}
       <button class="btn block" data-act="dayMenuOpen" data-id="${d.id}">Open and edit</button>
       <button class="btn block" data-act="dayDuplicate" data-id="${d.id}">Make a copy</button>
-      <button class="btn block danger" data-act="deleteDay" data-id="${d.id}">Delete this day</button></div>`);
+      <button class="btn block danger" data-act="deleteDay"${A.tok} data-id="${d.id}">Delete this day</button></div>`);
   }
   ACT.dayMenuOpen = el => { A.closeSheet(); A.go('day', { id: el.dataset.id }); };
   ACT.dayMenuStart = el => { A.closeSheet(); ACT.startDay(el); };
@@ -24122,9 +26439,10 @@ try {
   // [id, icon, title, [[question, answer], …]]
   const HELP = [
     ['start', '👋', 'Getting started', [
-      ['Ask (1.51)', 'The “Ask a question” bar under the greeting on Today, and the small round button on other screens, open Ask: type or say a question about training, food or your own log, like “How is my bench press going?” or “What can I do for upper chest?”. The answer is short: a sentence or two, up to three points and one next step. An exercise it names that GymDay has gets a card with Add to a day and Start workout, and there are follow-up questions to tap. To answer, GymDay sends your question and a short summary of your log (your plan, last workouts and best sets, food totals, sleep, soreness and body weight; no name, e-mail or photos) to its server, which asks an AI; it asks you first, the first time. Nothing is kept: the chat is cleared when you close it. 30 questions a day. Answers are general fitness information, not medical advice: for pain or an injury, see a doctor. Each answer has “Report this AI answer”. Switch: Settings → More features → Ask.'],
+      ['Ask (1.51)', 'The “Ask a question” bar under the greeting on Today, and the small round button on other screens, open Ask: type or say a question about training, food or your own log, like “How is my bench press going?” or “What can I do for upper chest?”. The answer is short: a sentence or two, up to three points and one next step. An exercise it names that GymDay has gets a card with Add to a day and Start workout, and there are follow-up questions to tap. To answer, GymDay sends your question and a short summary of your log (your plan, last workouts and best sets, food totals, sleep, soreness and body weight; no name, e-mail or photos) to its server, which asks an AI; it asks you first, the first time. For some questions, like “How many leg days did I do in November?” (1.63), that summary is not enough, so GymDay also looks through your whole log on your phone and sends the result of the lookup: counts, totals, averages, dates, the names of your exercises, days and foods, and up to 20 entries from your log (for example the sets of one exercise, or your weigh-ins, sleep or steps, some of which may come from Health Connect or Apple Health), never your whole log, notes or photos. It asks you once before it does that, and a small “Looked up” line under the answer says what was looked up. Turn it off any time: Settings → More features → Ask looks through your whole log. Nothing is kept: the chat is cleared when you close it. 30 questions a day. Answers are general fitness information, not medical advice: for pain or an injury, see a doctor. Each answer has “Report this AI answer”. Switch: Settings → More features → Ask.'],
       ['Speak instead of typing (1.59)', 'While a text box is in use, the voice button (five bars) sits above the keyboard; the food boxes and Ask have one beside them too. Tap it and speak. GymDay keeps listening through pauses until you tap Stop or Send: Stop shows “Check what you said” (any word can be tapped to change or remove it, and “Use this” puts it in the box); Send puts the words in the box straight away, and in Ask it sends the question. In a food box a pause starts a new food, so “2 idli” … “1 cup chai” comes out as “2 idli, 1 cup chai”.'],
-      ['GymDay’s voice model (1.59)', 'The first time you use voice in English, GymDay offers its own voice model, a one-time download of 142 MB (Wi-Fi is better). With it GymDay listens to the microphone itself: no beeps, no starting again after a pause, and the words show as you speak. They are worked out on your phone, so it works without internet, and the sound is never sent anywhere or kept. In a food box it leans towards the foods you log and everyday Indian foods; in a workout box, towards your exercises. It is Moonshine’s English speech model (open source, MIT License), downloaded from Moonshine’s server and checked before it is used. Hindi and Tamil keep the phone’s speech service. Settings → More features → GymDay’s voice model: download it, stop a download, remove it, or use the phone’s speech service instead. On phones with a 64-bit chip (almost all phones from recent years).'],
+      ['GymDay’s voice model (1.59)', 'The first time you use voice in English, GymDay offers its own voice model, a one-time download of 142 MB (Wi-Fi is better). With it GymDay listens to the microphone itself: no beeps, no starting again after a pause, and the words show as you speak. They are worked out on your phone, so it works without internet, and the sound is never sent anywhere or kept. In a food box it leans towards the foods you log and everyday Indian foods; in a workout box, towards your exercises. It is Moonshine’s English speech model (open source, MIT License), downloaded from Moonshine’s server and checked before it is used. Hindi and Tamil keep the phone’s speech service. Settings → More features → GymDay’s voice model: download it, stop a download, remove it, or use the phone’s speech service instead. 1.63: choose Standard (142 MB) or More accurate (269 MB) there. More accurate gets about 4 more food names in 100 right, but it is a bigger download and slower on older phones; GymDay keeps one on your phone, and the other is removed once the chosen one is ready. If More accurate can’t start on a phone, GymDay says so: choose Standard. On phones with a 64-bit chip (almost all phones from recent years).'],
+      ['Voice for food: clearer and righter (1.63)', 'Two things now help GymDay’s own listener get your food right, also when your voice is soft or muffled (a phone in a pocket, a hand over your mouth, a fan going). 1. Food names are put right by how they sound, whole names at a time, your own foods first: “pisa rat to” becomes pesarattu, “to ideally in samba” becomes 2 idli and sambar. A food word heard as itself is never swapped for another food. Tap a word that was put right to see what was heard. 2. When some words still aren’t clear, GymDay can check them with AI, if you allow it. Only the words it heard go to GymDay’s server (never your voice, nothing else about you), which asks Claude, an AI made by Anthropic, what food you most likely said; it counts as one AI read, and nothing is kept. GymDay asks the first time; change it in Settings → More features → Check what was heard with AI. Sound that can’t be made out at all can’t be guessed: then the words are underlined with choices, so you pick. A more accurate voice model is in Settings → More features → GymDay’s voice model too (269 MB).'],
       ['How GymDay hears you right (1.59)', 'In a food box, an exercise box and Ask, GymDay puts right the slips speech makes with Indian food and gym words (“Italy” → idli, “pan ear” → paneer, “back squad” → back squat) and turns “to rotis” into two rotis. With the phone’s speech service, which gives up to five guesses, it also takes the guess that makes most sense, takes a word from another guess where it fits better, and checks a word it does not know against the food list (or the exercise names) by how it sounds. A word it changed has a dotted line under it: tap it to see what was heard. A word it is not sure of is underlined, with choices. In names and notes it changes nothing on its own. English, Hindi and Tamil: the chips at the top of the panel. The first time, the phone asks to let GymDay use the microphone. With GymDay’s voice model the sound stays on your phone; with the phone’s speech service it goes to that service. Either way GymDay never keeps or sends it.'],
       ['Choose your next day (1.51)', 'The Next workout card on Today has Change: pick the day you want to do next, then Choose day. It stays selected until you finish that workout; “Let GymDay choose again” goes back to the day that comes next in order. Start workout starts it. With a weekly schedule, the schedule decides instead.'],
       ['Translate to English (1.52)', 'When “Check what you said” heard Tamil or Hindi in a food or workout box, it has a switch under the words: your language, or English. English puts the amounts first and a comma between foods (“இரண்டு ஐஸ்கிரீம் ஸ்கூப் நாலு சப்பாத்தி” becomes “2 scoops ice cream, 4 chapati”) and leaves out words that only say “I ate”. Tick Always English to see it in English every time. It works on the phone, without internet: numbers, amounts and everyday foods and gym words come from GymDay’s own word list; any other word is written as it sounds and matched to the foods and exercises GymDay knows. A word it isn’t sure of is underlined: tap it to change it. In Ask you can simply speak Tamil or Hindi: it answers in the same language.'],
@@ -24133,7 +26451,7 @@ try {
       ['What is a “day”?', 'A day is a list of exercises you do together, like “Chest & Triceps”. Make as many as you like with “+ New day” (on the Today page, above your days), or start from the five ready-made days.'],
       ['How do I start a workout?', 'Tap Start ▶ on a day, tick the exercises you will do today, then press Start. The workout keeps running even if you leave the app.'],
       ['Where is my data kept?', 'On this phone. Sign in at the top of Settings to keep a copy in your GymDay account too, so it is safe if you change phones and you can use clubs.'],
-      ['The bottom bar', 'Today (your day at a glance, and your workout days), Food (what you eat, against your daily limits), Library (every exercise), Clubs, History (what you did and your progress) and Settings. Slide along the bar to switch quickly.'],
+      ['The bottom bar', 'Today (your day at a glance, and your workout days), Food (what you eat, against your daily limits), Library (every exercise), Clubs, History (what you did and your progress) and Settings. The tab you are on shows its name in a pill; the others are icons. Slide a finger along the bar to switch quickly: the pill goes with your finger and shows the name of the tab it is on (1.63). With Reduce motion on (on the phone) nothing moves, it only changes.'],
       ['The Today page (1.22)', 'The first tab. The big ring is what you have eaten against today’s target, with protein and what you burnt beside it. The small rings are last night’s sleep, how recovered your muscles are, and this week’s workouts against your goal. Tap any ring to open what is behind it. Under them: your next workout with Start ▶, then your days. With food tracking switched off, the big ring is your week’s workouts instead.'],
       ['The + button (1.22)', window.__v155 !== false ? 'The round + above the bottom bar is on Today and Food. It adds food, a meal photo, a barcode, a meal you type or say, an activity, your body weight or last night’s sleep, or starts your next workout: one tap each. It steps aside while it would cover a button, and while you scroll down; scroll up and it comes back (1.55: the Ask button does the same). The first tip on Today has the same + Add.' : 'The round + above the bottom bar is on every tab. It adds food, a meal photo, a barcode, a meal you type or say, an activity, your body weight or last night’s sleep, or starts your next workout: one tap each.'],
       ['Search everything (1.22)', 'The 🔍 at the top of every tab opens one box that looks through foods (yours first), exercises, your days, past workouts, every setting, places in the app and this Help page. Tap a result to open the thing itself: a setting opens with its row lit up, a food opens its amount sheet for today.'],
@@ -24166,6 +26484,7 @@ try {
       ['Sharing days (1.57)', 'Tap Share above your days (or Share this day on a day’s page), tick the days, then Next. Send to club mates: pick people from your clubs, and the days wait for them on Today the next time they open GymDay (1.57 or newer). Share a link: anyone can open it, in a club or not, and the code shown with it works too. Post to a club’s Days tab: everyone in that club sees them there. Only the day names, the exercises, sets and reps go, never your weights; an exercise you made yourself goes along so the other phone can add it. Links you’ve shared, at the bottom of the first step, lists them with Stop. You need to be signed in to share.'],
       ['Adding days someone shared (1.57)', 'A link opens GymDay on the days: untick any you don’t want, then Add. Days a club mate sends you show as a card on Today: See, Not now, or I don’t want these. If a link doesn’t open the app, tap Add shared days below your days and paste the link or type its code. A day with the same name as one of yours gets the sender’s name after it, and Undo takes the added days away again.'],
       ['A plan for the week', 'Settings → More features → Weekly schedule gives each weekday a day, and the Today page shows what is on today.'],
+      ['Try a week (1.63)', 'Lay your days out over Monday to Sunday and see the week before you train it. Open it from Settings → More features → Weekly schedule → Try a week, from History → Progress → Muscles, or from Find. Tap a slot to pick a day or Rest, or press and hold a day and drag it onto another weekday to swap them. It starts from your weekly schedule. Sets a week shows each body part against your own targets (one that is short says by how many sets), and How rested you’d be shows how recovered each training day’s muscles would be when you get to it, with the most tired part named. One line of advice offers a swap (Try it) or more sets for a body part. Nothing is saved until you tap Use this week, which sets your weekly schedule and switches it on; Undo takes it back. Start over goes back to where you began.'],
       ['Weekly goal', 'Settings → Workouts → Weekly goal. The “This week” ring on the Today page fills as you train, and your streak counts the weeks you reached it. It says how many days the week has left; in the week you start, when the goal can no longer be reached, it says the goal starts next week. Tap the ring to change the goal.']]],
     ['library', '📚', 'The exercise library', [
       ['Exercise videos (1.52)', 'Every exercise in the Library has its own video, drawn by ChatGPT: the same silver figure on black, the main muscles red and the ones that help blue. It plays at 60 frames a second, muted, on repeat; the way back is part of the video. Tap ❚❚ to pause it and ▶ to play. It waits for Play when Reduce motion (remove animations) is on in your phone’s settings, and it pauses while it is scrolled off the screen or GymDay is in the background. The 26 holds (plank, wall sit, L-sit and others) play once (1.56): the figure gets into the position and stays there; tap Play again to watch it again. The videos are inside the app, so they work without internet. An exercise you made yourself shows its photo, or the picture of the muscle part it works most.'],
@@ -24175,9 +26494,11 @@ try {
       ['Search by muscle (1.49)', 'Type a muscle in the Library search (traps, lats, rear delts, six pack, inner thigh) and the exercises it is the main muscle of come first, then the ones that also work it, then the exercises whose names match.'],
       ['Calisthenics and plyometrics (1.49)', 'The Library has 51 new exercises: calisthenics (muscle-up, front and back lever, planche lean, pistol squat, handstand push-up, Hindu push-up and squat …), plyometrics (box, broad, depth and tuck jumps, jump squat, clap push-up, burpee …) and gym exercises that were missing (barbell shrug, upright row, kettlebell swing, glute bridge, triceps kickback …). All exercises → Calisthenics or Plyometrics lists them.'],
       ['An exercise’s page (1.49)', 'At the top, the exercise’s video (1.52; a hold gets into its position once and stays there; one you made yourself shows its photo or main muscle instead): ❚❚ stops it. Then five tabs. About: the target muscles on a 3D body, front and back (main muscles red, the ones that help blue, each head named under it: tap one to see only it), the form tip and common mistake, how to do it, Start now, similar exercises, your setup and the video. History: every time you did it. Progress: its chart and your goal. Records: heaviest, one-rep max, your best for 1, 3, 5, 8, 10 and 12 reps, most reps and the most lifted in one workout. Club: who in your clubs lifts the most on it (members who share Everything). The 3D body and muscles: BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International, drawn with three.js (MIT License); all the credits are in Settings › About GymDay.'],
+      ['In 12 weeks (1.63)', 'On the Progress tab of an exercise you lift with weights, under your goal, “In 12 weeks” shows where your heaviest set could be: a likely range, the most likely number, and a small chart of your last 8 weeks of heaviest sets with a band out to 12 weeks. It needs 6 workouts over 4 weeks or more; until then it says so. GymDay replays how your heaviest set and the gaps between your workouts have gone, 2,000 times, and shows the range most of the runs fall in. With a goal on the exercise it says how many in 10 runs reach it, like “About 6 in 10”. It is a range, not a promise: a missed week or a new program will move it. Tap How this is worked out for more. It is not shown for body weight, timed exercises or bodyweight-only ones.'],
       ['Muscle heads (1.50)', 'Under Target muscles, an exercise’s muscles are named part by part. The part that works hardest is red (Main muscles); the others that work are blue (Also works). Tap one to see only it, on the two bodies and on the moving figure, with its anatomical name; tap it again to show all. The colours come from GymDay’s own scores for each exercise, not from measurements, and a few parts are regions rather than separate muscles (upper and lower lats, upper and lower abs). The figure wears shorts unless a hip, thigh, lower-abs, oblique or lower-back muscle is a target, so that muscle stays in view. An exercise you made yourself shows the muscles you chose for it.'],
       ['Form tip and common mistake (1.50)', 'On an exercise’s About tab, under Target muscles: the tip for doing it well, the mistake people make most with that kind of movement and how to avoid it, and a picture of the equipment where there is one. They are general guidance, not advice for your own body: if a movement hurts, stop.'],
       ['A forgiving search (1.42)', 'The exercise search finds plurals (squats, hammer curls), words written together or apart (chinup, skull crusher), short names (OHP, BSS, RDL, DB, BB) and a letter or two off (leg extention). With two or more words the closest name comes first: “pull up” shows Pull-Up, not Face Pull.'],
+      ['Describe the exercise you want (1.63)', 'In the Library search, or when you pick an exercise, type what you are after in your own words: “upper chest no bench”, “back with dumbbells”, “legs at home”, “triceps cable one arm”, “posture”, “abs no equipment”, “pull no machine”. GymDay reads the muscles and parts, the equipment you want or don’t, where you train, push, pull or legs, one-sided moves and goals like posture or bigger arms, and shows what fits, the exercises mainly for that muscle first. Under the box, “Read as” chips show how it was understood: tap ✕ on one to leave that part out. If nothing fits all of it, it says so and the chips stay so you can drop one. With 3 or more words and Ask on, “Ask about this” sends your words to Ask. A search that matches exercise names, like “bench press”, stays a plain name search. It is worked out on your phone from word lists inside GymDay: nothing is sent anywhere.'],
       ['Finding an exercise', 'Search by name or muscle, or use the chips to filter by muscle group and equipment. “Body map” lets you tap a muscle to see exercises for it.'],
       ['Abs exercises (1.21.9)', 'The Library now has 108 abs and core exercises under Core: crunches and cable crunches, leg raises and knee tucks, sit-ups, rollouts, planks, twists, side bends, kettlebell windmills, slams and more. Each says which part it works most (upper abs, lower abs or obliques, shown on the body map), what it needs and how to do it. 82 have start and end photos; 19 well-known ones the photo set doesn\'t have (hollow body hold, L-sit, dragon flag, toes-to-bar, bird dog, Copenhagen side plank, Turkish get-up and more) have written steps, and their Video button searches YouTube. Build me a workout leaves out the ones that need a partner, unusual kit or an advanced skill until you have done one or starred it.'],
       ['A photo of a machine (1.20)', 'Library → 📷 Machine: take a photo of a machine, bench or rack in your gym. GymDay says what it is, which exercises in your library are done on it (with your own setup photos and notes for them), a few others, and how to set it up. Tap an exercise to open it. It needs your GymDay account and counts in the daily AI allowance.'],
@@ -24201,7 +26522,7 @@ try {
       ['Body weight and measurements', 'Log your weight and measurements to see them on a chart over time. Two weigh-ins on the same day each show their time (1.39).']]],
     ['food', '🍽', 'Food and calories', [
       ['The Food tab', 'Food is the second tab in the bottom bar. At the top: today against your daily limits, then the overview of what is going well and what is missing. Then Add food, Photo, Scan and Healthy check, your meals, your supplements, your day from your watch, the 7- and 30-day chart, your body weight and how what you burnt compares. The arrows at the top go back to earlier days.'],
-      ['Check your meal (1.47)', 'Take a photo, or tap Type it and say what you ate your way (“3 chapati with dal, potato fry and a glass of buttermilk”). The AI reads it once, in about ten seconds, and shows each food with how much, what it is made of (the oil, ghee and sugar counted) and its calories. Put anything right in one tap: − and + for the amount, tap the amount to type how many or what you weighed, tap the calories to type your own, tap ✕ to remove a food (1.54; Undo puts it back), tap the name to pick another food, + Add a food for one it missed. Or type what is wrong in “Tell the AI” (“it was 2 chapatis, no sugar in the tea”) and the whole list comes back put right. A food that is in GymDay’s food list is counted with the list’s own numbers, so it counts the same however you add it. Amounts read from a photo are estimates (a photo cannot show how big the plate is): “Guess” marks the ones to look at. A food the AI doesn’t know, however unusual, is given as its best guess, the closest food it looks like, marked Guess (1.54); a photo it finds no food in has “It’s food: guess it”. Without a signal or an account, typed meals are matched to the food list and photos are read the older way, as before.'],
+      ['Check your meal (1.47)', 'Take a photo, or tap Type it and say what you ate your way (“3 chapati with dal, potato fry and a glass of buttermilk”). The AI reads it once, in about ten seconds, and shows each food with how much, what it is made of (the oil, ghee and sugar counted) and its calories. Put anything right in one tap: − and + for the amount, tap the amount to type how many or what you weighed, tap the calories to type your own, tap ✕ to remove a food (1.54; Undo puts it back), tap the name to pick another food, + Add a food for one it missed. Or type what is wrong in “Tell the AI” (“it was 2 chapatis, no sugar in the tea”): while there are words in that box the bottom button says Fix instead of Save meal, so a meal is never saved without the fix you just typed. Tap Fix and the whole list comes back put right; your words stay above as a line with a tick, and a new empty box waits for another fix (up to 5 for a meal). If a fix can’t be made, your words stay in the box and nothing is saved. A food that is in GymDay’s food list is counted with the list’s own numbers, so it counts the same however you add it. Amounts read from a photo are estimates (a photo cannot show how big the plate is): “Guess” marks the ones to look at. A food the AI doesn’t know, however unusual, is given as its best guess, the closest food it looks like, marked Guess (1.54); a photo it finds no food in has “It’s food: guess it”. Without a signal or an account, typed meals are matched to the food list and photos are read the older way, as before.'],
       ['Quick check, and what GymDay remembers (1.47)', 'The AI estimates first and asks only when it matters (about 120 kcal or more) and it cannot tell: at most three short questions, usually none, each answered with one tap. The numbers change at once. Your answer is remembered for that food, with the size of one when you weigh it and the food you picked for a name, so the same food is right next time without asking; three meals with the same amount make it your usual amount. See, change or forget all of it in Settings → Food → What GymDay remembers (or the link under a meal). The AI is told these only if you say yes.'],
       ['Restaurant and canteen food (1.47)', 'Log it like any other meal: a photo, or type it. Say where it is from when you type (“canteen veg puff”, “hotel biryani”, “from the mess”) and it is counted the way it is made outside: more oil, a bigger serving. If it could be home-made or bought and that changes the calories, you are asked once. The separate Eating out screen, restaurant menus and order screenshots are gone.'],
       ['Healthy check and the Avoid list (1.47)', 'Every food you log gets a mark: a green dot (healthy), an amber diamond (okay sometimes) or a red square (one to limit), with the reason in a few words. The marks follow India’s dietary guidelines (ICMR-NIN, 2024): how processed a food is, and how much sugar, fat and salt was added. Home cooking is not marked down for the spoon of oil a dish needs; amber starts at fried, rich, sweetened or refined-flour food; red is ultra-processed food high in sugar or fat, sweets and sugary drinks. Food tab → 🥗 Healthy check shows the day and the last 7 days as shares of your calories, and your Avoid list: your own most-logged foods to have less often, each with something to have instead. A guide to choose by, not a verdict. Settings → Food turns the marks off.'],
@@ -24219,6 +26540,7 @@ try {
       ['Under 19: what an activity burns (1.46)', 'For under 19s, GymDay now works a sport or activity out the way the Youth Compendium of Physical Activities does: the activity’s level × your own resting burn × the minutes. A young body uses more energy for each kilo, so the adult way read low: by about a sixth for most sports at 16 to 18, and more for walking and running. Lifting is counted as before, and so are calories you type or your watch gives. Adults: nothing changes.'],
       ['Smart target: steadier (1.46)', 'The weight trend is now a line that one odd weigh-in doesn’t swing, through the first weigh-in of each day. When you start creatine (logged with your supplements), the smart target waits four weeks, because the first weeks add water weight, and it tells you once. In the week report, a week’s weight change is the trend’s when you weighed in three times or more.'],
       ['Typed meals: “with” and “and” (1.45)', 'In Type it (and when you speak it), “podi dosa with 100 ml sambar” is two foods, each with its own amount: the 100 ml are the sambar’s. “And” works the same way. A dish that has those words in its own name stays one line (tea with milk and sugar, sweet and sour chicken, mac and cheese), and so do words that only describe it (with less oil, with vegetables). Ghee, butter, oil, sugar or honey after “with” with no amount is a teaspoon, and the line says so.'],
+      ['One food, many names (1.63)', 'The same dish goes by different names in different places, and GymDay knows more of them now: mosaranna, daddojanam and perugu annam are curd rice; pulihora and puliyodharai are tamarind rice. It also reads names built from a regional word and a way of cooking: guddu kura is egg curry and kodi kura is chicken curry. This works when you type or say a meal signed out or offline, and in the search of “pick another food”. When GymDay is sure, it is as before; when it is guessing from the words, the line says Check this and what you typed. What GymDay remembers for a dish, like your usual amount, is kept under its plain name, so “mosaranna” and “curd rice” share it.'],
       ['Amounts GymDay reads (1.45)', 'A number inside a name is not an amount (A2B, B12), and 6 inch is a size, not six. Litres and kilos count (1 litre milk, half kg rice). A ml is turned into grams by what the food weighs: 100 ml of ice cream is about 55 g, of honey about 135 g. Small, large and big pick that size when the food has one (large dosa, 2 big idli).'],
       ['Everyday words (1.45)', 'About 130 everyday words go to the food they mean, with a usual amount of it: chips are a small bag of potato chips, french fries a medium serving, toast a slice, biscuits three Marie biscuits, papad one papad, ice cream a scoop, coke a 250 ml glass, seeds a tablespoon. Carrot, tomato, papaya, tofu, pav and bun are the plain food. New in the list: a vegetable salad, hotel meals and mini meals, a North Indian thali, dal rice, rajma chawal, pav bhaji with its pav, and a malted milk drink (Horlicks, Boost, Bournvita). Tamil words work too: thayir sadam, kuruma, parota, dosai, uthappam, paruppu, mor, keerai.'],
       ['Sizes checked (1.45)', 'A naan is about 90 g (the Indian table’s recipe gave 53 g; the US, UK and Australian tables weigh one at about 90 g) and a plain paratha 70 g. A hotel’s dosa (120 g), rava dosa (150 g), uttapam (180 g), parotta (90 g) and vada (50 g) are there as the large size. A katori of poha is about 100 g and of upma 110 g, not 150 g: they are lighter than dal.'],
@@ -24251,6 +26573,7 @@ try {
       ['Supplement and protein reminders (1.20)', 'Open a supplement in Supplements and switch on Remind me: a notification at that time on the days it is due (it starts from the time you picked under When). The evening protein reminder (Settings → Food, 7 pm unless you change it) tells you how much protein is left when food is logged and you are 10 g or more short.'],
       ['The Food widget (1.20)', 'Long-press your home screen → Widgets → GymDay → GymDay food (on iPhone: touch and hold the Home Screen → Edit → Add Widget → GymDay): today’s calories and protein against your targets, with Meal photo and Add food. Made lower, it shows the calories only. It starts a new day at midnight by itself.'],
       ['Your daily limits', 'Fill in your weight, height, age, body, how active you are outside the gym and your goal once on the Food tab. GymDay works out your calories the way ICMR-NIN’s Nutrient Requirements for Indians (2020) does, for ages 10 to 100: for adults from your basal burn (lowered for Indians) times how active you are (mostly sitting, lightly active, active or very active), and for 10 to 18 years with the method ICMR-NIN keeps for growing children, which counts the energy growing takes. Workouts and activities are added on top. From the calories come protein (1.6 g for each kg you weigh, the amount for someone who trains, never under ICMR-NIN’s minimum), fat (about 27% of calories), carbs (the rest, 45 to 65%) and fibre (15 g for each 1,000 kcal). Reach: protein and fibre turn green when you get there. Keep within (1.37): carbs and fat are a range, 45% to 65% and 20% to 35% of your calories in grams (your own number give or take 10% if you typed one); the bar turns green inside it and amber above it. Stay under: sugars (90 g in a 2,000 kcal day, milk and fruit sugar included; ICMR-NIN asks to keep added sugar under 5% of calories), saturated fat (under a tenth of your calories) and salt (5 g); they turn amber when you go over. Under 18, a cut is kept small. Change it any time with Change. Tap any bar to see its target, how it is set and the day’s foods that gave it.'],
+      ['Sugars, saturated fat and salt from AI reads (1.63)', 'The Stay under bars (Sugars, Sat. fat and Salt) now count foods the AI read for you: a typed or spoken meal, a meal photo, a label, and a scanned barcode whose pack has the numbers. Before, only foods from GymDay’s list counted, so a typed meal could show “? not enough data”. In a bar’s sheet these lines say “AI’s estimate”; a food from the list always uses the list’s own numbers. If fewer than half of the day’s foods have a number, the bar shows ? and says how many have none, so GymDay can’t tell yet; if only a few are missing, it says the total can be a little low. Meals you logged since 1.47 fill in by themselves.'],
       ['Where the numbers come from', 'Each food shows a badge: Checked label (the maker’s or chain’s own numbers), Food table (a government food table), GymDay’s estimate (a version worked out from the tables, with a note saying how), Calories from the chain, the rest estimated, Estimate from a nutrition database, Packet typed in by shoppers (Open Food Facts), AI estimate from a photo, Found online, or Typed by you. A date in a source’s name (“checked Nov 2026”) is when GymDay looked at it, not how old the sheet is. The US tables’ measures are written plainly (“1 piece, cooked”, “1 cup”), and ones nobody counts with here (pounds, quarts, an inch of banana, “1 oz yields”) are left out. Two eggs from the Indian table were weighed with their cooking water or as a big serving (a boiled egg as 151 g); GymDay counts them at the egg’s own weight, with the same calories for one egg (1.39).'],
       ['Weighing your food', 'With a kitchen scale, turn on ⚖ Weigh in grams in a food’s amount sheet: new foods then start in grams, so you type what the scale says. Foods you have logged before open the way you logged them last. On a meal photo, type the grams you weighed next to a line and its numbers follow.'],
       ['Body weight and the weekly report', 'Log your weight on the Food tab (+ Weight) about once a week, at the same time of day: its line shows whether your target is working. On Sundays and Mondays a Your week card shows the week’s averages against your limits, your best day and your protein streak; Weekly report under the chart opens it any day.'],
@@ -24291,12 +26614,21 @@ try {
       ['Workout screenshots', 'After a workout, on the Calories burnt card, tap 📷 Screenshots from your watch or app and pick up to 10 screenshots of its summary: calories, heart rate, zones, time, steps. The AI reads them together, then GymDay shows how hard it was on a gauge with a few plain sentences, and what you burnt as everyday food: your average heart rate as a share of your maximum (208 − 0.7 × your age, or the highest your watch has recorded if that is higher), on the American College of Sports Medicine’s scale (very light under 57%, light 57–63%, moderate 64–76%, vigorous 77–95%, near-maximal from 96%), your time in each zone, and how hard it was at its hardest. All the numbers has the rest: your burn rate and how it compares with your last workouts. Only the numbers are kept, not the pictures. Tap the card again to see it or remove it. You can add them later too: for 12 hours after a workout with no calories, Days shows Add your watch’s screenshots?, and such workouts have a 📷 in History.']]],
     ['clubs', '👥', 'Clubs and your account', [
       ['Report and block (1.30)', 'In a club, “report” under a message, ⚑ on a comment, or Report on a person’s page sends it to the person who looks after GymDay, who can take it down and take people out of clubs. Block on a person’s page hides their messages, comments and workouts from you; they are not told. Settings → Account → Blocked people undoes it. An AI answer (a meal photo, an order, a program) can be reported too, with ⚑ Report this AI answer.'],
-      ['Signing in', 'Settings: the card at the top. Type your email and the 6-digit code it sends you. There is no password.'],
-      ['Why GymDay asks when you were born (1.61)', 'GymDay accounts are for people 13 and older, as the rules for children’s data ask. Before it sends the first sign-in code on a phone, GymDay asks for the month and year you were born, once. It keeps only whether you can have an account, never the date. Under 13, GymDay works on the phone only: everything stays on it, and nothing needs an account except clubs, sync and the AI.'],
+      ['Complaints and reports (1.62)', 'The quickest way is inside GymDay: “report” under a message, ⚑ on a comment, ⚑ Report this AI answer, or Report on a person’s page. It goes to the person who looks after GymDay. For anything else, write to GymDay’s Grievance Officer, Venu Anand A, at gymday89@gmail.com (Settings → About GymDay → Contact). GymDay tells you it has your complaint within 24 hours and settles it within 15 days. The details are in the Terms of service (Settings → About GymDay).'],
+      ['Signing in', 'Settings: the card at the top (and the first screen when you open GymDay). Type your email and tap Email me a code. The code goes into the boxes, and the last digit signs you in; Send a new code gives you another after a minute (use the newest email). GymDay remembers the email on this phone and marks it Last used. Most accounts have no password; an account that was given one signs in with it under More options.'],
+      ['Changing your password (1.64)', 'Settings → Account → Password. When your account already has a password (you signed in with it, or you set one on this phone), GymDay asks for the current one first, then the new one twice. If the password was set on another phone, GymDay asks for the current one when the server wants it, and keeps the new one you typed. GymDay never keeps a password on the phone.'],
+      ['Sign out on all devices (1.62)', 'Settings → Account → Sign out on all devices ends every sign-in of your account, on every phone and computer, this one too. Use it if you lost a phone, or signed in somewhere you shouldn’t have. Other devices stop saving to your account within an hour; the workouts on each phone stay on that phone, and you sign in again on the ones you keep. If there is no internet, nothing changes and GymDay says so.'],
+      ['Signing in on a phone with someone else’s workouts (1.62)', 'If this phone has workouts from another account, signing in asks first: Start clean (this phone is emptied, then your account’s own workouts come in), Add them to this account, or Cancel sign-in. Until you answer, nothing from this phone goes to the new account, and if GymDay is closed meanwhile it asks again when it opens.'],
+      ['Why GymDay asks when you were born (1.61)', 'GymDay accounts are for people 13 and older, as the rules for children’s data ask. Before it sends the first sign-in code on a phone, GymDay asks for the month and year you were born, once. It keeps only whether you can have an account, never the date. Under 13, GymDay works on the phone only: everything stays on it, and nothing needs an account except clubs, sync and the AI. GymDay says the age back to you (“You’re 25. Is that right?”) and only Yes, continue counts.'],
       ['A notice from GymDay (1.61)', 'If something important ever happens, for example a problem with the data people keep in GymDay accounts, a notice shows at the top of Today on every signed-in phone. It says what happened and what to do, and Read more opens a page with the details. Close hides it; a new or changed notice shows again. GymDay checks for one when it opens, at most every half hour, only when you are signed in.'],
       ['Clubs', 'Start a club and share its code, or join one with a code. A club has two parts, Workouts and Food, and a chat. In Workouts you see each other’s week, records, shared days and trophies. In Food you see the food of the club mates who share theirs.'],
+      ['Running a club (1.62)', 'The person who runs a club has more under ⋯: a logo and description, a challenge, Rename, and New invite code. A new code stops the old code and the old invite link at once; people already in the club stay. Hold the button to confirm. Under Members, Remove takes someone out. When GymDay’s server has its newest update, people you removed are listed there too, with Let back in.'],
+      ['Club challenge ideas (1.63)', 'While your club has no challenge running, the person who runs it sees “This week’s idea” on the club’s page, above the board: a ready-made challenge worked out from what the club did last week, like “12 workouts together. Last week the club did 10.” Another shows a different idea (workouts, hours in the gym, or everyone training twice). Use it opens the challenge sheet filled in for one week, and nothing starts until you tap Save. In the club’s Food part, under Challenges, there is an idea too while no food challenge is running, a different one each week: reach your protein on 4 days, log your food every day, or eat well on 4 days. Use it opens the new-challenge sheet with that rule picked. None of the ideas is about eating less.'],
+      ['Setting up a challenge (1.64)', 'A new club challenge comes in two steps, joined by a line at the top. First the goal: its name, workouts or minutes in the gym, and the club’s target. Then the dates: how long it runs (or, when you change one, Keep the same dates). A food challenge is the same: first what it is (a ready-made one or a name of your own), then how long and when it starts. Back keeps what you typed, and nothing is saved until the last button.'],
       ['Weight lifted in clubs (1.48.1)', 'In a club, weight lifted is the weight of every set you ticked, added up. Reps aren’t counted, so people who log reps and people who log only the weight are counted the same way: 3 sets of 50 kg are 150 kg. A pair of dumbbells counts both if you said so on the exercise, and pull-ups, dips and push-ups count your share of your body weight. Open a club to see what it lifted together this week, this month and in all; a person’s page shows theirs next to the club’s. Workouts shared by an older GymDay count once that phone has the new one. Your own History still shows weight × reps when you log reps.'],
+      ['Most improved (1.63)', 'A club’s board has Workouts, Weight lifted, Records, Streak and now Most improved: this week’s weight lifted against each person’s own usual, their average over the 4 weeks before, so everyone can win it, not only the strongest. To be ranked, a person needs 2 weeks of lifting in those 4 weeks and something lifted this week; the others are listed below as “needs 2 weeks of lifting first” or “none yet”. Your own row says “your usual”, a drop shows without a bar, and a percentage stops at +200%. Only members who share their workouts are on it, and it shows once GymDay’s server has its newest update.'],
       ['Food in clubs (1.48)', 'Open a club, then Food. Meals shows who ate what on a day: tap a person for each meal with its calories, protein, carbs and fat. Challenges are things to do together for a few days, like logging every day, reaching your protein, eating healthy, or one you name yourselves and tick each day. Board counts the week in days: days logged, protein days, healthy days. Nobody is ranked by how little they ate. Only club mates who share their food are counted.'],
+      ['Who reacted, who ate it too (1.64)', 'Under a club mate’s workout or a shared meal, small faces show who reacted, and under a meal who tapped “I ate this too”: up to four faces and the first names, like “Asha, Ravi and 2 more”. Tap them for the list, each with their reaction. You only see the faces of people you share a club with; anyone else is counted in “more”, and people you blocked never show. When you tap “I ate this too”, your club mates see your face on that meal; Undo takes it off again. Faces need the newest GymDay server; before that the counts show as before.'],
       ['Share a meal with a photo (1.48)', 'On the Food tab, tap the share arrow on a meal that has food in it. Add a photo and a few words if you like, then Share: it shows under “Shared with the club” in the Food part of your clubs, where club mates can react, comment, and tap “I ate this too” to put the same foods into their own day. ⋯ on your shared meal takes it down.'],
       ['What club mates see', 'You choose on the Account page (Settings, then tap your name at the top). Workouts: a summary, everything, or nothing. Food: nothing, or the meals you log, each food with its calories, protein, carbs and fat, starting with the day you switch it on. While food is off you can still look at what others share, but you are not in your clubs’ food challenges or on the food board. Your weight, body measurements and targets are never shared.'],
       ['Workouts only, food only, or both (1.48)', 'Settings → “I use GymDay for” has three choices. Workouts hides the Food tab, calories and supplements. Food hides workout days, the Library and records. Both shows everything. What you logged stays on your phone: switch back and it is all where you left it. Sleep, steps, your weight, clubs and Settings stay in every choice.']]],
@@ -24322,7 +26654,13 @@ try {
   // 1.23: more to each topic
   const MORE = {
     start: [
-      ['Hold to confirm (1.61)', 'Deleting your account, a day or everything, signing out and wiping the phone, and ending a club challenge: hold the button until its bar fills, or tap it twice. One tap only says so, so nothing goes by accident. With Reduce motion on in the phone the bar fades in instead of sliding.'],
+      ['Hold to confirm (1.61)', 'Deleting your account, a day or everything, signing out and wiping the phone, ending a club challenge (1.62: also deleting a club, taking someone out of a club, ending a food challenge, throwing away a workout and making a new club invite code): hold the button until its bar fills, or tap it twice. One tap only says so, so nothing goes by accident. With Reduce motion on in the phone the bar fades in instead of sliding.'],
+      ['Swipe a row (1.62)', 'Swipe a row to the left to see its quick actions, then tap one, or keep swiping to do the red one. A food: Copy to… and Delete. A set in a workout: Copy (its numbers go to the sets still to do) and Delete. A workout in History: Again (start that day once more) and Delete. A supplement: Edit and Remove. An exercise in a day: Remove. A weigh-in or a measurement: Delete. A chat message or a comment: Copy, and Delete on your own. A link you shared: Copy link and Stop. Every delete has an Undo, and everything a swipe offers is also there when you tap the row. Swiping does nothing while you are ticking several. It is for touch screens, so GymDay in a laptop browser has none.'],
+      ['Pick several (1.62)', 'Tap Select above a list to tick several at once: tap a row to tick it, All and None sit at the top, and the bar at the bottom shows what you can do with them. The foods of a day: Move, Copy and Delete. The workouts in History: Export (a spreadsheet of only those) and Delete. The exercises of a day: Move, Copy (to another day or a new one) and Remove. Move or delete a lot at once and one Undo brings back the whole lot. Back, or leaving the page, ends ticking. In Food you can also press and hold a ticked food and drag all of them onto another meal.'],
+      ['Messages that stack (1.62)', 'A message that comes while another is still showing no longer replaces it: the older one moves into a small pile next to the newest, with its own Undo or Try again for the time it had left. Three show at most; when the newest goes, the one before it comes back to the front. Tap Undo on any of them.'],
+      ['Copy or share words (1.62)', 'Press and hold words in a comment, an answer from Ask or a challenge note, and drag to select them: a small bar with Copy and Share appears next to the selection. Share uses your phone’s own share list; if it has none, the words are copied.'],
+      ['A counter in a box (1.62)', 'When a box that has a limit is nearly full, a small counter shows at its corner (“12 left”, then “Limit reached”). A screen reader says it too, at 10, 5 and 0 left. An email that looks right gets a green tick when you type it.'],
+      ['More small moves (1.62)', 'Changing between Dark and Light spreads the new colours from where you tapped. The tour, sharing days and importing a program show their steps joined by a line that fills as you go. A tick is drawn when you tick a set, a supplement or a challenge day, and the last set of an exercise, a protein goal reached and a challenge day each get a small burst. A number that changes rolls to its new digits. The end of a list stretches a little and springs back. A deleted row folds away. A day’s card at the edge of a sideways row shrinks and fades a little. The faces of the people training now overlap, and a tap fans them out. A new record, a badge and the year’s title settle letter by letter. All of it follows Reduce motion: with it on, things just change at once.'],
       ['GymDay’s own dropdowns (1.28)', 'A box with a ⌄ opens GymDay’s own list right under it, with a ✓ on what is chosen, instead of the phone’s grey box. Tap a choice to pick it; tap outside or press back to leave it as it was.'],
       ['Arrange your Today page (1.27)', 'Under the cards on Today, tap ⇅ Arrange this page (or Settings → More features → Arrange the Today page). Drag ≡, or use ↑ and ↓, to change the order; switch a card off to take it off Today. What a card does stays on: switching off Recovery there only hides its card. Back to the usual puts everything back. The cards above your days are arranged; the workout in progress stays on top and your days stay below.'],
       ['The new look on other pages (1.27)', 'The short choices on other pages are pills too: what Calories burnt counts, how long a busy-week workout is, and cm or inches for measurements. Every other drop-down box shows its choice in bold with a small arrow, the same as on the Settings pages.'],
@@ -24354,7 +26692,7 @@ try {
       ['Save a pack once (1.27)', 'A packet read off its nutrition table in a meal photo is kept in My foods by itself (for one serving when the label gives its size, otherwise for 100 g), with Undo in the message. Next time, search for it and it is one tap, with no photo. A pack already in My foods under the same name is not kept twice.'],
       ['Your usual portion (1.27)', 'When you have chosen the amount of a food yourself at least 3 times in the last 120 days (from the food list, My foods or a scan, or grams you typed or picked on a photo line), a photo or typed line of that food offers “Your usual · N g” under it when its amount is different. One tap sets it. Grams the AI guessed are never learned from.'],
       ['Photos without signal (1.27)', 'Take a meal photo with no internet and GymDay offers to keep it: tap Read it when I’m online. It waits on the Food tab (“A photo is waiting to be read”), and is logged for the time you took it. When you are back online, open it: it is read and shown to you before anything is logged. Remove this photo throws it away.'],
-      ['Share to GymDay (1.27)', 'In your gallery, WhatsApp or another app, tap Share on a photo of your meal and pick GymDay meal photo. GymDay opens on the Food tab and reads it like a photo taken in the app (up to 4 at once, read together).'],
+      ['Share to GymDay (1.27)', 'In your gallery, WhatsApp or another app, tap Share on a photo of your meal and pick GymDay meal photo. GymDay opens on the Food tab and shows the photo first (1.62). Tap Read it and the AI reads it like a photo taken in the app (up to 4 at once, read together); tap Not now and it is thrown away, never sent.'],
       ['Fuel for today’s workout (1.27, Trainer mode)', 'With Trainer mode on, a card on Today (and at the top of What should I eat now?) says what to eat around today’s workout, timed to when you usually start (the middle start time of your last 10 workouts; it needs 3). Up to 4 hours before: a normal meal with carbs and some protein, not heavy on fat or fibre. In the last hour: something small and easy, mostly carbs. In the 3 hours after: about 0.3 g of protein for each kg you weigh (20 to 40 g), with some carbs. This follows the International Society of Sports Nutrition’s position stand on nutrient timing (2017). The foods are from your own log of the last 60 days; + Add logs one. It does not show on a rest day of your weekly plan.'],
       ['Meal photos: nutrients first (1.26)', 'When you photograph a meal, the AI now works in the order a dietitian would: what each food is, how many grams of it there are, and what 100 g of it holds (protein, carbs without the fibre, fat and fibre). GymDay then calculates the calories from those numbers: 4 kcal for each gram of protein and of carbs, 9 for fat, 2 for fibre. The AI never gives a calorie figure of its own. Each line says “From its nutrients” with its calories in 100 g; tap P · C · F to see or change the grams of each, and type the grams if you weighed it. Food list › on a line swaps it for a food from GymDay’s own list. A dish that is not in the food list is counted too now; before, it counted nothing until you picked a food. The food list is still the second opinion: when it is sure which food a line is and its calories for the same grams are far from the worked-out ones, the line says “Check this” with the list’s number, and you pick. The weight is still an estimate from a photo, so a line that looks off is worth a glance. To go back to the way it was from 1.16 to 1.25 (the AI only names the food and its weight; every number is from the food list), switch off Settings → Food → Meal photos: nutrients first.'],
       ['A packet in a meal photo (1.26)', 'When the photo shows a packet with its nutrition table readable, the numbers are copied from the table, not estimated, and counted for the amount you had. The line says “From the pack’s label”, and one tap under it sets 1 serving, half the pack or the whole pack. Turn the pack so the table is in the picture; a second photo of the back is read together with the first.'],
@@ -24375,12 +26713,15 @@ try {
       ['Evening wrap-up (1.27)', 'Settings → More features → Evening wrap-up. One notification each evening at the time you choose (9:00 pm to start with): today’s workout, calories and protein against your targets, and what is on tomorrow. On a day with nothing logged it reminds you to add the day’s food, and tapping it opens the Food tab. Android must allow GymDay’s notifications.'],
       ['Every day of the year (1.25)', 'History → Progress → Year. Each small square is a day: filled when you trained, with a dot when you logged food. Under it: how many days you trained, logged food, and did both.'],
       ['This month against last month (1.25)', 'History → Progress → This month. The two months side by side: workouts, gym time, weight lifted and sets, and where you logged them protein and calories a day, sleep, steps and body weight. A month that is still running is set against the same days of the month before (1–20 against 1–20), so it is a fair comparison.'],
+      ['Week recap (1.63)', 'One page for a week, Monday to Sunday, worked out on your phone from what you logged: workouts and gym time, the weight you lifted and your weekly goal, up to three new bests, the muscles that got the most sets and the ones skipped (a body part with no set this week that had sets in the 4 weeks before), sleep, food and steps, with arrows ↑ ↓ = against the week before, and “One thing for next week” with a button when it can help. Find it on Today from Sunday 5 pm to the end of Monday, in History → Progress → Week recap and on Insights; ‹ › move between weeks. If you are signed in, in a club and share your workouts, Share to a club shows the exact words first (training only, like “My week: 3 workouts, 3 h 10 min · goal reached”; never food, sleep or body weight) and sends them to the club chat when you tap Send. Undo takes the message back.'],
       ['Your month as a picture (1.25)', 'On the month page, Share as a picture makes a card with your workouts, gym time, weight lifted, the lifts that went up and your weeks in a row. Your body weight change is left off unless you turn it on in that sheet.'],
       ['Notifications (1.51)', 'Settings → Notifications has three, all on to start with, each with its own switch and time (tap the time to change it). Morning (7:30): your readiness and last night’s sleep once GymDay has them, today’s workout, and how many workouts are done this week against your weekly goal, with how many are left. Meal reminder (2:00 pm): only on a day with no food logged by then; a tap opens Add food. Evening (8:30 pm): the day’s meals, calories and protein, and your workout with its time, or, on a day without one, a reminder with what is left of the week’s goal and what comes next. The evening protein reminder is now off unless you switch it on (Settings → More features), since the evening one says your protein. If the phone has notifications switched off for GymDay, the page says so with a button to turn them on.'],
+      ['Notifications in fresh words (1.63)', 'The morning brief, the evening wrap-up and the meal reminder now come in a few different wordings, a different one most days, so they don’t read the same every day (“Good morning”, “Morning”, “Here’s your day”…). Only the words change: the numbers, their order and what they mean stay the same, and a day with nothing logged is reminded the same way. Each one keeps its own switch and time in Settings → Notifications. On iPhone they come with GymDay 1.64, and so does the meal reminder.'],
       ['Morning brief (1.25)', 'Settings → More features → Morning brief. One notification a day at the time you choose (7:00 to start with): today’s workout and your calorie target. It shows your readiness when GymDay already has last night’s sleep; before you have opened the app that morning it says to tap for it, because only the app can read your sleep.'],
       ['The Today widget (1.25)', 'Press and hold your home screen, choose Widgets, then GymDay today. It shows your readiness, the calories left today and your next workout. Like the brief, it shows readiness once the app has been opened that day. Made lower, it leaves out the next workout.'],
       ['Readiness (1.23)', 'The Readiness ring on Today is one number from 0 to 100 for how ready you are to train, with what to do: 80 and over go heavy, 60 to 79 train as planned, 40 to 59 go lighter, under 40 rest. It is made of four parts, each scored out of 100: sleep last night against what you need (35%), how recovered the muscles of your next workout are (30%), resting heart rate and HRV against your usual (20%), and yesterday’s protein and calories (15%). A part with nothing logged is left out and the others share its weight. Tap the ring to see each part. It is an estimate: how you feel comes first.'],
       ['Patterns (1.23)', 'A card on Today and a page under History → Progress → Patterns. GymDay looks through your own log, on your phone, for things that are easy to miss: protein or calories that change at weekends, how often you reach your protein target, short sleep, a lift going up, lifts that are stuck, a body part falling behind, how often you reach your weekly goal, days with no food logged. Each needs enough days before it says anything, and each shows its numbers and how it was worked out when you tap it. Switch: Settings → More features → Progress → Patterns.'],
+      ['Something changed (1.63)', 'Patterns now also notices when something has shifted. It compares your last 7 days with the 28 days before for sleep, steps, resting heart rate, HRV, protein and calories (days you logged), and your last 2 weeks of working sets with the 4 weeks before. It only speaks when the change is bigger than the ordinary ups and downs of those days, and it says since about when, with the numbers: “You’re sleeping less than you were. About 6 h 20 a night since about Mon 14 Dec; before that about 7 h 10.” It is not a diagnosis: a higher resting heart rate can be a short night, a hard week or a cold, and calories going up or down is not good or bad by itself. It shows on the Patterns page and in the Patterns card on Today, with how it was worked out, and goes away when it is no longer true. Switch: Settings → More features → Progress → Patterns.'],
       ['Goal dates (1.23)', 'Set a goal weight on the Body weight page and GymDay says when you would reach it at your pace: a straight line through your weigh-ins of the last 4 weeks (it needs at least 4 over 10 days). An exercise with a goal says the same on its page, from the heaviest set of each workout in the last 8 weeks. The date moves as you log. GymDay gives no date for losing weight under 18, nor for a goal under a healthy weight for your height.']],
     watch: [
       ['Sleep from your watch (1.32)', 'Tap ⌚ Get it from your watch on Today’s “Last night’s sleep” card (or ⌚ From your watch in Recovery), and pick your watch once. GymDay then shows the easiest way for it. OnePlus (OHealth) and Samsung Galaxy watches share sleep with Health Connect: switch on Health Connect in their app, then Turn on automatic, and last night comes in by itself each morning. Noise, boAt and Fire-Boltt apps often don’t share sleep with Health Connect, so take a screenshot of last night in their app and choose it: GymDay reads the numbers. On an iPhone it is Apple Health: an Apple Watch and NoiseFit share sleep there. A screenshot works with every watch, and you can always type it.'],
@@ -24444,7 +26785,7 @@ try {
   // 1.48: with food only (use.js) the places, exercises, days and workouts of the gym are not found
   const gymOn = () => !window.Use || window.Use.gym();
   const GYM_DEST = new Set(['Library', 'Start a workout', 'New day', 'Recovery', 'Muscles', 'Records', 'Strength level', 'Balance', 'This month', 'Year in review', 'Badges', 'Readiness', 'Weekly goal', 'Build me a workout', 'Programs', 'My gym',
-    'Your weekly sets per body part', 'Soreness for each part', 'Import a program', 'Share days', 'Add shared days', 'Forgot to log? Ask my watch', 'Next milestones', 'Your year, wrapped', 'Harder bodyweight moves', 'Start next time from this workout’s numbers']);
+    'Your weekly sets per body part', 'Week recap', 'Try a week', 'Soreness for each part', 'Import a program', 'Share days', 'Add shared days', 'Forgot to log? Ask my watch', 'Next milestones', 'Your year, wrapped', 'Harder bodyweight moves', 'Start next time from this workout’s numbers']);
   let q = '', more = {}, hits = [], setIdx = null, wantFocus = false;
 
   // how well the typed words match a name (and its extra words): 0 = not at all
@@ -24486,13 +26827,13 @@ try {
   // [icon, title, more words to find it by, what it does, shown when]
   const DEST = [
     // 1.51
-    ['💬', 'Ask', 'ask a question assistant ai chat how is my going what can i do for what should i', () => ACT.askOpen && ACT.askOpen(), () => !!(window.Ask && window.Ask.ON())],
+    ['💬', 'Ask', 'ask a question assistant ai chat how is my going what can i do for what should i whole log how many how often when did i total count look up lookup', () => ACT.askOpen && ACT.askOpen(), () => !!(window.Ask && window.Ask.ON())],
     ['🕒', 'Eating pattern', 'meal times when i eat first meal last meal snacks timing spread across the day pattern', () => A.go('eatPattern'), () => calOn() && !!A.VIEWS.eatPattern && !!(window.Food && window.Food.TON && window.Food.TON())],
-    ['🔔', 'Notifications', 'notification morning evening meal reminder brief wrap up alerts time bell', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
+    ['🔔', 'Notifications', 'notification morning evening meal reminder brief wrap up alerts time bell fresh words wording different each day', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
     ['◎', 'Today', 'home dashboard rings summary start page', root('days')],
     ['🍽', 'Food', 'calories eaten meals breakfast lunch dinner snacks log diet', () => ACT.openCalories(), calOn],
     ['📚', 'Library', 'exercises list all movements', root('library')],
-    ['👥', 'Clubs', 'friends club mates join code leaderboard', root('clubs')],
+    ['👥', 'Clubs', 'friends club mates join code leaderboard most improved board challenge idea this week idea', root('clubs')],
     ['📊', 'History', 'past workouts log calendar progress', root('history')],
     ['⚙️', 'Settings', 'options preferences', root('settings')],
     ['▶', 'Start a workout', 'begin train gym session next day', quick('workout')],
@@ -24523,6 +26864,8 @@ try {
     ['⌚', 'Sleep from your watch', 'sleep watch import bring in last night health connect apple health screenshot oneplus samsung noise boat fire-boltt', () => ACT.sleepWatch && ACT.sleepWatch(), () => !!ACT.sleepWatch && wOn()],
     ['🗓', 'Today’s page', 'day page summary the day in short insights today workout sleep food charts', () => window.Daily && window.Daily.openDay(Date.now()), () => !!window.Daily],
     ['🗓', 'This month', 'recap summary month compare last month against versus share picture card', page('history', 'recap')],
+    ['📋', 'Week recap', 'week in review recap last week summary new bests skipped muscles one thing for next week share to a club arrows against the week before', () => { A.setRoot('history'); if (ACT.weekRecapOpen) ACT.weekRecapOpen(); }, () => !!window.WeekRecap && !!ACT.weekRecapOpen],
+    ['🗓', 'Try a week', 'plan the week lay out days monday sunday swap days how rested sets a week simulate schedule before saving', () => { A.setRoot('history'); if (ACT.weekSimOpen) ACT.weekSimOpen(); }, () => !!window.WeekSim && !!ACT.weekSimOpen],
     ['📅', 'Year in review', 'year heatmap heat map calendar total every day trained food logged', page('history', 'year')],
     ['🎖', 'Badges', 'achievements awards streak medals', page('history', 'badges')],
     ['🌐', 'A restaurant’s menu from the web', 'menu restaurant cafe starbucks eating out order size milk extras customise customize web search', foodTab(() => ACT.kcMenu && ACT.kcMenu()), () => calOn() && !!ACT.kcMenu && window.__calm === false],
@@ -24533,7 +26876,7 @@ try {
     ['🥣', 'My bowl, glass and spoon', 'katori cup tablespoon teaspoon size measure portion utensil ml', foodTab(() => ACT.kcMine && ACT.kcMine()), () => calOn() && !!ACT.kcMine],
     ['🔋', 'Readiness', 'ready score go heavy lighter rest today how recovered', () => { A.setRoot('days'); if (window.Ready && window.Ready.readiness()) ACT.readyOpen(); else ACT.openRecovery(); }, () => recOn() && !!ACT.readyOpen],
     ['🎯', 'Goal weight', 'target weight when will i reach date pace', page('history', 'body')],
-    ['🔎', 'Patterns', 'insights trends habits weekend protein stuck goal date when will i reach', page('history', 'patterns'), () => !!VIEWS.patterns],
+    ['🔎', 'Patterns', 'insights trends habits weekend protein stuck goal date when will i reach something changed shift sleeping less sleeping more steps down training more resting heart rate up since about', page('history', 'patterns'), () => !!VIEWS.patterns],
     ['🔥', 'Weekly goal', 'streak workouts a week target', () => { A.setRoot('days'); ACT.goalEdit(); }],
     ['🤖', 'Build me a workout', 'trainer generate plan ai suggest', page('days', 'builder'), trainerOn],
     ['📋', 'Programs', 'trainer program weeks ppl 5x5 routine plan', page('days', 'programs'), trainerOn],
@@ -24820,6 +27163,37 @@ try {
   const helpGo = words => { const H = ((window.Help || {}).HELP || []); for (const x of H) { const i = x[3].findIndex(q => q[0].replace(/^[“"]/, '').startsWith(words)); if (i >= 0) return A.go('help', { s: x[0], i }); } A.go('help'); };
   const helpAt = (sec, words) => { const s = ((window.Help || {}).HELP || []).find(x => x[0] === sec); const i = s ? s[3].findIndex(q => q[0].replace(/^[“"]/, '').startsWith(words)) : -1; return i < 0 ? 0 : i; };
   const NEWS = [
+    [95, '1.64.0', [
+      ['👥', 'See who reacted', 'Under a club mate’s workout or a shared meal, small faces now show who reacted, and under a meal who ate it too. Tap them for the list, each with their reaction. You only see people you share a club with.', 'How it works', go(() => helpGo('Who reacted, who ate it too')), () => window.__v164 !== false && !!(window.Cloud && window.Cloud.configured)],
+      ['🍽', 'I ate this too, for everyone', 'When you tap “I ate this too” on a club mate’s meal, your face now shows on it for the club. Undo takes it off again.', 'How it works', go(() => helpGo('Who reacted, who ate it too')), () => window.__v164 !== false && !!(window.Cloud && window.Cloud.configured)],
+      ['①', 'Challenges in two steps', 'Setting up a club challenge or a food challenge now goes in two steps joined by a line: first the goal, then the dates. Back keeps what you typed.', 'How it works', go(() => helpGo('Setting up a challenge')), () => window.__v164 !== false && !!(window.Cloud && window.Cloud.configured)],
+      ['🔑', 'Your current password first', 'When your account already has a password, changing it now asks for the current one first, so nobody can change it from a phone left signed in.', 'How it works', go(() => helpGo('Changing your password')), () => window.__v164 !== false && !!(window.Cloud && window.Cloud.configured)],
+      ['🔔', 'The meal reminder on iPhone', 'On iPhone, the meal reminder now works: on a day with nothing logged by the time you chose, GymDay reminds you once. The morning and evening notifications also come in fresh words, as on Android.', 'Notifications', go(() => A.ACT.setGo && A.ACT.setGo({ dataset: { p: 'notifs' } })), () => window.__v164 !== false && !!window.GYMDAY_IOS],
+    ]],
+    [94, '1.63.0', [
+      ['📋', 'Your week in review', 'One page for a week: your workouts and gym time, new bests, the muscles with the most sets and the ones skipped, sleep, food and steps, with arrows against the week before and one thing for next week. It shows on Today from Sunday evening, and you can share a line of training to a club.', 'Open it', go(() => A.ACT.weekRecapOpen && A.ACT.weekRecapOpen()), () => window.__v163 !== false && !!window.WeekRecap],
+      ['🗓', 'Try a week', 'Lay your days out over Monday to Sunday and see how many sets each body part would get and how rested each training day would be, before you save anything.', 'Try it', go(() => A.ACT.weekSimOpen && A.ACT.weekSimOpen()), () => window.__v163 !== false && !!window.WeekSim],
+      ['🔎', 'Describe the exercise you want', 'In the Library, type what you are after: “upper chest no bench”, “back with dumbbells”, “legs at home”. GymDay shows what fits and how it read your words, and you can drop any part.', 'Open the Library', go(() => A.setRoot('library')), () => window.__v163 !== false && !!window.ExMean],
+      ['🍬', 'Sugars, saturated fat and salt count more', 'Foods the AI reads (a typed meal, a photo, a label, a barcode) now count in the Sugars, Sat. fat and Salt bars, so they show numbers instead of “? not enough data” more often.', 'How it works', go(() => helpGo('Sugars, saturated fat and salt')), () => window.__v163 !== false && !!(window.Calories && window.Calories.on && window.Calories.on())],
+      ['🍛', 'One food, many names', 'Mosaranna, pulihora, guddu kura and more names for the same dish now find it, signed out too. When GymDay is only guessing from the words, the line says Check this.', 'How it works', go(() => helpGo('One food, many names')), () => window.__v163 !== false && !!window.FOOD_NAMES],
+      ['📈', 'In 12 weeks', 'On the Progress tab of an exercise you lift with weights: where your heaviest set could be in 12 weeks, as a likely range worked out from your own log. A range, not a promise.', 'How it works', go(() => helpGo('In 12 weeks')), () => window.__v163 !== false],
+      ['🔄', 'Something changed', 'Patterns now notices a shift in your sleep, steps, resting heart rate, HRV, protein, calories or training: what changed, since about when, and how it compares with before.', 'Open Patterns', go(() => A.ACT.patOpen && A.ACT.patOpen()), () => window.__v163 !== false && !!(A.VIEWS && A.VIEWS.patterns)],
+      ['💬', 'Ask looks through your whole log', 'For a question like “How many leg days did I do in November?”, Ask works the answer out on your phone from your whole log. GymDay asks you once before it sends the result of a lookup, and a “Looked up” line shows what it looked at.', 'How it works', go(() => helpGo('Ask (1.51)')), () => window.__v163 !== false && !!(window.Ask && window.Ask.ON && window.Ask.ON())],
+      ['💡', 'Club challenge ideas', 'If you run a club with no challenge on, you get a ready-made idea each week, worked out from what the club did last week. Use it opens the challenge filled in. The Food part has one too.', 'How it works', go(() => helpGo('Club challenge ideas')), () => window.__v163 !== false && !!(window.Cloud && window.Cloud.configured)],
+      ['🚀', 'Most improved', 'A new club board: this week’s weight lifted against each person’s own usual, so everyone can win it, not only the strongest.', 'How it works', go(() => helpGo('Most improved')), () => window.__v163 !== false && !!(window.Cloud && window.Cloud.configured)],
+      ['🔔', 'Notifications in fresh words', 'The morning brief, the evening wrap-up and the meal reminder now say things a few different ways, so they don’t read the same every day. The numbers and what they mean don’t change.', 'How it works', go(() => helpGo('Notifications in fresh words')), () => window.__v163 !== false && !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
+      ['🎙', 'Voice gets your food right', 'Food names are now put right by how they sound (“pisa rat to” is pesarattu), and words still unclear can be checked with AI if you allow it: only the words go, never your voice. A more accurate voice model comes too. Both help most when your voice is soft or muffled.', 'How it works', go(() => helpGo('Voice for food')), () => window.__v163 !== false],
+      ['▭', 'Slide along the bar', 'The pill is now the only bottom bar, so the choice in Settings is gone. Slide a finger along the bar and the pill opens to show the name of the tab under it.', '', null, () => window.__v163 !== false],
+    ]],
+    [93, '1.62.0', [
+      ['✉', 'A new sign-in', 'One box for your email, then the code in boxes: the last digit signs you in. GymDay says your age back before it goes on, and remembers the email you used last on this phone.', 'How it works', go(() => helpGo('Signing in')), () => window.__v162 !== false],
+      ['⇠', 'Swipe a row', 'Swipe a row to the left for its quick actions: a food (Copy to…, Delete), a set (Copy, Delete), a workout in History (Again, Delete), a supplement (Edit, Remove), an exercise in a day (Remove), a weigh-in or measurement (Delete), a chat message or comment (Copy, Delete) and a shared link (Copy link, Stop). A long swipe does the red one, and every delete has an Undo.', 'How it works', go(() => helpGo('Swipe a row')), () => window.__v162 !== false && !window.GYMDAY_WEB],
+      ['☑', 'Pick several', 'Tap Select above a list to tick several at once: the foods of a day (Move, Copy, Delete), the workouts in History (Export, Delete) or the exercises of a day (Move, Copy, Remove). One Undo brings the whole lot back. In Food you can also press and hold a ticked food and drag all of them onto another meal.', 'How it works', go(() => helpGo('Pick several')), () => window.__v162 !== false],
+      ['✎', 'Fix before you save', 'In Check your meal, when you type something in “Tell the AI”, the bottom button says Fix instead of Save meal, so a meal can’t be saved without the fix you just typed. After a fix there is a tick, and a new box for another one.', 'How it works', go(() => helpGo('Check your meal (1.47)')), () => window.__v162 !== false],
+      ['📜', 'Terms of service', 'GymDay now has Terms of service in plain words: what you agree to, what you may post in clubs, and how to complain. They are in Settings → About GymDay. The club rules are part of them, so GymDay asks you to agree to the rules once more before your next club.', 'Read the Terms', go(() => { if (ACT.termsOpen) ACT.termsOpen(); }), () => window.__v162 !== false],
+      ['▭', 'The bottom bar', 'The tab you are on shows its name in a pill, and the other tabs are icons. Badges are now a carousel too, with the grid one tap away.', '', null, () => window.__v162 !== false],
+      ['✨', 'More small moves', 'The theme spreads from where you tap, steps are joined by a line, numbers roll when they change, a counter shows when a box is nearly full, a tick is drawn when you tick, and a deleted row folds away. Messages now stack, so an Undo isn’t lost to the next message, and you can select words to Copy or Share them.', 'What changed', go(() => helpGo('More small moves')), () => window.__v162 !== false],
+    ]],
     [92, '1.61.0', [
       ['◔', 'Three new widgets', 'Week ring: your week as seven arcs around 2/4. Recovery: a body that shows which muscles are ready, and whether today’s workout is. Quick log: Start, Food, Photo and Weight in one row.', 'How to add one', go(() => helpGo('The Week ring widget')), () => window.__v161 !== false && !window.GYMDAY_IOS],
       ['◔', 'New widgets', 'Week ring: your week as seven arcs around 2/4. Recovery: a body that shows which muscles are ready, and whether today’s workout is. And GymDay on the Lock Screen: this week’s ring, today’s workout with the calories left and your readiness, or one line above the clock.', 'How to add one', go(() => helpGo('The Week ring widget')), () => window.__v161 !== false && !!window.GYMDAY_IOS],
@@ -25286,6 +27660,7 @@ try {
   const { esc, ACT, $, VIEWS } = A, D = S.data, toast = m => window.toast(m);
   // [key, the name in the list, how to find it on Today]
   const CARDS = [
+    ['recap', 'Your week in review (Sunday evening and Monday)', el => el.id === 'recapCard'],                 // 1.63 (18)
     ['sleepw', 'Last night’s sleep, until it’s in', el => el.id === 'swCard'],                  // v1.32
     ['hero', 'Rings: today’s calories, or the week', el => el.id === 'kcCard' || el.id === 'weekHero'],
     ['tiles', 'Tiles: sleep, the week, readiness', el => el.classList.contains('tts')],
@@ -25423,150 +27798,341 @@ try {
   const brand = `<div class="brand">Gym<span>Day</span></div>`;
 
   // =====================================================================================================
-  // First launch: where to keep the workouts
+  // Sign in (1.62): one start screen, then the code, then (for a new account) the name   (the same steps as Run maxx)
+  // The look is auth162.css; the artwork, the tiles and the sheets were drawn first in design162/proto.html.
   // =====================================================================================================
-  let wPick = 'cloud';
-  const auth = { email: '', from: 'days', first: false, sentAt: 0, busy: false };
-  VIEWS.welcome = {
-    noNav: true,
-    html() {
-      const opt = (v, title, text) => `<div class="opt ${wPick === v ? 'on' : ''}" data-act="wOpt" data-v="${v}"><div class="rd"></div><div class="grow"><div class="title">${title}</div><div class="small muted mt4">${text}</div></div></div>`;
-      return `<div class="auth">${brand}<h1>Where should your workouts be kept?</h1>
-        ${opt('cloud', 'In my account', 'Sign in with your email. Your workouts come back on a new phone, work on two devices, and you can train with friends in clubs.')}
-        ${opt('phone', 'On this phone only', 'No account. Nothing leaves this phone.')}
-        <button class="btn primary block mt16" data-act="wGo">Continue</button>
-        <p class="xs dim mt12">You can change this any time in Settings. <span class="accent" role="button" data-act="privacyOpen">Privacy policy</span></p></div>`;
-    }
-  };
-  ACT.wOpt = el => { wPick = el.dataset.v; A.rerender(); };
-  ACT.wGo = () => {
-    if (wPick === 'phone') { M.welcomed = true; S.saveMeta(); A.reset('days'); toast('Saving on this phone only'); return; }
-    auth.first = true; auth.from = 'days'; A.go('signin');
-  };
+  const auth = { email: '', from: 'days', first: false, sentAt: 0, busy: false, code: '', state: 'idle', shown: null };
+  const ic = (n, s) => (window.SetKit && window.SetKit.ic ? window.SetKit.ic(n, s) : '');
+  const buzz = ms => { try { if (S.isAndroid && window.Android.vibrate) window.Android.vibrate(ms); } catch (e) { } };
+  const calm = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const emailOk = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+  const LAST = '<span class="pill-last">Last used</span>';
+  /** The last email that signed in and the way it did, kept on this phone only (never synced, never sent). A plain sign-out keeps them. */
+  function forgetLast() { delete M.lastEmail; delete M.lastWay; auth.email = ''; S.saveMeta(); }
 
-  // =====================================================================================================
-  // Sign in: email -> code -> name   (the same steps as Run maxx)
-  // =====================================================================================================
-  VIEWS.signin = {
-    noNav: true,
-    html() {
-      return `<div class="auth">${A.depth() > 1 ? `<button class="back" data-act="back" aria-label="Back">‹</button>` : ''}${brand}<h1>Sign in</h1>
-        <p class="muted mt8">Enter your email and we’ll send you a sign-in code.</p>
-        <div class="field mt16"><label class="lbl" for="authEmail">Email</label><input class="input" id="authEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="you@example.com" enterkeyhint="send" value="${esc(auth.email)}"></div>
-        <div class="auth-err hidden" id="authErr"></div>
-        <button class="btn primary block" id="authBtn" data-act="authSend">Email me a code</button>
-        ${auth.first ? `<button class="btn ghost block mt8" data-act="authSkip">Use this phone only instead</button>` : ''}
-        <div class="auth-foot"><span>🔒</span><span>No password to remember: a new code comes each time you sign in.</span></div>
-        ${window.__calm !== false ? `<button class="btn ghost block mt8" data-act="authPwOpen">Sign in with a password</button><p class="xs dim mt4" style="text-align:center">Only for an account that has one</p>` : `<p class="xs dim mt12" style="text-align:center"><span class="accent" role="button" data-act="authPwOpen">Sign in with a password</span> · only for an account that was given one</p>`}
-        <p class="xs dim mt12 auth-legal" style="text-align:center"><span class="accent" role="button" data-act="privacyOpen">Privacy policy</span> · <span class="accent" role="button" data-act="ugcRules">Club rules</span></p></div>`;
-    },
-    mount() { const i = $('#authEmail'); if (i) i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.authSend(); }); }
-  };
+  // 52 · the artwork: GymDay's own body figure inside a day ring (decoration only; aria-hidden, no taps)
+  function heroHtml() {
+    const LIT = { upperChest: 3, midChest: 3, lowerChest: 2, frontDelt: 3, sideDelt: 2, bicepsLong: 2, bicepsShort: 2, absUpper: 1, absLower: 1, obliques: 1, rectusFem: 2, vastusLat: 2, vastusMed: 1 };
+    const cx = 200, cy = 188; let ticks = '';
+    for (let i = 0; i < 72; i++) {
+      const a = (i * 5 - 90) * Math.PI / 180, big = i % 6 === 0, r1 = 158, r2 = big ? 167 : 163;
+      ticks += `<line class="tick${big ? ' big' : ''}" x1="${(cx + r1 * Math.cos(a)).toFixed(1)}" y1="${(cy + r1 * Math.sin(a)).toFixed(1)}" x2="${(cx + r2 * Math.cos(a)).toFixed(1)}" y2="${(cy + r2 * Math.sin(a)).toFixed(1)}"/>`;
+    }
+    const end = (0.72 * 360 - 90) * Math.PI / 180, ex = (cx + 138 * Math.cos(end)).toFixed(1), ey = (cy + 138 * Math.sin(end)).toFixed(1);
+    const light = document.documentElement.dataset.theme === 'light';
+    const fig = window.BodyFig && window.BodyFig.svg ? window.BodyFig.svg(id => LIT[id] || 0, false, {}) : '';
+    return `<div class="a2-hero" aria-hidden="true"><div class="a2-art">
+      <svg class="a2-ring" viewBox="0 0 400 370"><defs><linearGradient id="heroGrad" x1="60" y1="60" x2="340" y2="320" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="${light ? '#1565E0' : '#3D8BFF'}"/><stop offset="1" stop-color="${light ? '#0B84BC' : '#22E3FF'}"/></linearGradient></defs>
+        ${ticks}<circle class="inner" cx="${cx}" cy="${cy}" r="116"/><circle class="track" cx="${cx}" cy="${cy}" r="138"/>
+        <circle class="arc glow" cx="${cx}" cy="${cy}" r="138" pathLength="100" transform="rotate(-90 ${cx} ${cy})"/>
+        <circle class="arc" cx="${cx}" cy="${cy}" r="138" pathLength="100" transform="rotate(-90 ${cx} ${cy})"/>
+        <circle class="dot" cx="${ex}" cy="${ey}" r="4.5"/></svg>
+      <div class="a2-fig">${fig}</div>
+      <div class="a2-chip c1">${ic('dumbbell', 16)}<span>Push day · <b>52 min</b></span></div>
+      <div class="a2-chip c2">${ic('food', 16)}<span><b>1,840</b> kcal</span></div>
+      <div class="a2-chip c3">${ic('moon', 16)}<span><b>7 h 40</b> sleep</span></div>
+    </div></div>`;
+  }
+
+  // 51 + 25 + 54 · sign in: the artwork, the logo, one box, one button, one quiet link, the legal line
+  function startHtml() {
+    const email = auth.email || M.lastEmail || '', pwLast = M.lastWay === 'password' && !!M.lastEmail;
+    const codeLast = !!email && email === M.lastEmail && M.lastWay === 'code';
+    return `<div class="auth2">${A.depth() > 1 ? `<button class="back" data-act="back" aria-label="Back">‹</button>` : ''}${heroHtml()}<div class="auth2-body">${brand}<p class="a2-tag">Your workouts, food and recovery.</p>
+      <div class="fl"><input class="input" id="authEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="you@example.com" enterkeyhint="send" value="${esc(email)}"><label for="authEmail">Email</label>${codeLast ? '<span class="fl-badge" id="authLast">Last used</span>' : ''}</div>
+      <p class="fl-msg" id="authEmailMsg" role="alert" hidden></p>
+      <button class="btn primary block lg" id="authBtn" data-act="authSend">Email me a code</button>
+      ${pwLast ? `<button class="qlink" data-act="authPwOpen">Sign in with a password ${LAST}</button>` : ''}
+      <button class="qlink" data-act="authMore">More options</button>
+      <p class="legal">By continuing you agree to the <span role="link" tabindex="0" data-act="termsOpen">Terms of service</span> and <span role="link" tabindex="0" data-act="privacyOpen">Privacy policy</span>.</p>
+    </div></div>`;
+  }
+  function startMount() {
+    const i = $('#authEmail'); if (!i) return;
+    i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.authSend(); } });
+    i.addEventListener('input', () => {          // no error while typing; the "Last used" pill goes as soon as the words differ
+      auth.email = i.value;
+      const b = $('#authLast'); if (b && i.value.trim().toLowerCase() !== M.lastEmail) b.remove();
+    });
+    i.addEventListener('blur', () => {           // leaving the box with something typed that is not an email: say so, without taking the cursor back
+      setTimeout(() => {                         // a moment later: a tap on the button is not lost to a message that moves it, and the button says it itself
+        const v = i.value.trim().toLowerCase();
+        if (v && !emailOk(v) && document.body.contains(i) && document.activeElement !== i && i.getAttribute('aria-invalid') !== 'true') A.fieldErr(i, "That doesn't look like an email address.", { focus: false });
+      }, 250);
+    });
+  }
+  VIEWS.signin = { noNav: true, html: startHtml, mount: startMount };
+  // the first start draws the same screen; it is also where "Use this phone only" is offered
+  VIEWS.welcome = { noNav: true, html() { auth.first = true; auth.from = 'days'; return startHtml(); }, mount: startMount };
   ACT.authSkip = () => { M.welcomed = true; S.saveMeta(); A.reset('days'); toast('Saving on this phone only'); };
+
+  // 51 · "More options": what used to be two extra buttons and three lines of small print
+  ACT.authMore = () => {
+    const pwLast = M.lastWay === 'password' && !!M.lastEmail;
+    A.openSheet(`<h2>More options</h2>
+      <button class="optrow" data-act="authPwOpen"><span class="set-ic">${ic('login')}</span><span class="grow"><b>Sign in with a password ${pwLast ? LAST : ''}</b><span class="xs dim">For an account that already has one</span></span><span class="chev">›</span></button>
+      ${auth.first ? `<button class="optrow" data-act="authSkip"><span class="set-ic">${ic('phone')}</span><span class="grow"><b>Use this phone only</b><span class="xs dim">No account. Nothing leaves this phone. You can sign in later in Settings.</span></span><span class="chev">›</span></button>` : ''}
+      <button class="btn block mt16" data-act="closeSheet">Cancel</button>`);
+  };
 
   // 1.61: accounts are for people 13 and older (the rules for children's data; GymDay's privacy policy). Before the first sign-in
   // code is sent (a code makes the account), GymDay asks once on this phone when you were born, month and year, saying nothing of
   // the age that counts. It keeps only the outcome: M.age13 = 1, or M.ageNo = when (for a day, so another year can't just be
   // tried at once). The date itself is never kept. A password sign-in is only for an account that already exists: not asked.
+  // 1.62 (26): the sheet says the age back ("You're 25. Is that right?") and only "Yes, continue" counts.
   const AGE_MIN = 13, AGE_WAIT = 86400000;
   const ageNoNow = () => !!M.ageNo && Date.now() - M.ageNo < AGE_WAIT;
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   /** The lowest the age can be (whole years): in the birth month itself, as if the birthday were still to come. */
   const ageFrom = (y, m, now) => { const d = new Date(now); let a = d.getFullYear() - y; if (d.getMonth() <= m) a--; return a; };
+  /** What the sheet says back. The app can't know the day, so in the birth month itself it says what the person turns. */
+  function ageSay(y, m, now) {
+    const lo = ageFrom(y, m, now), d = new Date(now), inMonth = d.getMonth() === m && d.getFullYear() >= y;
+    if (inMonth) { const n = lo + 1; return n >= 1 ? `You turn ${n} this month.` : 'That makes you under 1.'; }
+    return lo >= 1 ? `You’re ${lo}.` : 'That makes you under 1.';
+  }
   function ageNoSheet() {
     A.openSheet(`<h2>GymDay on this phone</h2><p class="muted">GymDay accounts aren’t available for your age. You can keep using GymDay on this phone: your workouts and food stay here, and nothing leaves it.</p>
       <button class="btn primary block mt16" data-act="ageLocal">Use this phone only</button>
       <button class="btn ghost block mt8" data-act="closeSheet">Close</button>`);
   }
-  let ageThen = null;
+  let ageThen = null, ageSure = false;
+  const ageBoth = () => { const m = ($('#ageM') || {}).value, y = ($('#ageY') || {}).value; return m !== '' && y !== '' && m != null && y != null ? [+y, +m] : null; };
+  function agePaint() {
+    const line = $('#ageLine'), btns = $('#ageBtns'); if (!line || !btns) return;
+    line.hidden = !ageSure;
+    if (ageSure) { const b = ageBoth(); line.innerHTML = b ? `<b>${esc(ageSay(b[0], b[1], Date.now()))}</b> <span class="muted">Is that right?</span>` : ''; }
+    btns.innerHTML = ageSure ? `<button class="btn grow" data-act="ageEdit">Change</button><button class="btn primary grow" data-act="ageGo">Yes, continue</button>`
+      : `<button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="ageGo">Continue</button>`;
+  }
   function ageAsk(then) {
     if (M.age13) { then(); return; }
     if (ageNoNow()) { ageNoSheet(); return; }
-    ageThen = then;
+    ageThen = then; ageSure = false;
     const y0 = new Date().getFullYear();
     const years = Array.from({ length: 100 }, (_, i) => y0 - i);
     A.openSheet(`<h2>When were you born?</h2><p class="small muted">GymDay asks this once on this phone before it makes an account. Only whether you can have one is kept, never the date.</p>
-      <div class="row mt12" style="gap:8px;align-items:flex-end">
-        <div class="field grow" style="margin:0"><label class="lbl" for="ageM">Month</label><select class="input" id="ageM"><option value="">Month</option>${MONTHS.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select></div>
-        <div class="field grow" style="margin:0"><label class="lbl" for="ageY">Year</label><select class="input" id="ageY"><option value="">Year</option>${years.map(y => `<option value="${y}">${y}</option>`).join('')}</select></div>
+      <div class="row mt12" style="gap:8px;align-items:flex-start">
+        <div class="grow"><div class="fl"><select class="input" id="ageM"><option value="">Choose</option>${MONTHS.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select><label for="ageM">Month</label></div><p class="fl-msg" id="ageMMsg" role="alert" hidden></p></div>
+        <div class="grow"><div class="fl"><select class="input" id="ageY"><option value="">Choose</option>${years.map(y => `<option value="${y}">${y}</option>`).join('')}</select><label for="ageY">Year</label></div><p class="fl-msg" id="ageYMsg" role="alert" hidden></p></div>
       </div>
-      <div class="auth-err hidden" id="ageErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="ageGo">Continue</button></div>`);
+      <p class="small" id="ageLine" aria-live="polite" hidden></p>
+      <div class="row mt16" id="ageBtns"></div>`, s => {
+      agePaint();
+      s.querySelectorAll('#ageM, #ageY').forEach(x => x.addEventListener('change', () => { ageSure = !!ageBoth(); agePaint(); }));          // both picked: the age is said back, and only then can it count
+    });
   }
   ACT.ageGo = () => {
-    const m = ($('#ageM') || {}).value, y = ($('#ageY') || {}).value;
-    if (m === '' || y === '' || m == null || y == null) { const e = $('#ageErr'); if (e) { e.textContent = 'Pick the month and the year.'; e.classList.remove('hidden'); } return; }
-    const then = ageThen; ageThen = null;
-    if (ageFrom(+y, +m, Date.now()) >= AGE_MIN) { M.age13 = 1; delete M.ageNo; S.saveMeta(); A.closeSheet(); if (then) setTimeout(then, 60); return; }
+    const b = ageBoth();
+    if (!b) { A.fieldErrs([['ageM', ($('#ageM') || {}).value ? '' : 'Pick the month.'], ['ageY', ($('#ageY') || {}).value ? '' : 'Pick the year.']].filter(x => x[1])); return; }
+    if (!ageSure) { ageSure = true; agePaint(); return; }          // the age comes first: only "Yes, continue" counts
+    const then = ageThen; ageThen = null; ageSure = false;
+    if (ageFrom(b[0], b[1], Date.now()) >= AGE_MIN) { M.age13 = 1; delete M.ageNo; S.saveMeta(); A.closeSheet(); if (then) setTimeout(then, 60); return; }
     M.ageNo = Date.now(); S.saveMeta(); ageNoSheet();
   };
+  ACT.ageEdit = () => { ageSure = false; agePaint(); const m = $('#ageM'); if (m) try { m.focus(); } catch (e) { } };
   ACT.ageLocal = () => { A.closeSheet(); ACT.authSkip(); };
-  window.AgeGate = { ageFrom, AGE_MIN };          // for the tests
+  window.AgeGate = { ageFrom, ageSay, AGE_MIN };          // for the tests
 
+  // 1.62: the bot check (cloud.js botSite). When the server names a check, GymDay's own check page shows Cloudflare Turnstile and
+  // hands back only a token. In the Android app it opens in a WebView of its own, without the bridge (BotCheck.java; audit run 2: a
+  // page from the internet never goes inside GymDay's WebView, not even in a frame, and index.html says frame-src 'none').
+  // The website copy shows the page in a frame (its own address). The iPhone app gets it with its own update. No check named: as before.
+  const BOT_SAY = "The check that you're a person didn't finish. Try again.";
+  const botNative = () => { try { const a = window.__botNative || window.Android; return a && typeof a.botCheck === 'function' ? a : null; } catch (e) { return null; } };
+  function botToken() {
+    if (window.GYMDAY_IOS || !C.botSite) return Promise.resolve('');
+    return C.botSite().then(key => {
+      if (!key) return '';
+      const nb = botNative();
+      if (nb) return nativeBot(nb, key);
+      if (window.Android) return Promise.reject(new Error(BOT_SAY));          // an app shell without its own check never frames the page
+      return framedBot(key);
+    });
+  }
+  const tokOk = t => typeof t === 'string' && t.length >= 10 && t.length <= 4096;
+  function nativeBot(nb, key) {
+    return new Promise((res, rej) => {
+      let done = false, t = 0;
+      const end = (fn, v) => { if (done) return; done = true; if (window.onBotCheck === on) window.onBotCheck = null; clearTimeout(t); fn(v); };
+      const on = r => {
+        r = r && typeof r === 'object' ? r : {};
+        if (tokOk(r.token)) end(res, r.token);
+        else if (r.cancelled) end(rej, Object.assign(new Error('Cancelled'), { cancelled: true }));
+        else end(rej, new Error(BOT_SAY));
+      };
+      window.onBotCheck = on;
+      t = setTimeout(() => { end(rej, new Error(BOT_SAY)); try { nb.botCheckClose(); } catch (e) { } }, 90000);
+      let opened = false;
+      try { opened = nb.botCheck(String(key)) === true; } catch (e) { opened = false; }
+      if (!opened) end(rej, new Error(BOT_SAY));
+    });
+  }
+  function framedBot(key) {
+    return new Promise((res, rej) => {
+      const url = String(window.__botPage || C.BOT_PAGE) + '#k=' + encodeURIComponent(key), origin = new URL(url).origin;
+      let done = false, t = 0;
+      const end = (fn, v) => { if (done) return; done = true; window.removeEventListener('message', on); clearTimeout(t); fn(v); if ($('#sheet .bot162')) A.closeSheet(); };
+      const on = e => {
+        if (e.origin !== origin || !e.data || typeof e.data !== 'object') return;
+        const tok = e.data.gymdayBot;
+        if (tokOk(tok)) end(res, tok);
+        else if (e.data.gymdayBotError) end(rej, new Error(BOT_SAY));
+      };
+      window.addEventListener('message', on);
+      t = setTimeout(() => end(rej, new Error(BOT_SAY)), 90000);
+      A.openSheet(`<h2>Checking you're a person</h2><p class="small muted">A quick check that stops robots making accounts. It usually takes a second.</p>
+        <iframe class="bot162" src="${esc(url)}" title="Check that you're a person" referrerpolicy="no-referrer"></iframe>
+        <button class="btn block mt12" data-act="closeSheet">Cancel</button>`, null, () => end(rej, Object.assign(new Error('Cancelled'), { cancelled: true })));
+    });
+  }
   ACT.authSend = async () => {
     const inp = $('#authEmail'), email = (inp ? inp.value : auth.email).trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { showErr("That doesn't look like an email address."); return; }
-    if (!M.age13) { auth.email = email; ageAsk(() => ACT.authSend()); return; }          // 1.61: once on this phone, before a code makes the account
+    if (!emailOk(email)) { A.fieldErr('authEmail', "That doesn't look like an email address."); return; }
+    A.fieldOk('authEmail'); auth.email = email;
+    if (!M.age13) { ageAsk(() => ACT.authSend()); return; }          // 1.61: once on this phone, before a code makes the account
     if (auth.busy) return; auth.busy = true; setBusy('authBtn', true, 'Sending…');
-    try { await C.sendCode(email); auth.email = email; auth.sentAt = Date.now(); A.go('code'); }
-    catch (e) { showErr(e.message); }
-    finally { auth.busy = false; setBusy('authBtn', false); }
+    try { await C.sendCode(email, await botToken()); }
+    catch (e) { auth.busy = false; setBusy('authBtn', false); if (!e.cancelled) A.fieldErr('authEmail', e.message); return; }
+    auth.busy = false; auth.sentAt = Date.now(); auth.code = ''; auth.state = 'idle'; auth.shown = null;
+    A.go('code');          // the screen is drawn again: nothing to put back on the old button
   };
+
+  // 29 · the code: one real input lies invisible over the tiles (autofill, paste, the keyboard and screen readers use it); the tiles only show it
+  const codeLen = () => { const n = +window.GYMDAY_CODE_LEN; return n >= 6 && n <= 10 ? Math.floor(n) : 8; };
   const resendLeft = () => Math.max(0, 60 - Math.floor((Date.now() - auth.sentAt) / 1000));
+  const canPaste = () => { try { return !!(window.Android && typeof window.Android.clipCode === 'function'); } catch (e) { return false; } };
+  function tilesHtml(v, len, pop) {
+    let h = '';
+    for (let i = 0; i < len; i++) { if (i === len / 2) h += '<i class="sep"></i>'; h += `<i class="${i < v.length ? 'on' : i === v.length ? 'cur' : ''}${pop && i === v.length - 1 ? ' pop' : ''}">${esc(v[i] || '')}</i>`; }
+    return h;
+  }
+  const leftText = left => `New code in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   VIEWS.code = {
     noNav: true,
     html() {
-      const left = resendLeft();
-      return `<div class="auth">${brand}<h1>Sign in</h1>
-        <p class="muted mt8">We emailed a code to <b>${esc(auth.email)}</b>.</p>
-        <div class="field mt16"><label class="lbl" for="authCode">Code</label><input class="input code" id="authCode" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="10" enterkeyhint="done"></div>
-        <div class="auth-err hidden" id="authErr"></div>
-        <button class="btn primary block" id="authBtn" data-act="authVerify">Sign in</button>
-        <button class="btn ghost block mt8" data-act="authOther">Use a different email</button>
-        <button class="btn ghost block" id="authResend" data-act="authResend" ${left ? 'disabled' : ''}>${left ? `Send a new code (in ${left}s)` : 'Send a new code'}</button>
-        <div class="auth-foot"><span>✉</span><span>Didn’t get it? Check your spam folder, or send a new code.</span></div></div>`;
+      const len = codeLen(), v = auth.code || '', st = auth.state || 'idle', left = resendLeft(), light = document.documentElement.dataset.theme === 'light';
+      return `<div class="auth2 code"><button class="back" data-act="back" aria-label="Back">‹</button>
+        <div class="otp-top"><div class="otp-ring" data-state="${st}"><svg viewBox="0 0 80 80"><defs><linearGradient id="otpGrad" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${light ? '#1565E0' : '#3D8BFF'}"/><stop offset="1" stop-color="${light ? '#0B84BC' : '#22E3FF'}"/></linearGradient></defs>
+          <circle class="t" cx="40" cy="40" r="34"/><circle class="p" cx="40" cy="40" r="34" pathLength="100"/><path class="tick" d="M27 41.5l9 9 17.5-19"/></svg><span class="otp-ic">${ic('mail', 26)}</span></div>
+          <h1>${st === 'ok' ? 'You’re in' : 'Enter the code'}</h1>
+          <p class="muted">${st === 'ok' ? `Signed in as <b>${esc(auth.email)}</b>` : `Sent to <b>${esc(auth.email)}</b> · <span class="accent" role="button" tabindex="0" data-act="authOther">Change</span>`}</p></div>
+        <div class="otp ${st === 'idle' ? '' : st === 'checking' ? 'busy' : st}" id="otp"><input class="otp-in" id="authCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" enterkeyhint="done" aria-label="Sign-in code, ${len} digits" aria-describedby="otpMsg" value="${esc(v)}"${st === 'checking' || st === 'ok' ? ' readonly' : ''}>
+          <div class="otp-tiles" aria-hidden="true">${tilesHtml(auth.shown != null ? auth.shown : v, len)}</div></div>
+        <p class="otp-msg" id="otpMsg" role="alert">${st === 'bad' ? 'That code isn’t right. Use the newest email.' : ''}</p>
+        <button class="btn primary block lg" id="authBtn" data-act="authVerify"${st === 'ok' ? ' style="visibility:hidden"' : ''}${v.length >= 6 && st === 'idle' ? '' : ' disabled'}>${st === 'checking' ? 'Checking…' : st === 'ok' ? 'Signed in' : 'Sign in'}</button>
+        <div class="otp-links"${st === 'ok' ? ' style="visibility:hidden"' : ''}>${canPaste() ? `<button class="qlink" data-act="authPaste">Paste code</button><span aria-hidden="true">·</span>` : ''}<button class="qlink" id="authResend" data-act="authResend"${left ? ' disabled' : ''}>${left ? leftText(left) : 'Send a new code'}</button></div>
+        <p class="legal" id="otpSpam"${left ? ' hidden' : ''}${st === 'ok' ? ' style="visibility:hidden"' : ''}>Nothing yet? Look in your spam folder.</p>
+      </div>`;
     },
     mount() {
-      const i = $('#authCode');
-      if (i) {
-        i.addEventListener('input', () => { const v = i.value.replace(/\D/g, ''); if (v !== i.value) i.value = v; });
-        i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.authVerify(); });
-      }
-      A.later(() => { const b = $('#authResend'); if (!b || b.dataset.label) return; const left = resendLeft(); b.disabled = !!left; b.textContent = left ? `Send a new code (in ${left}s)` : 'Send a new code'; }, 1000, true);
-    }
+      const i = $('#authCode'); if (!i) return;
+      const end = () => { const n = i.value.length; try { i.setSelectionRange(n, n); } catch (e) { } };          // the caret stays at the end, whatever is tapped
+      i.addEventListener('input', () => otpInput(i.value, true));
+      i.addEventListener('paste', e => { const cd = e.clipboardData; if (!cd) return; e.preventDefault(); otpInput(cd.getData('text'), false); });          // a whole code replaces what is there; spaces and dashes are dropped
+      i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.authVerify(); } });
+      ['focus', 'click', 'select', 'keyup'].forEach(ev => i.addEventListener(ev, end));
+      A.later(otpTick, 1000, true);
+      A.later(() => { const x = $('#authCode'); if (x && auth.state === 'idle') { try { x.focus(); } catch (e) { } end(); } }, 80);
+    },
+    leave() { clearTimeout(otpVt); otpVt = 0; auth.code = ''; auth.state = 'idle'; auth.shown = null; }
   };
-  ACT.authOther = () => { A.back(); };
+  let otpVt = 0;
+  function otpMsg(text, note) { const m = $('#otpMsg'); if (!m) return; m.textContent = text || ''; m.classList.toggle('note', !!note && !!text); }
+  /** One place decides what the screen shows for the state: the ring, the tiles, the button, the links. */
+  function otpState(st) {
+    auth.state = st;
+    const ring = $('.otp-ring'), box = $('#otp'), btn = $('#authBtn'), inp = $('#authCode'); if (!ring || !box || !btn || !inp) return;
+    ring.dataset.state = st;
+    box.classList.remove('busy', 'ok', 'bad'); if (st === 'checking') box.classList.add('busy'); else if (st !== 'idle') box.classList.add(st);
+    inp.readOnly = st === 'checking' || st === 'ok';
+    btn.textContent = st === 'checking' ? 'Checking…' : st === 'ok' ? 'Signed in' : 'Sign in';
+    btn.disabled = !(st === 'idle' && (auth.code || '').length >= 6);
+    const hide = st === 'ok' ? 'hidden' : '';
+    btn.style.visibility = hide; const l = $('.otp-links'); if (l) l.style.visibility = hide; const sp = $('#otpSpam'); if (sp) sp.style.visibility = hide;
+    if (st === 'ok') { const h = $('.otp-top h1'), p = $('.otp-top p'); if (h) h.textContent = 'You’re in'; if (p) p.innerHTML = `Signed in as <b>${esc(auth.email)}</b>`; }
+  }
+  function otpTiles(pop) { const t = $('.otp-tiles'); if (t) t.innerHTML = tilesHtml(auth.shown != null ? auth.shown : auth.code, codeLen(), pop && !calm()); }
+  /** Whatever arrives (typed, autofilled, pasted): only digits count, no more than the code has, and a complete code goes by itself. */
+  function otpInput(raw, typed) {
+    if (auth.state === 'checking' || auth.state === 'ok') return;
+    const len = codeLen(), v = String(raw == null ? '' : raw).replace(/\D/g, '').slice(0, len), i = $('#authCode');
+    if (auth.state === 'bad' || auth.shown != null) { auth.shown = null; otpMsg(''); otpState('idle'); }          // the first new digit clears the red
+    else if ($('#otpMsg') && $('#otpMsg').textContent) otpMsg('');
+    const grew = v.length > (auth.code || '').length;
+    auth.code = v; if (i && i.value !== v) { i.value = v; try { i.setSelectionRange(v.length, v.length); } catch (e) { } }
+    otpTiles(typed && grew);
+    const btn = $('#authBtn'); if (btn) btn.disabled = v.length < 6;
+    clearTimeout(otpVt); otpVt = 0;
+    if (v.length === len) otpVt = setTimeout(() => { otpVt = 0; if (auth.code === v && auth.state === 'idle' && $('#authCode')) ACT.authVerify(); }, 120);
+  }
+  function otpTick() {
+    const b = $('#authResend'); if (!b || b.dataset.busy) return;
+    const left = resendLeft();
+    b.disabled = left > 0; b.textContent = left ? leftText(left) : 'Send a new code';
+    const sp = $('#otpSpam'); if (sp) sp.hidden = left > 0;
+  }
+  ACT.authOther = () => { clearTimeout(otpVt); otpVt = 0; auth.code = ''; auth.state = 'idle'; auth.shown = null; A.back(); };
+  ACT.authPaste = () => {
+    let d = ''; try { d = String(window.Android.clipCode() || '').replace(/\D/g, ''); } catch (e) { }
+    if (!d) { toast('No code on the clipboard'); return; }
+    otpInput(d, false);
+  };
   ACT.authResend = async () => {
-    if (auth.busy || resendLeft()) return; auth.busy = true; setBusy('authResend', true, 'Sending…');
-    try { await C.sendCode(auth.email); auth.sentAt = Date.now(); toast('New code sent'); }
-    catch (e) { showErr(e.message); }
-    finally { auth.busy = false; setBusy('authResend', false); }
+    if (auth.busy || resendLeft()) return; auth.busy = true;
+    const b = $('#authResend'); if (b) { b.dataset.busy = '1'; b.disabled = true; b.textContent = 'Sending…'; }
+    try { await C.sendCode(auth.email, await botToken()); auth.sentAt = Date.now(); otpMsg('New code sent.', true); }
+    catch (e) { otpMsg(e.message); }
+    finally { auth.busy = false; const x = $('#authResend'); if (x) delete x.dataset.busy; otpTick(); }
   };
   ACT.authVerify = async () => {
-    const code = (($('#authCode') || {}).value || '').replace(/\D/g, '');
-    if (code.length < 6) { showErr('Type the code from the email (6 digits).'); return; }
-    if (auth.busy) return; auth.busy = true; setBusy('authBtn', true, 'Signing in…');
-    try { await C.verifyCode(auth.email, code); await afterSignIn(); }
-    catch (e) { showErr(e.message); setBusy('authBtn', false); }
-    finally { auth.busy = false; }
+    if (auth.state !== 'idle') return;
+    const code = String(auth.code || (($('#authCode') || {}).value || '')).replace(/\D/g, '');
+    if (code.length < 6) { otpMsg('Type the code from the email.'); return; }
+    if (auth.busy) return; auth.busy = true; clearTimeout(otpVt); otpVt = 0; otpMsg(''); otpState('checking');
+    try { await C.verifyCode(auth.email, code); }
+    catch (e) {
+      auth.busy = false;
+      if (!$('#authCode')) return;
+      if (e.offline) { otpState('idle'); otpMsg('No internet. Try again.'); return; }          // the digits stay
+      if (![400, 401, 403, 404, 422].includes(e.status)) { otpState('idle'); otpMsg(e.message); return; }          // too many tries, a server problem, an answer without a sign-in: the words say it, the digits stay
+      // a wrong code: red tiles, one shake, a buzz, the words under the tiles; then the digits go and the box is ready again
+      auth.shown = code; auth.code = ''; const i = $('#authCode'); if (i) i.value = '';
+      otpState('bad'); otpMsg('That code isn’t right. Use the newest email.'); buzz(40);
+      setTimeout(() => { if (auth.state === 'bad' && auth.shown != null) { auth.shown = null; otpTiles(false); otpState('idle'); const x = $('#authCode'); if (x) try { x.focus(); } catch (er) { } } }, calm() ? 150 : 520);
+      return;
+    }
+    // right: the tiles turn green one after another, the ring closes and a tick draws itself; then on
+    otpState('ok');
+    if (!calm()) $$('.otp-tiles i:not(.sep)').forEach((t, n) => { t.style.transitionDelay = n * 30 + 'ms'; });
+    await new Promise(r => setTimeout(r, calm() ? 250 : 650));
+    try { await afterSignIn('code'); }
+    catch (e) { auth.busy = false; if ($('#authCode')) { otpState('idle'); otpMsg(e.message); } return; }
+    auth.busy = false;
   };
+
   // 1.30: a password, only for an account given one (the app stores' reviewers cannot read the emailed code)
   ACT.authPwOpen = () => {
-    const em = (($('#authEmail') || {}).value || auth.email || '').trim();
+    const em = (($('#authEmail') || {}).value || auth.email || M.lastEmail || '').trim();
     A.openSheet(`<h2>Sign in with a password</h2><p class="small muted">Only for an account that was given a password. Everyone else signs in with the emailed code.</p>
-      <div class="field mt12"><label class="lbl" for="pwEmail">Email</label><input class="input" id="pwEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(em)}"></div>
-      <div class="field"><label class="lbl" for="pwPass">Password</label><input class="input" id="pwPass" type="password" autocomplete="current-password"></div>
-      <div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="pwBtn" data-act="authPwGo">Sign in</button></div>`, window.__calm !== false ? s => { const i = s.querySelector('#pwPass'); if (i) { i.setAttribute('enterkeyhint', 'go'); i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.authPwGo(); } }); } } : null);
+      <div class="fl mt12"><input class="input" id="pwEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder=" " value="${esc(em)}"><label for="pwEmail">Email</label></div>
+      <p class="fl-msg" id="pwEmailMsg" role="alert" hidden></p>
+      <div class="fl"><input class="input" id="pwPass" type="password" autocomplete="current-password" placeholder=" "><label for="pwPass">Password</label></div>
+      <p class="fl-msg" id="pwPassMsg" role="alert" hidden></p>
+      <div class="auth-err hidden" id="authErr" role="alert"></div>
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="pwBtn" data-act="authPwGo">Sign in</button></div>`, s => { const i = s.querySelector('#pwPass'); if (i) { i.setAttribute('enterkeyhint', 'go'); i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.authPwGo(); } }); } });
   };
   ACT.authPwGo = async () => {
     const email = (($('#pwEmail') || {}).value || '').trim(), pw = ($('#pwPass') || {}).value || '';
-    if (!/^\S+@\S+\.\S+$/.test(email) || !pw) { showErr('Type the email and its password.'); return; }
-    const own = window.__calm !== false;          // 1.44.1: its own busy flag
-    if (own ? auth.pwBusy : auth.busy) return; if (own) auth.pwBusy = true; else auth.busy = true; setBusy('pwBtn', true, 'Signing in…');
-    try { auth.email = email; await C.signInPassword(email, pw); A.closeSheet(); await afterSignIn(); }
-    catch (e) { showErr(e.message); setBusy('pwBtn', false); }
-    finally { if (own) auth.pwBusy = false; else auth.busy = false; }
+    const bad = [];
+    if (!emailOk(email)) bad.push(['pwEmail', email ? "That doesn't look like an email address." : 'Type your email.']);
+    if (!pw) bad.push(['pwPass', 'Type the password.']);
+    if (bad.length) { A.fieldErrs(bad); return; }
+    if (auth.pwBusy) return; auth.pwBusy = true; setBusy('pwBtn', true, 'Signing in…');
+    try { auth.email = email; const bt = await botToken(); if (bt) ACT.authPwOpen(); await C.signInPassword(email, pw, bt); A.closeSheet(); await afterSignIn('password'); }
+    catch (e) { if (e.cancelled) return; if (e.offline || e.status >= 500 || e.status === 429) showErr(e.message); else A.fieldErr('pwPass', e.code === 'invalid_credentials' ? "That email and password don't match." : e.message); setBusy('pwBtn', false); }
+    finally { auth.pwBusy = false; }
   };
   let otherChoice = null;
   function askOtherAccount(email) {
@@ -25580,16 +28146,26 @@ try {
     });
   }
   ACT.otherPick = el => { if (otherChoice) otherChoice(el.dataset.v); };
-  async function afterSignIn() {
+  // 1.62 (B1): the app was closed while it asked: it asks again when it opens, before anything goes to the new account
+  function askAgain() {
+    if (!C.pending || !C.pending() || otherChoice && $('#sheet:not(.hidden) [data-act="otherPick"]')) return;
+    const r = (A.rootName && A.rootName()) || 'days';
+    auth.from = ['days', 'calories', 'library', 'clubs', 'history', 'settings'].includes(r) ? r : 'days';
+    afterSignIn(M.lastWay === 'password' ? 'password' : 'code').catch(e => toast(e.message));
+  }
+  setTimeout(askAgain, 900);
+  async function afterSignIn(way) {
+    // 1.62 (B1): this phone has another account's workouts. The new sign-in waits (cloud.js: nothing is saved to it, uploaded or
+    // read) until the answer; "start clean" empties this phone first, "cancel" ends the waiting sign-in on the server too.
+    if (C.pending()) {
+      const pick = await askOtherAccount((M.owner || {}).email);
+      if (!(await C.settle(pick))) { A.reset(auth.from || 'days'); toast('Sign-in cancelled'); return; }
+    }
     let prof = null;
     try { prof = await C.loadProfile(); } catch (e) { if (e.signedOut) throw e; }   // offline right now: the name is asked for later
-    const u = C.user(), own = M.owner;
-    if (own && own.id !== u.id && S.hasData()) {
-      const pick = await askOtherAccount(own.email);
-      if (pick === 'cancel') { await C.signOut(); A.reset(auth.from || 'days'); toast('Sign-in cancelled'); return; }
-      if (pick === 'clean') S.wipeLocal();
-    }
-    M.welcomed = true; M.owner = { id: u.id, email: u.email }; S.saveMeta();
+    const u = C.user();
+    M.welcomed = true; M.owner = { id: u.id, email: u.email };
+    M.lastEmail = String(u.email || auth.email || '').trim().toLowerCase(); M.lastWay = way === 'password' ? 'password' : 'code'; S.saveMeta();          // 1.62: the start screen fills the box next time
     clubList = null; clubData = {};
     C.sync(true);
     if (!prof) A.reset(auth.from || 'days', 'name');
@@ -25600,18 +28176,18 @@ try {
     html() {
       return `<div class="auth">${brand}<h1>What should we call you?</h1>
         <p class="muted mt8">This is the name your club mates see. You can change it later in Settings.</p>
-        <div class="field mt16"><label class="lbl" for="authName">Your name</label><input class="input" id="authName" maxlength="40" autocomplete="given-name" autocapitalize="words" placeholder="e.g. Max" enterkeyhint="done"></div>
-        <div class="auth-err hidden" id="authErr"></div>
+        <div class="fl mt16"><input class="input" id="authName" maxlength="40" autocomplete="given-name" autocapitalize="words" placeholder="e.g. Max" enterkeyhint="done"><label for="authName">Your name</label></div>
+        <p class="fl-msg" id="authNameMsg" role="alert" hidden></p>
         <button class="btn primary block" id="authBtn" data-act="authName">Continue</button></div>`;
     },
     mount() { const i = $('#authName'); if (i) i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.authName(); }); }
   };
   ACT.authName = async () => {
     const name = (($('#authName') || {}).value || '').trim();
-    if (!name) { showErr('Type a name first.'); return; }
+    if (!name) { A.fieldErr('authName', 'Type a name first.'); return; }
     if (auth.busy) return; auth.busy = true; setBusy('authBtn', true, 'Saving…');
     try { await C.setProfile(name, null); A.reset(auth.from || 'days'); toast('Welcome, ' + name); }
-    catch (e) { showErr(e.message); setBusy('authBtn', false); }
+    catch (e) { A.fieldErr('authName', e.message); setBusy('authBtn', false); }
     finally { auth.busy = false; }
   };
 
@@ -25676,25 +28252,47 @@ try {
       ${window.Safety ? window.Safety.accountRows(K) : ''}
       <div class="card set-card">
         <div class="row tap" data-act="acctSignOut">${K.tile('logout')}<div class="grow">Sign out</div><span class="chev">›</span></div>
+        <div class="row tap" data-act="acctSignOutAll">${K.tile('logout')}<div class="grow">Sign out on all devices<div class="xs dim">If you lost a phone, or signed in somewhere you shouldn't have</div></div><span class="chev">›</span></div>
         <div class="row tap danger" data-act="acctDelete">${K.tile('trash', 'red')}<div class="grow">Delete my account<div class="xs dim">Removes your account and what is saved in it. The workouts on this phone stay.</div></div><span class="chev">›</span></div>
       </div>`;
   }
   // 1.44.1: a password for this account, set while signed in with the emailed code
+  // 1.64: "Current password" when GymDay knows the account has one (it signed in with it, or a password was set on this phone), or when
+  // the server asks for it; window.__v164 === false: never
+  const pwKnown = () => { const u = C.user && C.user(); const id = u && u.id; return M.lastWay === 'password' || !!(id && M.pwSetFor && M.pwSetFor[id]); };
+  let pwAsk = false;
   ACT.acctPw = () => {
+    const cur = window.__v164 !== false && (pwAsk || pwKnown());
     A.openSheet(`<h2>Password</h2><p class="small muted">Optional. With a password, this account can also sign in with Sign in → Sign in with a password: for example an app store reviewer, who can't read the emailed code. GymDay doesn't keep it on this phone.</p>
-      <div class="field mt12"><label class="lbl" for="npw1">New password</label><input class="input" id="npw1" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
-      <div class="field"><label class="lbl" for="npw2">The same again</label><input class="input" id="npw2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+      ${cur ? `<div class="mt12">${A.fl({ id: 'npw0', label: 'Current password', type: 'password', attrs: 'autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false"' })}</div>` : ''}
+      <div class="mt12">${A.fl({ id: 'npw1', label: 'New password', type: 'password', attrs: 'autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"' })}</div>
+      ${A.fl({ id: 'npw2', label: 'The same again', type: 'password', attrs: 'autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"' })}
       <p class="xs dim">At least 8 characters.</p>
       <div class="auth-err hidden" id="authErr"></div>
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="npwBtn" data-act="acctPwGo">Set password</button></div>`, s => { const i = s.querySelector('#npw2'); if (i) { i.setAttribute('enterkeyhint', 'done'); i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.acctPwGo(); } }); } });
   };
   ACT.acctPwGo = async () => {
     const a = ($('#npw1') || {}).value || '', b = ($('#npw2') || {}).value || '';
-    if (a.length < 8) { showErr('Use at least 8 characters.'); return; }
-    if (a !== b) { showErr("The two don't match. Type the same password twice."); return; }
+    if (a.length < 8) { A.fieldErr('npw1', 'Use at least 8 characters.'); return; }
+    if (a !== b) { A.fieldErr('npw2', "The two don't match. Type the same password twice."); return; }
+    const box0 = $('#npw0'), c0 = box0 ? box0.value || '' : '';
+    if (box0 && !c0) { A.fieldErr('npw0', 'Type your current password.'); return; }
     if (auth.pwSetting) return; auth.pwSetting = true; setBusy('npwBtn', true, 'Setting…');
-    try { await C.setPassword(a); A.closeSheet(); toast('Password set. Sign in with it on any phone: Sign in → Sign in with a password.'); }
-    catch (e) { showErr(e.message); setBusy('npwBtn', false); }
+    try {
+      await C.setPassword(a, c0 || undefined); A.closeSheet(); pwAsk = false;
+      const u = C.user && C.user(); if (u && u.id) { M.pwSetFor = Object.assign({}, M.pwSetFor || {}, { [u.id]: 1 }); S.saveMeta(); }
+      toast('Password set. Sign in with it on any phone: Sign in → Sign in with a password.');
+    }
+    catch (e) {
+      setBusy('npwBtn', false);
+      if (e && e.code === 'current_password_required' && window.__v164 !== false && !box0) {          // the sheet again, with the box and what was typed
+        pwAsk = true; auth.pwSetting = false; ACT.acctPw();
+        const n1 = $('#npw1'), n2 = $('#npw2'); if (n1) n1.value = a; if (n2) n2.value = b;
+        if ($('#npw0')) A.fieldErr('npw0', 'This account has a password: type it first.'); return;
+      }
+      if (e && e.code === 'current_password_mismatch' && box0) { A.fieldErr('npw0', e.message); return; }
+      showErr(e.message);
+    }
     finally { auth.pwSetting = false; }
   };
   // Only for a copy of the app built without a server inside it: point it at one by hand.
@@ -25737,12 +28335,12 @@ try {
   ACT.acctSignIn = () => { auth.first = false; auth.from = A.top().name === 'clubs' ? 'clubs' : 'settings'; A.go('signin'); };
   ACT.acctName = () => {
     const p = C.profile();
-    A.openSheet(`<h2>Your name</h2><p class="muted mb12">This is what your club mates see.</p><input class="input" id="acctNameIn" maxlength="40" value="${esc(p ? p.name : '')}" placeholder="e.g. Max" enterkeyhint="done">
+    A.openSheet(`<h2>Your name</h2><p class="muted mb12">This is what your club mates see.</p>${A.fl({ id: 'acctNameIn', label: 'Your name', value: p ? p.name : '', ph: 'e.g. Max', attrs: 'maxlength="40" enterkeyhint="done" autocomplete="given-name" autocapitalize="words"', cls: 'mb0' })}
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="acctNameBtn" data-act="acctNameSave">Save</button></div>`,
       () => { const i = $('#acctNameIn'); i.focus(); i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.acctNameSave(); }); });
   };
   ACT.acctNameSave = async () => {
-    const name = (($('#acctNameIn') || {}).value || '').trim(); if (!name) { toast('Type a name first'); return; }
+    const name = (($('#acctNameIn') || {}).value || '').trim(); if (!name) { A.fieldErr('acctNameIn', 'Type a name first.'); return; }
     setBusy('acctNameBtn', true, 'Saving…');
     try { await C.setProfile(name, null); A.closeSheet(); A.rerender(); toast('Name saved'); }
     catch (e) { setBusy('acctNameBtn', false); (A.failToast ? A.failToast(e, () => ACT.acctNameSave()) : toast(e.message)); }
@@ -25755,33 +28353,49 @@ try {
   ACT.acctSignOut = () => {
     A.openSheet(`<h2>Sign out?</h2><p class="muted">GymDay stops saving to your account from this phone. Your account and your clubs stay as they are.</p>
       ${D.active ? `<p class="small accent mt8">Removing workouts from this phone also discards the workout in progress.</p>` : ''}
-      <button class="btn primary block mt16" data-act="signOutKeep">Sign out, keep my workouts on this phone</button>
-      <button class="btn danger block mt8" data-act="signOutWipe">Sign out and remove them from this phone</button>
+      <button class="btn primary block mt16" data-act="signOutKeep"${A.tok}>Sign out, keep my workouts on this phone</button>
+      <button class="btn danger block mt8" data-act="signOutWipe"${A.tok}>Sign out and remove them from this phone</button>
       <button class="btn ghost block mt8" data-act="closeSheet">Cancel</button>`);
   };
   async function settle() { for (let i = 0; i < 40 && C.state.status === 'syncing'; i++) await new Promise(r => setTimeout(r, 250)); return C.sync(true); }
   ACT.signOutKeep = async () => {
-    A.closeSheet(); toast('Signing out…');
+    settleUndo(); A.closeSheet(); toast('Signing out…');
     await settle();                                   // one last save if we can; the workouts stay here either way
     try { await C.fetchAllPhotos(true); } catch (e) { toast("Couldn't fetch your full-size setup photos; the small copies stay"); }
     await C.signOut(); clubList = null; clubData = {};
     A.rerender(); toast('Signed out. Saving on this phone only.');
   };
+  // 1.62 (B5): end every sign-in of this account, everywhere, this phone too (the workouts on each phone stay there)
+  ACT.acctSignOutAll = () => {
+    A.openSheet(`<h2>Sign out on all devices?</h2><p class="muted">GymDay signs this account out on every phone and computer where it is signed in, this one too. Other devices stop saving to it within an hour. Use it if you lost a phone, or signed in somewhere you shouldn't have.</p>
+      <p class="small muted mt8">The workouts on each phone stay on that phone. Sign in again on the ones you keep.</p>
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="soAllBtn" data-act="signOutAllYes"${A.tok}>Sign out everywhere</button></div>`);
+  };
+  ACT.signOutAllYes = async () => {
+    settleUndo(); setBusy('soAllBtn', true, 'Signing out…');
+    await settle();                                   // one last save if we can
+    try { await C.fetchAllPhotos(true); } catch (e) { }
+    try { await C.signOutAll(); }
+    catch (e) { setBusy('soAllBtn', false); toast(e.offline ? "Can't reach the server, so nothing changed. Try again when you're online." : e.message); return; }
+    clubList = null; clubData = {}; A.closeSheet(); A.reset('settings'); toast('Signed out on all devices. Saving on this phone only.');
+  };
   ACT.signOutWipe = async () => {
-    A.closeSheet(); toast('Saving one last time…');
+    settleUndo(); A.closeSheet(); toast('Saving one last time…');
     if (!(await settle())) { toast("Couldn't reach your account, so nothing was removed. Try again when you're online."); return; }
     await C.signOut(); S.wipeLocal(); M.owner = null; S.saveMeta(); clubList = null; clubData = {};
+    forgetLast();          // 1.62: "remove them from this phone" takes the remembered email too (a plain sign-out keeps it)
     A.reset('settings'); toast('Signed out. This phone is empty now.');
   };
   ACT.acctDelete = () => {
     A.openSheet(`<h2>Delete your account?</h2><p class="muted">This removes your account, the workouts and setup photos saved in it, and takes you out of your clubs. A club you run passes to its longest-standing member. It can't be undone.</p>
       <p class="small muted mt8">The workouts on this phone stay here.</p>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="acctDelBtn" data-act="acctDeleteYes">Delete account</button></div>`);
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="acctDelBtn" data-act="acctDeleteYes"${A.tok}>Delete account</button></div>`);
   };
+  const settleUndo = () => { try { if (window.Motion && window.Motion.pageHidden) window.Motion.pageHidden(); } catch (e) { } };      // 1.62: deletes waiting on their Undo are sent before the account changes
   ACT.acctDeleteYes = async () => {
-    setBusy('acctDelBtn', true, 'Deleting…');
-    try { await C.deleteAccount(); clubList = null; clubData = {}; A.closeSheet(); A.rerender(); toast('Account deleted. Your workouts are still on this phone.'); }
-    catch (e) { if (C.signedIn()) setBusy('acctDelBtn', false); else { A.closeSheet(); A.rerender(); } toast(e.message); }
+    settleUndo(); setBusy('acctDelBtn', true, 'Deleting…');
+    try { await C.deleteAccount(); forgetLast(); clubList = null; clubData = {}; A.closeSheet(); A.rerender(); toast('Account deleted. Your workouts are still on this phone.'); }
+    catch (e) { if (C.signedIn()) setBusy('acctDelBtn', false); else { forgetLast(); A.closeSheet(); A.rerender(); } toast(e.message); }
   };
   document.addEventListener('change', async e => {
     const t = e.target; if (t.dataset.bind !== 'share') return;
@@ -25793,15 +28407,63 @@ try {
   // =====================================================================================================
   // Clubs
   // =====================================================================================================
-  let clubList = null, clubListAt = 0, clubListTry = 0, clubListErr = '';
+  let clubList = null, clubListAt = 0, clubListTry = 0, clubListErr = '', clubListKept = false, profTry = 0;
   let clubData = {}, clubTry = {}, clubErr = {};       // by "id|week"
   let weekOff = 0;
   const onView = (name, id) => { const t = A.top(); return t.name === name && (id == null || (t.params || {}).id === id); };
+
+  // ---- 1.62: the last club pages, kept on the phone (in the device-only settings, for the account that is signed in).
+  // The Clubs tab, a club, its chat and its Food part show what was there last time at once and refresh behind it; the grey
+  // placeholders are only for the very first time. Cleared with the sign-in (cloud.js forget()). Nothing older than 3 days is shown.
+  const CC_AGE = 3 * 86400000, CC_CLUBS = 4, CC_CAP = { list: 24000, news: 24000, club: 120000, lift: 12000, chat: 40000, food: 80000 };
+  const ccUid = () => { const u = C.user(); return u ? u.id : ''; };
+  const ccStr = v => { try { return JSON.stringify(v, (k, x) => (k === 'busy' || k === 'pending' ? undefined : x)); } catch (e) { return ''; } };
+  const ccTop = k => k === 'list' || k === 'news';
+  const ccSlot = (b, kind, id) => (ccTop(kind) ? b[kind] : (b.club[id] || {})[kind]);
+  function ccGet(kind, id, tag) {
+    const b = M.cc, u = ccUid(); if (!b || !u || b.u !== u || !b.club) return null;
+    const e = ccSlot(b, kind, id);
+    if (!e || !e.v || Date.now() - (e.at || 0) > CC_AGE || (tag != null && e.tag !== tag)) return null;
+    return e.v;
+  }
+  let ccT = null;
+  function ccPut(kind, id, v, tag) {
+    const u = ccUid(); if (!u || v == null) return;
+    const s = ccStr(v); if (!s || s.length > (CC_CAP[kind] || 20000)) return;
+    if (!M.cc || M.cc.u !== u || !M.cc.club) M.cc = { u, club: {} };
+    const b = M.cc, e = ccSlot(b, kind, id);
+    if (e && e.tag === tag && ccStr(e.v) === s) { e.at = Date.now(); return; }                 // the same as what is kept: nothing to write
+    const ent = { at: Date.now(), tag, v: JSON.parse(s) };
+    if (ccTop(kind)) b[kind] = ent; else { (b.club[id] || (b.club[id] = {}))[kind] = ent; ccTrim(b); }
+    clearTimeout(ccT); ccT = setTimeout(() => S.saveMeta(), 1500);
+  }
+  function ccTrim(b) {
+    const ids = Object.keys(b.club); if (ids.length <= CC_CLUBS) return;
+    const last = i => Math.max(0, ...Object.keys(b.club[i]).map(k => (b.club[i][k] || {}).at || 0));
+    ids.sort((x, y) => last(x) - last(y)).slice(0, ids.length - CC_CLUBS).forEach(i => delete b.club[i]);
+  }
+  function ccDrop(id) { if (M.cc && M.cc.club && M.cc.club[id]) { delete M.cc.club[id]; S.saveMeta(); } }
+  const ccKeep = list => { if (!M.cc || !M.cc.club || !Array.isArray(list)) return; const ids = list.map(c => c.id); Object.keys(M.cc.club).forEach(i => { if (!ids.includes(i)) delete M.cc.club[i]; }); };
+  const wkTag = () => { const w = weekStart(0); return w.getFullYear() + '-' + (w.getMonth() + 1) + '-' + w.getDate(); };
+  // what the Clubs tab shows: the list from this visit, else the one kept on the phone (only the first time, so a list that was dropped on purpose stays dropped)
+  function clubListNow() {
+    if (!clubList && !clubListKept) { clubListKept = true; const l = ccGet('list'); if (Array.isArray(l)) clubList = l; }
+    return clubList;
+  }
+  // 1.62: nothing of an account's club pages, errors or timers is left in memory for the next one (what is kept on the phone goes in cloud.js forget())
+  let authUid = ccUid();
+  function forgetClubs() {
+    clubList = null; clubListAt = 0; clubListTry = 0; profTry = 0; clubListErr = ''; clubListKept = false; clubData = {}; clubTry = {}; clubErr = {}; liftData = {}; liftTry = {};
+    memData = {}; memErr = {}; memAt = {}; chatData = {}; chatDraft = {}; chatPend = {}; news = null; newsAt = 0;
+    ideaPrev = {}; ideaTry = {}; ideaStep = {};                                                  // 1.63: club challenge ideas
+    if (window.ClubFood && window.ClubFood.forget) window.ClubFood.forget();
+  }
   function loadClubs(force) {
     if (!force && Date.now() - clubListTry < 12000) return;
     clubListTry = Date.now();
-    C.clubs.list().then(l => { clubList = l || []; clubListAt = Date.now(); clubListErr = ''; if (onView('clubs')) soft(); })
-      .catch(e => { clubListErr = e.message; if (onView('clubs')) soft(); });
+    const u0 = ccUid();                                                    // an answer for an account that is no longer signed in is dropped
+    C.clubs.list().then(l => { if (ccUid() !== u0) return; clubList = l || []; clubListAt = Date.now(); clubListErr = ''; ccPut('list', null, clubList); ccKeep(clubList); if (onView('clubs')) soft(); })
+      .catch(e => { if (ccUid() !== u0) return; clubListErr = e.message; if (onView('clubs')) soft(); });
   }
   function weekStart(off) {
     const n = new Date(), d = new Date(n.getFullYear(), n.getMonth(), n.getDate());
@@ -25816,16 +28478,76 @@ try {
   function loadLifted(id, force) {
     if (!id || !C.clubs.lifted || (!force && Date.now() - (liftTry[id] || 0) < 12000)) return;
     liftTry[id] = Date.now();
-    C.clubs.lifted(id, weekStart(0).toISOString(), monthStart().toISOString()).then(d => { liftData[id] = d || { none: true }; if (onView('club', id) || onView('member')) soft(); })
+    const u0 = ccUid();
+    C.clubs.lifted(id, weekStart(0).toISOString(), monthStart().toISOString()).then(d => { if (ccUid() !== u0) return; liftData[id] = d || { none: true }; if (d) ccPut('lift', id, d, wkTag()); if (onView('club', id) || onView('member')) soft(); })
       .catch(() => { });
   }
+  // ---- 1.63 (spec 5): "This week's idea" for the person who runs a club that has no challenge on: a ready-made one worked out from
+  // last week's board (one extra call per club per week, kept on the phone with the rest of the club). Nothing is saved until
+  // the owner taps Save on the usual Club challenge sheet. No server change, no AI.
+  let ideaPrev = {}, ideaTry = {}, ideaStep = {};
+  const v163 = () => window.__v163 !== false;
+  const weekNo = () => Math.floor(weekStart(0).getTime() / 604800000);                  // the same number all week, one more each Monday
+  const runningCh = d => !!(d && d.challenge && new Date(d.challenge.end).getTime() > Date.now());
+  const wantIdea = d => v163() && !!d && !!d.club && !!d.club.is_owner && !runningCh(d);
+  function loadIdeaPrev(id) {
+    const tag = wkTag(), have = ideaPrev[id];
+    if (have && have.tag === tag && !have.err) return;                                    // known for this week
+    if (!have || have.tag !== tag) { const k = ccGet('prev', id, tag); if (k) { ideaPrev[id] = Object.assign({ tag }, k); return; } }
+    if (Date.now() - (ideaTry[id] || 0) < (have && have.err && have.tag === tag ? 300000 : 12000)) return;
+    ideaTry[id] = Date.now();
+    const u0 = ccUid();
+    C.clubs.get(id, weekStart(-1).toISOString(), weekStart(0).toISOString()).then(p => {
+      if (ccUid() !== u0) return;
+      const rows = Array.isArray(p && p.board) ? p.board : [], s = { w: 0, ms: 0 };
+      rows.forEach(b => { s.w += Math.max(0, +b.workouts || 0); s.ms += Math.max(0, +b.ms || 0); });
+      ideaPrev[id] = Object.assign({ tag }, s); ccPut('prev', id, s, tag);
+      if (onView('club', id)) soft();
+    }).catch(() => { if (ccUid() !== u0) return; ideaPrev[id] = { tag, err: true }; if (onView('club', id)) soft(); });
+  }
+  const hoursWords = min => `${Math.floor(min / 60)}${min % 60 >= 30 ? '\u00bd' : ''} hours`;       // 150 -> "2½ hours"
+  // the three ideas for this club, with what last week was (when it could be read)
+  function ideaList(d, id) {
+    const P = ideaPrev[id], ok = !!P && !P.err && P.tag === wkTag(), m = Math.max(1, (d.members || []).length);
+    const w = ok ? Math.max(0, Math.round(+P.w || 0)) : 0, min = ok ? Math.max(0, Math.round((+P.ms || 0) / 60000)) : 0;
+    const nA = Math.max(3, Math.ceil((w * 11) / 10), m * 2);                                  // a tenth more than last week, never fewer than two each
+    const mB = Math.max(120, Math.ceil((min * 11) / 300) * 30);                               // a tenth more minutes, to the next half hour, never under 2 hours
+    const nC = m * 2;
+    return [
+      { k: 'a', head: `${nA} workouts together`, last: ok && w > 0 ? `Last week the club did ${w}.` : '', title: `${nA} workouts this week`, metric: 'workouts', target: nA },
+      { k: 'b', head: `${hoursWords(mB)} in the gym together`, last: ok && min > 0 ? `Last week the club trained ${A.fmtDur(min * 60000).replace(/ /g, '\u00a0')}.` : '', title: `${hoursWords(mB)} in the gym this week`, metric: 'minutes', target: mB },
+      { k: 'c', head: 'Everyone trains twice', last: `That is ${nC} workouts for ${plural(m, 'member')}.`, title: 'Everyone trains twice this week', metric: 'workouts', target: nC },
+    ];
+  }
+  const ideaIx = id => { const s = ideaStep[id], w = weekNo(); return (w + (s && s.w === w ? s.n : 0)) % 3; };           // "Another" counts for this week only
+  function ideaHtml(d) {
+    if (!wantIdea(d) || weekOff !== 0) return '';
+    const id = d.club.id, tag = wkTag();
+    if (!ideaPrev[id] || ideaPrev[id].tag !== tag) { const k = ccGet('prev', id, tag); if (k) ideaPrev[id] = Object.assign({ tag }, k); }
+    const P = ideaPrev[id]; if (!P || P.tag !== tag) return '';                                // while last week is on its way, nothing yet
+    const it = ideaList(d, id)[ideaIx(id)];
+    return `<div class="card idea163" data-idea="${it.k}"><div class="k2">This week's idea</div><div class="title mt4">${esc(it.head)}</div>${it.last ? `<div class="small muted mt4">${esc(it.last)}</div>` : ''}
+      <div class="row mt12"><button class="btn primary grow" data-act="ideaUse" data-id="${esc(id)}" aria-label="Use it, this week's idea">Use it</button><button class="btn grow" data-act="ideaNext" data-id="${esc(id)}" aria-label="Another idea">Another</button></div></div>`;
+  }
   function loadClub(id, force) {
-    const k = ckey(id);
+    const k = ckey(id), thisWeek = weekOff === 0;
     loadLifted(id, force);
     if (!force && Date.now() - (clubTry[k] || 0) < 12000) return;
     clubTry[k] = Date.now();
-    C.clubs.get(id, weekStart(weekOff).toISOString(), weekStart(0).toISOString()).then(d => { clubData[k] = d; clubErr[k] = ''; if (onView('club', id)) soft(); })
-      .catch(e => { clubErr[k] = e.message; if (onView('club', id)) soft(); });
+    const u0 = ccUid();
+    C.clubs.get(id, weekStart(weekOff).toISOString(), weekStart(0).toISOString()).then(d => { if (ccUid() !== u0) return; clubData[k] = d; clubErr[k] = ''; if (thisWeek) { ccPut('club', id, d, wkTag()); if (wantIdea(d)) loadIdeaPrev(id); } if (onView('club', id)) soft(); })
+      .catch(e => {
+        if (ccUid() !== u0) return;
+        if (/You are not in this club/i.test(e.message || '')) { delete clubData[k]; ccDrop(id); }       // 1.62: no longer a member: the page kept on the phone goes
+        clubErr[k] = e.message; if (onView('club', id)) soft();
+      });
+  }
+  // a club's data for the screen: what was loaded (this visit, or last time: kept on the phone) for the week that is showing
+  function clubNow(id) {
+    const k = ckey(id);
+    if (!clubData[k] && weekOff === 0) { const c = ccGet('club', id, wkTag()); if (c) clubData[k] = c; }
+    if (!liftData[id]) { const l = ccGet('lift', id, wkTag()); if (l) liftData[id] = l; }
+    return clubData[k];
   }
   const refreshClub = id => { loadClub(id, true); clubListTry = 0; clubListAt = 0; };
 
@@ -25843,7 +28565,7 @@ try {
       const tidyList = window.__calm !== false && !!clubList && clubList.length > 0;          // 1.48: with clubs, the clubs come first and the two buttons sit under them
       const startJoin = `<div class="row ${tidyList ? 'mt12 clubs-more' : 'mb12'}"><button class="btn ${tidyList ? '' : 'primary '}grow" data-act="clubNew">+ Start a club</button><button class="btn grow" data-act="clubJoin">Join with a code</button></div>`;
       if (!tidyList) h += startJoin;
-      if (!clubList) return h + (clubListErr ? `<div class="card"><p class="small muted">${esc(clubListErr)}</p><button class="btn block mt12" data-act="clubsRetry">Try again</button></div>` : SKEL);
+      if (!clubListNow()) return h + (clubListErr ? `<div class="card"><p class="small muted">${esc(clubListErr)}</p><button class="btn block mt12" data-act="clubsRetry">Try again</button></div>` : SKEL);
       if (!clubList.length) return h + `<div class="empty"><div class="big">👥</div><h2>No clubs yet</h2><p>Start one and send the code to your friends, or join theirs with a code.</p></div>`;
       h += newsCard();
       for (const c of clubList) {
@@ -25858,7 +28580,7 @@ try {
     },
     mount() {
       if (!C.signedIn()) return;
-      if (!C.profile()) { if (Date.now() - clubListTry > 12000) { clubListTry = Date.now(); C.loadProfile().then(p => { if (p && onView('clubs')) soft(); }).catch(() => { }); } return; }
+      if (!C.profile()) { if (Date.now() - profTry > 12000) { profTry = Date.now(); C.loadProfile().then(p => { if (p && onView('clubs')) soft(); }).catch(() => { }); } return; }
       if (!clubList || Date.now() - clubListAt > 15000) loadClubs();
       loadLive(); loadNews(); if (news && unread()) A.later(newsSeen, 1500);
     }
@@ -25869,13 +28591,13 @@ try {
   function openClub(id, drop) { weekOff = 0; clubTry[ckey(id)] = 0; if (drop) delete clubData[ckey(id)]; A.go('club', { id }); }
   ACT.clubOpen = el => openClub(el.dataset.id);
   ACT.clubNew = () => {
-    A.openSheet(`<h2>Start a club</h2><p class="muted mb12">You get a code to send to your friends.</p><input class="input" id="clubNameIn" maxlength="40" placeholder="Club name, e.g. 6am crew" enterkeyhint="done">
+    A.openSheet(`<h2>Start a club</h2><p class="muted mb12">You get a code to send to your friends.</p>${A.fl({ id: 'clubNameIn', label: 'Club name', ph: 'e.g. 6am crew', attrs: 'maxlength="40" enterkeyhint="done" autocomplete="off"', cls: 'mb0' })}
       <div class="auth-err hidden" id="authErr"></div>
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="clubNewBtn" data-act="clubNewSave">Start club</button></div>`,
       () => { const i = $('#clubNameIn'); i.focus(); i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.clubNewSave(); }); });
   };
   ACT.clubNewSave = async () => {
-    const name = (($('#clubNameIn') || {}).value || '').trim(); if (!name) { showErr('Give the club a name.'); return; }
+    const name = (($('#clubNameIn') || {}).value || '').trim(); if (!name) { A.fieldErr('clubNameIn', 'Give the club a name.'); return; }
     setBusy('clubNewBtn', true, 'Starting…');
     try {
       const c = await C.clubs.create(name);
@@ -25884,18 +28606,18 @@ try {
     } catch (e) { setBusy('clubNewBtn', false); showErr(e.message); }
   };
   ACT.clubJoin = () => {
-    A.openSheet(`<h2>Join a club</h2><p class="muted mb12">Type the 6-character code your friend sent you.</p><input class="input code" id="clubCodeIn" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="ABC123" enterkeyhint="done">
+    A.openSheet(`<h2>Join a club</h2><p class="muted mb12">Type the 6-character code your friend sent you.</p>${A.fl({ id: 'clubCodeIn', label: 'Club code', inCls: 'code', ph: 'ABC123', attrs: 'maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"', cls: 'mb0' })}
       <div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="clubJoinBtn" data-act="clubJoinGo">Join</button></div>`,
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="clubJoinBtn" data-act="clubJoinGo"${A.tok}>Join</button></div>`,
       () => { const i = $('#clubCodeIn'); i.focus(); i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.clubJoinGo(); }); });
   };
   ACT.clubJoinGo = async () => {
     const code = (($('#clubCodeIn') || {}).value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-    if (code.length < 4) { showErr('Type the code first.'); return; }
+    if (code.length < 4) { A.fieldErr('clubCodeIn', 'Type the code first.'); return; }
     setBusy('clubJoinBtn', true, 'Joining…');
     try {
       const r = await C.clubs.join(code);
-      if (!r || !r.ok) { setBusy('clubJoinBtn', false); showErr((r && r.error) || 'No club has that code.'); return; }
+      if (!r || !r.ok) { setBusy('clubJoinBtn', false); A.fieldErr('clubCodeIn', (r && r.error) || 'No club has that code.'); return; }
       clubList = null; clubListTry = 0; A.closeSheet(); openClub(r.id, true); toast('You joined ' + r.name);
     } catch (e) { setBusy('clubJoinBtn', false); showErr(e.message); }
   };
@@ -25921,7 +28643,7 @@ try {
   const cleanCode = c => String(c || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 12);
   function joinAsk(code) {
     A.openSheet(`<h2>Join this club?</h2><p class="muted">You opened an invite with the code <b>${esc(code)}</b>.</p><div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="joinLinkNo">Not now</button><button class="btn primary grow" id="joinLinkBtn" data-act="joinLinkGo" data-code="${esc(code)}">Join</button></div>`);
+      <div class="row mt16"><button class="btn grow" data-act="joinLinkNo">Not now</button><button class="btn primary grow" id="joinLinkBtn" data-act="joinLinkGo"${A.tok} data-code="${esc(code)}">Join</button></div>`);
   }
   window.onJoinLink = raw => {
     const code = cleanCode(raw); if (code.length < 4) return;
@@ -25941,8 +28663,8 @@ try {
   };
 
   function challengeHtml(d) {
-    const ch = d.challenge;
-    if (!ch) return d.club.is_owner ? `<div class="card"><div class="row"><div class="grow"><div class="title">No club challenge yet</div><div class="small muted mt4">Set a shared goal, like 30 workouts in 30 days.</div></div><button class="btn sm" data-act="clubChallenge" data-id="${esc(d.club.id)}">Set one</button></div></div>` : '';
+    const ch = d.challenge, idea = ideaHtml(d);
+    if (!ch) return (d.club.is_owner ? `<div class="card"><div class="row"><div class="grow"><div class="title">No club challenge yet</div><div class="small muted mt4">Set a shared goal, like 30 workouts in 30 days.</div></div><button class="btn sm" data-act="clubChallenge" data-id="${esc(d.club.id)}">Set one</button></div></div>` : '') + idea;
     const now = Date.now(), st = new Date(ch.start).getTime(), en = new Date(ch.end).getTime(), day = 86400000;
     const total = +ch.total || 0, pct = Math.max(0, Math.min(100, (total / ch.target) * 100)), unit = ch.metric === 'minutes' ? 'minutes in the gym' : 'workouts';
     const left = now < st ? `starts in ${plural(Math.ceil((st - now) / day), 'day')}` : now >= en ? 'finished' : (en - now < day ? 'ends today' : `${plural(Math.ceil((en - now) / day), 'day')} left`);
@@ -25950,9 +28672,35 @@ try {
     return `<div class="card ch"><div class="row"><div class="grow" style="min-width:0"><div class="k2">Club challenge</div><div class="title ch-title">${esc(ch.title)}</div></div><span class="pill ${total >= ch.target ? 'green' : 'accent'}" style="margin:0">${total >= ch.target ? '🏆 done' : left}</span></div>
       <div class="meter"><div style="width:${pct}%"></div></div>
       <div class="row small"><span class="grow"><b>${total}</b> of ${ch.target} ${unit}</span><span class="muted xs">${dm(new Date(st))} – ${dm(new Date(en - 1))}</span></div>
-      ${tops.length ? `<div class="xs muted mt8">${tops.map(x => `${esc(x.name)}${x.me ? ' (you)' : ''} ${x.value}`).join(' · ')}</div>` : `<div class="xs dim mt8">Nobody has added to it yet.</div>`}</div>`;
+      ${tops.length ? `<div class="xs muted mt8">${tops.map(x => `${esc(x.name)}${x.me ? ' (you)' : ''} ${x.value}`).join(' · ')}</div>` : `<div class="xs dim mt8">Nobody has added to it yet.</div>`}</div>` + idea;
   }
   const KINDS = [['clap', '👏'], ['fire', '🔥'], ['strong', '💪'], ['wow', '😮'], ['heart', '❤️']];
+  // 1.64 (server v1.20): who reacted, who ate this too. The server sends up to 5 faces (`who`, `too`), only of people this person shares
+  // a club with, newest first; the count can be more. A server before v1.20 sends none: nothing is drawn and the counts stay as before.
+  const kindIcon = k => (KINDS.find(x => x[0] === k) || [k, ''])[1];
+  function whoWords(list, total) {
+    const names = list.map(x => (x.me ? 'You' : String(x.name || 'Someone'))), more = Math.max(0, total - names.length);
+    if (names.length === 1 && !more) return names[0];
+    if (names.length === 2 && !more) return `${names[0]} and ${names[1]}`;
+    const head = names.slice(0, 2).join(', ');
+    return `${head} and ${Math.max(1, total - Math.min(2, names.length))} more`;
+  }
+  // overlapping faces and the names; a tap anywhere on it opens the list (`act`/`data`). The names are the button (its spoken name
+  // holds the words shown, as a11y.js wants); the faces' letters are not read out
+  function whoLine(list, total, act, data, label) {
+    const L = (Array.isArray(list) ? list : []).filter(x => x && x.user_id).slice(0, 5);
+    if (!L.length || window.__v164 === false) return '';
+    const n = Math.max(+total || 0, L.length), shown = L.slice(0, 4);
+    const faces = shown.map(x => face(x.user_id, x.me ? 'You' : x.name, x.avatar_at)).join('') + (n > 4 ? `<span class="av more">+${n - 4}</span>` : '');
+    const words = whoWords(L, n);
+    return `<div class="who164" data-act="${act}" ${data}><span class="fstack162" aria-hidden="true">${faces}</span><button class="who164-t" data-act="${act}" ${data} aria-label="${esc(label + ': ' + words + '. Show who')}">${esc(words)}</button></div>`;
+  }
+  // the list in a sheet: each face, name and (for reactions) the reaction
+  function whoList(list, total, kinds) {
+    const L = (Array.isArray(list) ? list : []).filter(x => x && x.user_id).slice(0, 5), more = Math.max(0, (+total || 0) - L.length);
+    return `<div class="who164-list">${L.map(x => `<div class="list-item">${face(x.user_id, x.me ? 'You' : x.name, x.avatar_at)}<div class="grow ellipsis">${esc(x.me ? 'You' : x.name || 'Someone')}</div>${kinds && x.kind ? `<span class="who164-k" aria-label="${esc(x.kind)}">${kindIcon(x.kind)}</span>` : ''}</div>`).join('')}</div>`
+      + (more ? `<p class="xs muted mt8">and ${more} more${L.length < 5 ? ' you are not in a club with' : ''}</p>` : '');
+  }
   const emo = k => (KINDS.find(x => x[0] === k) || KINDS[0])[1];
   const perKg = () => (D.settings.unit === 'lb' ? 0.45359237 : 1);                              // the server keeps kg; show this person's unit
   const big = kg => `${A.fmtBig((+kg || 0) / perKg())} ${A.unit()}`;                             // a total
@@ -25971,10 +28719,32 @@ try {
   const agoShort = at => { const m = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000)); return m < 1 ? 'now' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
   let clubTab = 'home', boardBy = 'workouts';
 
-  const BOARDS = [['workouts', 'Workouts'], ['volume', 'Weight lifted'], ['prs', 'Records'], ['streak', 'Streak']];
+  const BOARDS = [['workouts', 'Workouts'], ['volume', 'Weight lifted'], ['prs', 'Records'], ['streak', 'Streak'], ['improved', 'Most improved']];
+  // 1.63 (spec 13): Most improved = this week's weight lifted against the person's own usual (server v1.17 gives every row base_lifted:
+  // the average weight lifted in a week over the weeks with a workout among the 4 before, and base_weeks: how many those were, 0 to 4).
+  // Ranked: 2 or more such weeks, a usual above 0 and something lifted this week. Shown values stop at +200%. The rest sit under them.
+  const hasBase = d => !!d && Array.isArray(d.board) && d.board.some(b => has(b, 'base_lifted'));
+  function improvedRows(d, id) {
+    const rs = d.board.map(b => {
+      const lifted = liftKg(b, 'lifted', 'volume'), base = +b.base_lifted || 0, bw = +b.base_weeks || 0, ok = bw >= 2 && base > 0 && lifted > 0;
+      const pct = ok ? (lifted / base - 1) * 100 : 0;
+      return { b, ok, pct, shown: ok ? Math.min(200, Math.round(pct)) : 0, why: ok ? '' : bw >= 2 && base > 0 ? 'none yet' : 'needs 2 weeks of lifting first' };
+    });
+    const byName = (x, y) => String(x.b.name).localeCompare(String(y.b.name));
+    const top = rs.filter(r => r.ok).sort((x, y) => y.pct - x.pct || byName(x, y)), rest = rs.filter(r => !r.ok).sort(byName);
+    const max = Math.max(1, ...top.map(r => r.shown));
+    const row = (r, rk, val, width) => `<div class="board-row ${r.b.me ? 'me' : ''}" data-act="memberOpen" data-u="${esc(r.b.user_id)}" data-id="${esc(id)}"><div class="rk">${rk}</div>${face(r.b.user_id, r.b.name, r.b.avatar_at)}<div class="grow" style="min-width:0"><div class="row br-top"><span class="nm grow ellipsis">${esc(r.b.name)}${r.b.me ? ' <span class="dim">(you)</span>' : ''}</span><span class="xs muted br-val">${esc(val)}</span></div>
+        <div class="bar"><div style="width:${width}%"></div></div></div></div>`;
+    let rank = 0, prev = null, n = 0;
+    return top.map(r => {
+      n++; if (r.shown !== prev) { rank = n; prev = r.shown; }
+      const v = r.shown;
+      return row(r, rank, `${v > 0 ? '+' : v < 0 ? '\u2212' : ''}${Math.abs(v)}% on ${r.b.me ? 'your' : 'their'} usual`, v > 0 ? (v / max) * 100 : 0);
+    }).join('') + rest.map(r => row(r, '\u2013', r.why, 0)).join('');
+  }
   function boardHtml(d, id) {
     const ws = weekStart(weekOff), we = new Date(ws); we.setDate(we.getDate() + 6);
-    const by = isNew(d) ? boardBy : 'workouts';
+    const imp = v163() && isNew(d) && hasBase(d), by = isNew(d) ? (boardBy === 'improved' && !imp ? 'workouts' : boardBy) : 'workouts';
     const val = b => +(by === 'workouts' ? b.workouts : by === 'volume' ? liftKg(b, 'lifted', 'volume') : by === 'prs' ? b.prs : b.streak) || 0;
     const label = b => {
       const n = val(b); if (!n) return by === 'workouts' ? 'none yet' : '';
@@ -25983,14 +28753,14 @@ try {
     const list = by === 'workouts' ? d.board : d.board.slice().sort((a, b) => val(b) - val(a) || String(a.name).localeCompare(String(b.name)));
     const max = Math.max(1, ...list.map(val));
     let rank = 0, prev = null, shown = 0;
-    const rows = list.map(b => {
+    const rows = by === 'improved' ? improvedRows(d, id) : list.map(b => {
       const n = val(b); shown++;
       if (n !== prev) { rank = shown; prev = n; }
       return `<div class="board-row ${b.me ? 'me' : ''}" ${isNew(d) ? `data-act="memberOpen" data-u="${esc(b.user_id)}" data-id="${esc(id)}"` : ''}><div class="rk">${n ? rank : '–'}</div>${face(b.user_id, b.name, b.avatar_at)}<div class="grow" style="min-width:0"><div class="row br-top"><span class="nm grow ellipsis">${esc(b.name)}${b.me ? ' <span class="dim">(you)</span>' : ''}</span><span class="xs muted br-val">${label(b)}</span></div>
         <div class="bar"><div style="width:${(n / max) * 100}%"></div></div></div></div>`;
     }).join('');
-    const chips = isNew(d) ? `<div class="chips board-chips mt8" style="margin-bottom:0">${BOARDS.map(x => `<button class="chip ${by === x[0] ? 'on' : ''}" data-act="boardBy" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>` : '';
-    const note = by === 'streak' ? `<div class="xs dim mt8">Weeks in a row with at least one workout, up to today.</div>` : by === 'workouts' ? '' : `<div class="xs dim mt8">${by === 'volume' ? (has(d.board[0], 'lifted') ? "The weight of every set, added up. Reps aren't counted." : 'Weight × reps of every set, added up.') : 'New personal records set in the week.'}</div>`;
+    const chips = isNew(d) ? `<div class="chips board-chips mt8" style="margin-bottom:0">${BOARDS.filter(x => x[0] !== 'improved' || imp).map(x => `<button class="chip ${by === x[0] ? 'on' : ''}" data-act="boardBy" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>` : '';
+    const note = by === 'improved' ? `<div class="xs dim mt8">${weekOff === 0 ? "This week's" : "That week's"} weight lifted against each person's own average of the 4 weeks before. Everyone can win this one.</div>` : by === 'streak' ? `<div class="xs dim mt8">Weeks in a row with at least one workout, up to today.</div>` : by === 'workouts' ? '' : `<div class="xs dim mt8">${by === 'volume' ? (has(d.board[0], 'lifted') ? "The weight of every set, added up. Reps aren't counted." : 'Weight × reps of every set, added up.') : 'New personal records set in the week.'}</div>`;
     return `<div class="card"><div class="row"><div class="grow"><h3>${weekOff === 0 ? 'This week' : weekOff === -1 ? 'Last week' : 'Week of ' + dm(ws)}</h3><div class="xs dim">${dm(ws)} – ${dm(we)}</div></div>
       <button class="btn icon" data-act="clubWeek" data-id="${esc(id)}" data-d="-1" aria-label="Earlier week">‹</button><button class="btn icon" data-act="clubWeek" data-id="${esc(id)}" data-d="1" aria-label="Later week" ${weekOff >= 0 ? 'disabled' : ''}>›</button></div>
       ${chips}<div class="mt8">${rows}</div>${note}</div>`;
@@ -26011,7 +28781,8 @@ try {
   function reactHtml(f, i) {
     const rs = f.reactions || {};
     const counts = KINDS.filter(k => +rs[k[0]] > 0).map(k => `<span class="rxc ${f.mine === k[0] ? 'on' : ''}">${k[1]} ${+rs[k[0]]}</span>`).join('');
-    return `${counts}${f.me ? '' : `<button class="rxb ${f.mine ? 'on' : ''}" data-act="reactOpen" data-i="${i}">${f.mine ? 'Change' : '＋ React'}</button>`}<button class="rxb" data-act="commentsOpen" data-i="${i}">💬${+f.comments ? ' ' + (+f.comments) : ' Comment'}</button>`;
+    const total = KINDS.reduce((a, k) => a + (+rs[k[0]] || 0), 0);
+    return `${whoLine(f.who, total, 'whoOpen', `data-i="${i}"`, 'Reacted')}${counts}${f.me ? '' : `<button class="rxb ${f.mine ? 'on' : ''}" data-act="reactOpen" data-i="${i}">${f.mine ? 'Change' : '＋ React'}</button>`}<button class="rxb" data-act="commentsOpen" data-i="${i}">💬${+f.comments ? ' ' + (+f.comments) : ' Comment'}</button>`;
   }
   function feedHtml(d) {
     if (!d.feed.length) return `<div class="card"><p class="small muted">Nothing here yet. Finished workouts show up here, unless someone chose to share nothing.</p></div>`;
@@ -26028,7 +28799,7 @@ try {
     }).join('') + `</div>`;
   }
   function plansHtml(d, id) {
-    const rows = (d.plans || []).map(p => {
+    const rows = (d.plans || []).filter(p => !gone162.has(p.id)).map(p => {
       const t = new Date(p.at).getTime(), others = (p.going || []).filter(g => g.user_id !== p.user_id);
       return `<div class="plan">${face(p.user_id, p.name, p.avatar_at)}<div class="grow" style="min-width:0"><div class="small"><b>${esc(p.name)}</b>${p.me ? ' <span class="dim">(you)</span>' : ''} · ${dayWord(t)}, ${A.fmtClock(t)}</div>
         ${p.note ? `<div class="xs muted ellipsis">${esc(p.note)}</div>` : ''}<div class="xs dim">${others.length ? 'Coming too: ' + others.map(g => esc(g.name) + (g.me ? ' (you)' : '')).join(', ') : 'Nobody else yet'}</div></div>
@@ -26066,18 +28837,30 @@ try {
       <p class="xs dim">Most workouts in the week wins; a tie goes to whoever spent longer in the gym.</p>`;
   }
   // ---- club chat: a simple message board. Only the list is repainted when messages arrive, so typing is never interrupted.
-  let chatData = {}, chatDraft = {}, chatBusy = false;
+  let chatData = {}, chatDraft = {};
+  // the chat of a club: what was loaded (this visit, or last time: the last 30 messages kept on the phone)
+  function chatNow(id) {
+    if (!chatData[id]) { const c = ccGet('chat', id); if (c && Array.isArray(c.list)) chatData[id] = { list: c.list, more: !!c.more, err: '' }; }
+    return chatData[id];
+  }
+  // 1.62: a message that was sent and has not been confirmed yet is shown at the end at once (dimmed), and goes when the server's list has it
+  let chatPend = {}, chatSeq = 0;
+  const gone162 = new Set();             // 1.62: your own messages and comments that are hidden while their Undo is on (the server is told when it ends)
   function chatRows(id) {
-    const c = chatData[id];
-    if (!c) return A.skel ? A.skel(3) : `<p class="small muted">Loading…</p>`;          // 1.33 (31): placeholders, not a blank
-    if (c.none) return `<p class="small muted">Chat arrives with the next update of the GymDay server.</p>`;
-    if (c.err && !c.list.length) return `<p class="small muted">${esc(c.err)}</p>`;
-    if (!c.list.length) return `<p class="small muted">No messages yet. Say hello to the club.</p>`;
+    const c = chatNow(id);
+    if (!c && !(chatPend[id] || []).length) return A.skel ? A.skel(3) : `<p class="small muted">Loading…</p>`;          // 1.33 (31): placeholders, not a blank
+    if (c && c.none) return `<p class="small muted">Chat arrives with the next update of the GymDay server.</p>`;
+    const sf = window.Safety, base = c ? c.list.filter(m => !gone162.has(m.id)) : [];
+    // a pending message the server's list already has (a refresh came in before the answer to the send) is not shown twice
+    const have = t => base.filter(m => m.me && m.body === t.body).length > (t.had || 0);
+    const pend = (chatPend[id] || []).filter(t => !have(t));
+    if (c && c.err && !c.list.length && !pend.length) return `<p class="small muted">${esc(c.err)}</p>`;
+    if (!base.length && !pend.length) return `<p class="small muted">No messages yet. Say hello to the club.</p>`;
     let day = '';
-    const sf = window.Safety, shown = sf ? c.list.filter(m => !sf.isBlocked(m.user_id)) : c.list;      // 1.30: blocked people's messages are not shown
-    return (c.more ? `<button class="btn sm ghost block" data-act="chatEarlier" data-id="${esc(id)}">Earlier messages</button>` : '') + shown.map(m => {
+    const shown = (sf ? base.filter(m => !sf.isBlocked(m.user_id)) : base).concat(pend);      // 1.30: blocked people's messages are not shown
+    return (c && c.more ? `<button class="btn sm ghost block" data-act="chatEarlier" data-id="${esc(id)}">Earlier messages</button>` : '') + shown.map(m => {
       const t = new Date(m.at).getTime(), d = A.fmtDate(t), head = d !== day ? `<div class="msg-day">${d}</div>` : ''; day = d;
-      return `${head}<div class="msg ${m.me ? 'me' : ''}">${m.me ? '' : face(m.user_id, m.name, m.avatar_at)}<div class="bub">${m.me ? '' : `<div class="who">${esc(m.name)}</div>`}<div class="txt">${esc(sf ? sf.clean(m.body) : m.body)}</div><div class="when">${A.fmtClock(t)}${m.can_delete ? ` · <span data-act="chatDel" data-m="${esc(m.id)}" data-id="${esc(id)}">delete</span>` : ''}${!m.me && sf ? ' · ' + sf.msgLink('message', m, id) : ''}</div></div></div>`;
+      return `${head}<div class="msg ${m.me ? 'me' : ''}${m.pending ? ' pending' : ''}">${m.me ? '' : face(m.user_id, m.name, m.avatar_at)}<div class="bub">${m.me ? '' : `<div class="who">${esc(m.name)}</div>`}<div class="txt">${esc(sf ? sf.clean(m.body) : m.body)}</div><div class="when">${m.pending ? 'sending…' : A.fmtClock(t)}${m.can_delete ? ` · <span data-act="chatDel" data-m="${esc(m.id)}" data-id="${esc(id)}">delete</span>` : ''}${!m.me && sf ? ' · ' + sf.msgLink('message', m, id) : ''}</div></div></div>`;
     }).join('');
   }
   function paintChat(id, toEnd) {
@@ -26091,10 +28874,12 @@ try {
       const first = fresh[0].at, older = old.list.filter(m => m.at < first);
       chatData[id] = { list: older.concat(fresh), more: older.length ? old.more : !!r.more, err: '' };
     } else chatData[id] = { list: fresh, more: !!(r && r.more), err: '' };
+    const c = chatData[id]; if (c.list.length) ccPut('chat', id, { list: c.list.slice(-30), more: !!c.more || c.list.length > 30 });
   }
   function loadChat(id, toEnd) {
-    C.clubs.chat(id).then(r => { const had = !!chatData[id]; setChat(id, r, true); paintChat(id, toEnd || !had); })
-      .catch(e => { if (e.code === 'PGRST202') chatData[id] = { list: [], none: true }; else if (chatData[id]) chatData[id].err = e.message; else chatData[id] = { list: [], more: false, err: e.message }; paintChat(id); });
+    const u0 = ccUid();
+    C.clubs.chat(id).then(r => { if (ccUid() !== u0) return; const had = !!chatNow(id); setChat(id, r, true); paintChat(id, toEnd || !had); })
+      .catch(e => { if (ccUid() !== u0) return; if (e.code === 'PGRST202') chatData[id] = { list: [], none: true }; else if (chatData[id]) chatData[id].err = e.message; else chatData[id] = { list: [], more: false, err: e.message }; paintChat(id); });
   }
   function chatHtml(id) {
     return `<div class="card chat"><div id="chatList" class="chat-list" data-id="${esc(id)}">${chatRows(id)}</div>
@@ -26104,14 +28889,28 @@ try {
   document.addEventListener('input', e => { const t = e.target; if (t && t.id === 'chatIn') chatDraft[t.dataset.id] = t.value; });
   document.addEventListener('keydown', e => { const t = e.target; if (t && t.id === 'chatIn' && e.key === 'Enter') ACT.chatSend({ dataset: { id: t.dataset.id } }); });
   ACT.chatSend = async el => {
-    const id = el.dataset.id, inp = $('#chatIn'), body = ((inp || {}).value || '').trim(); if (chatBusy) return;
-    if (!body) { showErr('Write something first.'); return; }
-    chatBusy = true; setBusy('chatBtn', true, '…');
-    try { const r = await C.clubs.chatSend(id, body); setChat(id, r, true); chatDraft[id] = ''; if ($('#chatIn')) $('#chatIn').value = ''; const eb = $('#authErr'); if (eb) eb.classList.add('hidden'); paintChat(id, true); }
-    catch (e) { showErr(e.message); }
-    chatBusy = false; setBusy('chatBtn', false);
+    const id = el.dataset.id, inp = $('#chatIn'), body = ((inp || {}).value || '').trim();
+    if (!body) { if (!(chatPend[id] || []).length) showErr('Write something first.'); return; }
+    // 1.62: paint first. The message is in the chat at once and the box is empty again; the server's answer replaces it, and if the
+    // server refuses, the words go back into the box with the reason
+    const me = C.user() || {}, c0 = chatNow(id), prof = C.profile() || {};
+    const tmp = { id: 'tmp' + (++chatSeq), me: true, pending: true, user_id: me.id, name: prof.name || 'You', body, at: new Date().toISOString(), had: c0 ? c0.list.filter(m => m.me && m.body === body).length : 0 };
+    (chatPend[id] || (chatPend[id] = [])).push(tmp);
+    chatDraft[id] = ''; if (inp) inp.value = ''; const eb = $('#authErr'); if (eb) eb.classList.add('hidden');
+    paintChat(id, true);
+    try { const r = await C.clubs.chatSend(id, body); chatPend[id] = (chatPend[id] || []).filter(x => x !== tmp); setChat(id, r, true); paintChat(id, true); }
+    catch (e) {
+      chatPend[id] = (chatPend[id] || []).filter(x => x !== tmp); paintChat(id);
+      const back = $('#chatIn'); if (back && back.dataset.id === id && !back.value) { back.value = body; chatDraft[id] = body; }
+      showErr(e.message);
+    }
   };
-  ACT.chatDel = async el => { try { setChat(el.dataset.id, await C.clubs.chatDelete(el.dataset.m), true); const c = chatData[el.dataset.id]; if (c) c.list = c.list.filter(m => m.id !== el.dataset.m); paintChat(el.dataset.id); } catch (e) { toast(e.message); } };
+  // 1.62 (12): your own message goes at once with an Undo; the server is told when the Undo is over
+  ACT.chatDel = el => {
+    const cid = el.dataset.id, mid = el.dataset.m;
+    window.Motion.later('Message removed', () => { gone162.add(mid); paintChat(cid); }, () => { gone162.delete(mid); paintChat(cid); },
+      async () => { try { setChat(cid, await C.clubs.chatDelete(mid), true); const c = chatData[cid]; if (c) c.list = c.list.filter(m => m.id !== mid); gone162.delete(mid); paintChat(cid); } catch (e) { gone162.delete(mid); paintChat(cid); throw e; } });
+  };
   ACT.chatRefresh = el => loadChat(el.dataset.id);
   ACT.chatEarlier = async el => {
     const id = el.dataset.id, c = chatData[id]; if (!c || !c.list.length) return; el.disabled = true;
@@ -26137,10 +28936,10 @@ try {
   VIEWS.club = {
     refresh(p) { ACT.clubRetry({ dataset: { id: p.id } }); loadLive(true); if (clubTab === 'chat') loadChat(p.id); if (window.ClubFood && twoParts() && partOf(clubTab) === 'food') window.ClubFood.reload(p.id); },
     html({ id }) {
-      const d = clubData[ckey(id)], known = (clubList || []).find(c => c.id === id), err = clubErr[ckey(id)];
+      const d = clubNow(id), known = (clubList || []).find(c => c.id === id), err = clubErr[ckey(id)];
       const name = d ? d.club.name : known ? known.name : 'Club';
       let h = `<div class="top"><button class="back" data-act="back">‹</button>${d && +d.club.logo_at ? crest(id, name, d.club.logo_at) : ''}<div class="grow" style="min-width:0"><h1 class="ellipsis" style="font-size:22px">${esc(name)}</h1>
-        <div class="sub">${d ? plural(d.members.length, 'member') + (d.club.is_owner ? ' · you run it' : '') : err ? '&nbsp;' : 'Loading…'}</div></div>
+        <div class="sub">${d ? plural(d.members.length, 'member') + (d.club.is_owner ? ' · you run it' : '') : err ? '&nbsp;' : '<span class="skel-sub" role="img" aria-label="Loading"></span>'}</div></div>
         ${d ? `<button class="btn sm primary" data-act="clubInvite" data-id="${esc(id)}">Invite</button><button class="btn icon" data-act="clubMenu" data-id="${esc(id)}" aria-label="More">⋯</button>` : ''}</div>`;
       if (!d) return h + (err ? `<div class="card"><p class="small muted">${esc(err)}</p><button class="btn block mt12" data-act="clubRetry" data-id="${esc(id)}">Try again</button></div>` : SKEL);
       const nw = isNew(d), two = nw && twoParts(), part = two ? partOf(clubTab) : '';
@@ -26191,6 +28990,12 @@ try {
     catch (e) { f.cheered = was.c; f.cheers = was.n; toast(e.message); }
     f.busy = false; if (document.body.contains(el)) paint();
   };
+  // ---- 1.64: who reacted to a workout
+  ACT.whoOpen = el => {
+    const d = curClub(), f = d && d.feed[+el.dataset.i]; if (!f) return;
+    const rs = f.reactions || {}, total = KINDS.reduce((a, k) => a + (+rs[k[0]] || 0), 0);
+    A.openSheet(`<h2>Reacted to ${f.me ? 'your' : esc(f.name) + '’s'} workout</h2>${whoList(f.who, total, true)}<button class="btn block mt12" data-act="closeSheet">Close</button>`);
+  };
   // ---- reactions: one per person per workout
   ACT.reactOpen = el => {
     const d = curClub(), f = d && d.feed[+el.dataset.i]; if (!f || f.me) return;
@@ -26200,20 +29005,31 @@ try {
   ACT.reactSet = async el => {
     const d = curClub(), i = +el.dataset.i, f = d && d.feed[i]; if (!f || f.busy) return;
     const k = el.dataset.k || null; A.closeSheet(); f.busy = true;
-    try { const r = await C.clubs.react(f.owner_id, f.id, k); f.reactions = r.reactions || {}; f.mine = r.mine || null; f.cheers = +r.cheers || 0; f.cheered = !!r.cheered; }
-    catch (e) { (A.failToast ? A.failToast(e, () => ACT.reactSet(el)) : toast(e.message)); }
-    f.busy = false; const box = $('#rx' + i); if (box && curClub() === d) box.innerHTML = reactHtml(f, i);
+    // 1.62: paint first. The new reaction shows at once; the server's answer replaces it, and a refusal puts the old one back
+    const was = { r: Object.assign({}, f.reactions || {}), m: f.mine || null, n: f.cheers, c: f.cheered };
+    const next = Object.assign({}, was.r);
+    if (was.m && +next[was.m] > 0) next[was.m] = +next[was.m] - 1;
+    if (k) next[k] = (+next[k] || 0) + 1;
+    f.reactions = next; f.mine = k;
+    const paint = () => { const box = $('#rx' + i); if (box && curClub() === d) box.innerHTML = reactHtml(f, i); };
+    paint();
+    try { const r = await C.clubs.react(f.owner_id, f.id, k); f.reactions = r.reactions || {}; f.mine = r.mine || null; f.cheers = +r.cheers || 0; f.cheered = !!r.cheered; if (Array.isArray(r.who)) f.who = r.who; }
+    catch (e) { f.reactions = was.r; f.mine = was.m; f.cheers = was.n; f.cheered = was.c; (A.failToast ? A.failToast(e, () => ACT.reactSet(el)) : toast(e.message)); }
+    f.busy = false; paint();
   };
   // ---- comments
   let cmt = null;      // the workout whose comments are open: { f, list, err }
   function commentsBody() {
     if (!cmt) return '';
     if (cmt.err) return `<p class="small muted">${esc(cmt.err)}</p>`;
-    if (!cmt.list) return A.skel ? A.skel(2) : `<p class="small muted">Loading…</p>`;
-    if (!cmt.list.length) return `<p class="small muted">No comments yet.</p>`;
+    const pend = cmt.pend || [];                                                  // 1.62: sent, not confirmed yet: shown at the end, dimmed
+    if (!cmt.list && !pend.length) return A.skel ? A.skel(2) : `<p class="small muted">Loading…</p>`;
+    if (!(cmt.list || []).length && !pend.length) return `<p class="small muted">No comments yet.</p>`;
     const sf = window.Safety;
-    return cmt.list.filter(c => !(sf && sf.isBlocked(c.user_id))).map(c => { const t = new Date(c.at).getTime();
-      return `<div class="cm">${face(c.user_id, c.name, c.avatar_at)}<div class="grow" style="min-width:0"><div class="xs muted"><b>${esc(c.name)}</b>${c.me ? ' (you)' : ''} · ${A.fmtDate(t)}, ${A.fmtClock(t)}</div><div class="small cm-b">${esc(sf ? sf.clean(c.body) : c.body)}</div></div>${!c.me && sf ? `<button class="btn icon ghost" data-act="ugcReport" data-k="comment" data-m="${esc(c.id)}" data-u="${esc(c.user_id)}" data-n="${esc(c.name)}" data-b="${esc(String(c.body || '').slice(0, 300))}" aria-label="Report this comment">⚑</button>` : ''}${c.can_delete ? `<button class="btn icon ghost" data-act="commentDel" data-c="${esc(c.id)}" aria-label="Delete this comment">✕</button>` : ''}</div>`; }).join('');
+    const shown = (cmt.list || []).concat(pend).filter(c => !(sf && sf.isBlocked(c.user_id)) && !gone162.has(c.id));
+    if (!shown.length) return `<p class="small muted">No comments yet.</p>`;
+    return shown.map(c => { const t = new Date(c.at).getTime();
+      return `<div class="cm${c.pending ? ' pending' : ''}">${face(c.user_id, c.name, c.avatar_at)}<div class="grow" style="min-width:0"><div class="xs muted"><b>${esc(c.name)}</b>${c.me ? ' (you)' : ''} · ${c.pending ? 'sending…' : `${A.fmtDate(t)}, ${A.fmtClock(t)}`}</div><div class="small cm-b">${esc(sf ? sf.clean(c.body) : c.body)}</div></div>${!c.me && sf ? `<button class="btn icon ghost" data-act="ugcReport" data-k="comment" data-m="${esc(c.id)}" data-u="${esc(c.user_id)}" data-n="${esc(c.name)}" data-b="${esc(String(c.body || '').slice(0, 300))}" aria-label="Report this comment">⚑</button>` : ''}${c.can_delete ? `<button class="btn icon ghost" data-act="commentDel" data-c="${esc(c.id)}" aria-label="Delete this comment">✕</button>` : ''}</div>`; }).join('');
   }
   const paintComments = () => { const b = $('#cmList'); if (b) { b.innerHTML = commentsBody(); b.scrollTop = b.scrollHeight; } };
   function setComments(f, l) { if (!cmt || cmt.f !== f) return; cmt.list = l || []; cmt.err = ''; f.comments = cmt.list.length; paintComments(); }
@@ -26228,37 +29044,62 @@ try {
     C.clubs.comments(f.owner_id, f.id).then(l => setComments(f, l)).catch(e => { if (cmt && cmt.f === f) { cmt.err = e.message; paintComments(); } });
   };
   ACT.commentSend = async () => {
-    if (!cmt || cmt.busy) return; const f = cmt.f, inp = $('#cmIn'), body = ((inp || {}).value || '').trim();
-    if (!body) { showErr('Write something first.'); return; }
-    cmt.busy = true; setBusy('cmBtn', true, '…');
-    try { const l = await C.clubs.comment(f.owner_id, f.id, body); if (cmt && cmt.f === f) { inp.value = ''; setComments(f, l); } } catch (e) { showErr(e.message); }
-    if (cmt) cmt.busy = false; setBusy('cmBtn', false);
+    if (!cmt) return; const f = cmt.f, inp = $('#cmIn'), body = ((inp || {}).value || '').trim();
+    if (!body) { if (!(cmt.pend || []).length) showErr('Write something first.'); return; }
+    // 1.62: paint first, as for the chat: the comment is in the list at once; the server's list replaces it; a refusal puts the words back
+    const me = C.user() || {}, prof = C.profile() || {};
+    const tmp = { id: 'tmp' + (++chatSeq), me: true, pending: true, user_id: me.id, name: prof.name || 'You', body, at: new Date().toISOString() };
+    (cmt.pend || (cmt.pend = [])).push(tmp); inp.value = ''; const eb = $('#authErr'); if (eb) eb.classList.add('hidden'); paintComments();
+    try { const l = await C.clubs.comment(f.owner_id, f.id, body); if (cmt && cmt.f === f) { cmt.pend = (cmt.pend || []).filter(x => x !== tmp); setComments(f, l); } }
+    catch (e) {
+      if (cmt && cmt.f === f) { cmt.pend = (cmt.pend || []).filter(x => x !== tmp); paintComments(); const back = $('#cmIn'); if (back && !back.value) back.value = body; }
+      showErr(e.message);
+    }
   };
-  ACT.commentDel = async el => { if (!cmt) return; const f = cmt.f; try { setComments(f, await C.clubs.deleteComment(el.dataset.c)); } catch (e) { toast(e.message); } };
+  ACT.commentDel = el => {
+    if (!cmt) return; const f = cmt.f, cid = el.dataset.c;
+    window.Motion.later('Comment removed', () => { gone162.add(cid); paintComments(); }, () => { gone162.delete(cid); paintComments(); },
+      async () => { try { const l = await C.clubs.deleteComment(cid); gone162.delete(cid); setComments(f, l); } catch (e) { gone162.delete(cid); paintComments(); throw e; } });
+  };
   // ---- "going to the gym" posts
   ACT.planNew = el => {
     const now = new Date(), def = new Date(now.getTime() + 3600000); def.setMinutes(def.getMinutes() < 30 ? 30 : 60, 0, 0);
     const first = day0(def) > day0(now) ? 1 : 0, p2 = n => String(n).padStart(2, '0');
     const opts = [0, 1, 2, 3, 4, 5, 6].map(n => { const x = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n); return `<option value="${n}" ${n === first ? 'selected' : ''}>${n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : DAYS[x.getDay()] + ', ' + dm(x)}</option>`; }).join('');
     A.openSheet(`<h2>I'm going to the gym</h2><p class="muted mb12">Your club mates see this and can say they're coming too.</p>
-      <div class="row"><div class="field grow"><label class="lbl">Day</label><select class="input" id="plDay">${opts}</select></div><div class="field grow"><label class="lbl">Time</label><input class="input" id="plTime" type="time" value="${p2(def.getHours())}:${p2(def.getMinutes())}"></div></div>
-      <div class="field"><label class="lbl">Note, if you like</label><input class="input" id="plNote" maxlength="120" placeholder="e.g. Legs" autocomplete="off"></div>
+      <div class="row fl-row"><div class="grow">${A.fl({ id: 'plDay', label: 'Day', kind: 'select', options: opts })}</div><div class="grow">${A.fl({ id: 'plTime', label: 'Time', kind: 'time', value: `${p2(def.getHours())}:${p2(def.getMinutes())}` })}</div></div>
+      ${A.fl({ id: 'plNote', label: 'Note (optional)', ph: 'e.g. Legs', attrs: 'maxlength="120" autocomplete="off"' })}
       <div class="auth-err hidden" id="authErr"></div>
       <div class="row"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="plBtn" data-act="planSave" data-id="${esc(el.dataset.id)}">Post</button></div>`);
   };
   ACT.planSave = el => {
     const id = el.dataset.id, n = +$('#plDay').value || 0, tm = String($('#plTime').value || '').split(':').map(Number), now = new Date();
-    if (tm.length < 2 || isNaN(tm[0]) || isNaN(tm[1])) { showErr('Pick a time.'); return; }
+    if (tm.length < 2 || isNaN(tm[0]) || isNaN(tm[1])) { A.fieldErr('plTime', 'Pick a time.'); return; }
     const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, tm[0], tm[1]);
-    if (at.getTime() < now.getTime() - 30 * 60000) { showErr('That time has already passed.'); return; }
+    if (at.getTime() < now.getTime() - 30 * 60000) { A.fieldErr('plTime', 'That time has already passed.'); return; }
     clubDo('plBtn', 'Posting…', () => C.clubs.postPlan(id, at.toISOString(), $('#plNote').value.trim()), () => { refreshClub(id); toast('Posted to the club'); });
   };
   ACT.planJoin = async el => {
-    el.disabled = true;
-    try { await C.clubs.joinPlan(el.dataset.p, el.dataset.on === '1'); toast(el.dataset.on === '1' ? "You're in" : "You're out"); } catch (e) { (A.failToast ? A.failToast(e, () => ACT.planJoin(el)) : toast(e.message)); }
-    refreshClub(el.dataset.id);
+    const on = el.dataset.on === '1', id = el.dataset.id, d = curClub(), p = d && (d.plans || []).find(x => x.id === el.dataset.p);
+    if (p && p.busy) return;
+    // 1.62: paint first: "I'm in" / "I'm out" and the list of who is coming change at once; a refusal puts them back
+    const was = p ? { on: p.in, going: (p.going || []).slice() } : null;
+    if (p) {
+      const me = C.user() || {}, prof = C.profile() || {};
+      p.busy = true; p.in = on; p.going = (p.going || []).filter(g => !g.me);
+      if (on) p.going.push({ user_id: me.id, name: prof.name || 'You', me: true });
+      if (onView('club', id)) A.rerender();
+    } else el.disabled = true;
+    try { await C.clubs.joinPlan(el.dataset.p, on); toast(on ? "You're in" : "You're out"); }
+    catch (e) { if (p) { p.in = was.on; p.going = was.going; } (A.failToast ? A.failToast(e, () => ACT.planJoin(el)) : toast(e.message)); }
+    if (p) { p.busy = false; if (onView('club', id)) A.rerender(); }
+    refreshClub(id);
   };
-  ACT.planDel = async el => { el.disabled = true; try { await C.clubs.deletePlan(el.dataset.p); toast('Taken down'); } catch (e) { toast(e.message); } refreshClub(el.dataset.id); };
+  ACT.planDel = el => {
+    const pid = el.dataset.p, cid = el.dataset.id, show = () => { gone162.delete(pid); if (onView('club')) A.rerender(); };
+    window.Motion.later('Plan taken down', () => { gone162.add(pid); if (onView('club')) A.rerender(); }, show,
+      async () => { try { await C.clubs.deletePlan(pid); gone162.delete(pid); } catch (e) { gone162.delete(pid); throw e; } finally { refreshClub(cid); } });
+  };
   // ---- days to copy
   const dayLines = items => (items || []).map(it => { const ex = S.getEx(it.ex); return `<div class="list-item"><div class="grow small" style="font-weight:600">${esc(ex ? ex.name : (it.name || 'Exercise'))}${ex ? '' : ' <span class="dim xs">(not in your library)</span>'}</div><div class="small muted">${+it.sets || 3} × ${+it.reps || 10}</div></div>`; }).join('');
   ACT.dayPeek = el => {
@@ -26277,7 +29118,7 @@ try {
   ACT.dayShare = el => {
     const id = el.dataset.id;
     if (!D.days.length) { toast('You have no days yet'); return; }
-    A.openSheet(`<h2>Share one of my days</h2><p class="muted mb12">Club mates see its exercises with sets × reps (no weights) and can copy it.</p><div class="menu">${D.days.map(x => `<button class="btn block" data-act="dayShareGo" data-id="${esc(id)}" data-d="${esc(x.id)}" ${x.items.length ? '' : 'disabled'}>${esc(x.name)} <span class="dim">· ${plural(x.items.length, 'exercise')}</span></button>`).join('')}</div>
+    A.openSheet(`<h2>Share one of my days</h2><p class="muted mb12">Club mates see its exercises with sets × reps (no weights) and can copy it.</p><div class="menu">${D.days.map(x => `<button class="btn block" data-act="dayShareGo"${A.tok} data-id="${esc(id)}" data-d="${esc(x.id)}" ${x.items.length ? '' : 'disabled'}>${esc(x.name)} <span class="dim">· ${plural(x.items.length, 'exercise')}</span></button>`).join('')}</div>
       <div class="auth-err hidden" id="authErr"></div><button class="btn block" data-act="closeSheet">Cancel</button>`);
   };
   ACT.dayShareGo = async el => {
@@ -26296,19 +29137,20 @@ try {
       ${own ? `${isNew(d) ? `<button class="btn block" data-act="clubInfo" ${i}>🖼&nbsp; Logo and description</button>` : ''}
         <button class="btn block" data-act="clubChallenge" ${i}>⚑&nbsp; ${d.challenge ? 'Change the challenge' : 'Set a challenge'}</button>
         ${d.challenge ? `<button class="btn block" data-act="clubChallengeEnd" ${i}>✕&nbsp; End the challenge</button>` : ''}
-        <button class="btn block" data-act="clubRename" ${i}>✎&nbsp; Rename the club</button>` : ''}
+        <button class="btn block" data-act="clubRename" ${i}>✎&nbsp; Rename the club</button>
+        <button class="btn block" data-act="clubNewCode" ${i}>🔑&nbsp; New invite code</button>` : ''}
       ${!own && window.Safety ? window.Safety.clubButton(id) : ''}
       <button class="btn block" data-act="clubLeave" ${i}>↩&nbsp; Leave the club</button>
       ${own ? `<button class="btn danger block" data-act="clubDelete" ${i}>🗑&nbsp; Delete the club</button>` : ''}</div>`);
   };
   // ---- club logo and description (the person who runs the club)
   let infoLogo;        // undefined = leave as it is, '' = remove, 'data:…' = new picture
-  const infoLogoHtml = (id, d) => { const cur = infoLogo === undefined ? picGet('c', id, +d.club.logo_at || 0) : infoLogo; return cur ? `<span class="av sq xl img"><img src="${cur}" alt=""></span>` : `<span class="av sq xl" style="background:${colorOf(d.club.name)}">${initial(d.club.name)}</span>`; };
+  const infoLogoHtml = (id, d) => { const cur = infoLogo === undefined ? picGet('c', id, +d.club.logo_at || 0) : infoLogo; return cur ? `<span class="av sq xl img"><img src="${esc(cur)}" alt=""></span>` : `<span class="av sq xl" style="background:${colorOf(d.club.name)}">${initial(d.club.name)}</span>`; };
   ACT.clubInfo = el => {
     const id = el.dataset.id, d = clubData[ckey(id)]; if (!d) return; infoLogo = undefined;
     A.openSheet(`<h2>Logo and description</h2>
       <div class="row mb12"><span id="infoLogo">${infoLogoHtml(id, d)}</span><div class="grow"><button class="btn sm block" data-act="clubLogoPick" data-id="${esc(id)}">Choose a picture</button><button class="btn sm ghost block mt8" data-act="clubLogoNone" data-id="${esc(id)}">No logo</button></div></div>
-      <div class="field"><label class="lbl">Description</label><textarea class="input" id="clubDescr" maxlength="200" rows="3" placeholder="What this club is about, where and when you train">${esc(d.club.descr || '')}</textarea></div>
+      ${A.fl({ id: 'clubDescr', label: 'Description', kind: 'area', value: d.club.descr || '', ph: 'What this club is about, where and when you train', attrs: 'maxlength="200" rows="3"' })}
       <div class="auth-err hidden" id="authErr"></div>
       <div class="row"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="clubInfoBtn" data-act="clubInfoSave" data-id="${esc(id)}">Save</button></div>`);
   };
@@ -26324,11 +29166,39 @@ try {
     const id = el.dataset.id, d = clubData[ckey(id)]; if (!d) return; const nw = isNew(d);
     A.openSheet(`<h2>Members</h2><div class="card" style="background:var(--bg3)">${d.members.map(m => `<div class="list-item"><span class="row grow" style="min-width:0" ${nw ? `data-act="memberOpen" data-u="${esc(m.user_id)}" data-id="${esc(id)}"` : ''}>${face(m.user_id, m.name, m.avatar_at)}<div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(m.name)}${m.me ? ' <span class="dim">(you)</span>' : ''}</div><div class="xs muted ellipsis">${nw ? esc(titleOf(m)) + ' ' + badgesOf(m).map(b => b[0]).join('') : ''}${m.is_owner ? (nw ? ' · ' : '') + 'runs the club' : ''}</div></div></span>
       ${d.club.is_owner && !m.me ? `<button class="btn sm ghost red" data-act="clubKick" data-id="${esc(id)}" data-u="${esc(m.user_id)}" data-name="${esc(m.name)}">Remove</button>` : ''}</div>`).join('')}</div>
+      ${d.club.is_owner ? '<div id="clubBanned"></div>' : ''}
       <button class="btn block" data-act="closeSheet">Close</button>`);
+    if (d.club.is_owner) loadBanned(id);
+  };
+  // 1.62 (A10): "Removed people" with "Let back in", for the person who runs the club. It needs server v1.16: before that the list call
+  // answers null and nothing is drawn.
+  function loadBanned(id) {
+    const u0 = ccUid();
+    C.clubs.banned(id).then(list => {
+      if (ccUid() !== u0 || !Array.isArray(list) || !list.length) return;
+      const box = $('#clubBanned'); if (!box || !$('#sheet') || $('#sheet').classList.contains('hidden')) return;
+      box.innerHTML = `<h3 class="mt16">Removed people</h3><p class="xs dim">They can't join with the code until you let them back in.</p><div class="card" style="background:var(--bg3)">${list.slice(0, 50).map(b => `<div class="list-item"><div class="grow small ellipsis" style="font-weight:600">${esc(String((b && b.name) || 'Someone'))}</div><button class="btn sm" data-act="clubUnban"${A.tok} data-id="${esc(id)}" data-u="${esc(String((b && b.user_id) || ''))}">Let back in</button></div>`).join('')}</div>`;
+    }).catch(() => { });
+  }
+  ACT.clubUnban = async el => {
+    const id = el.dataset.id, u = el.dataset.u; el.disabled = true;
+    try { await C.clubs.unban(id, u); const row = el.closest('.list-item'); if (row) row.remove(); toast('They can join again with the code'); }
+    catch (e) { el.disabled = false; toast(e.message || "Couldn't do that. Try again."); }
+  };
+  // 1.62 (A10): a new invite code (the person who runs the club): the old code and link stop working, people in the club stay
+  ACT.clubNewCode = el => {
+    const id = el.dataset.id, d = clubData[ckey(id)]; if (!d || !d.club.is_owner) return;
+    A.openSheet(`<h2>Make a new invite code?</h2><p class="muted">The old code and the old invite link stop working at once. People already in the club stay. Send the new one to anyone you still want to invite.</p>
+      <div class="auth-err hidden" id="authErr"></div>
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="clubNewCodeBtn" data-act="clubNewCodeYes"${A.tok} data-id="${esc(id)}">Make a new code</button></div>`);
+  };
+  ACT.clubNewCodeYes = async el => {
+    const id = el.dataset.id, d = clubData[ckey(id)]; if (!d || !d.club.is_owner) return; let code = '';
+    await clubDo('clubNewCodeBtn', 'Making…', async () => { const r = await C.clubs.newCode(id); code = String((r && r.code) || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(); if (!code) throw new Error("The server didn't give a new code. Try again."); d.club.code = code; }, () => { refreshClub(id); inviteSheet(d.club.name, code, false); toast('New code made. The old one no longer works'); });
   };
   ACT.clubKick = el => {
     A.openSheet(`<h2>Remove ${esc(el.dataset.name)}?</h2><p class="muted">They leave the club's board and feed. They can join again with the code.</p>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="clubKickBtn" data-act="clubKickYes" data-id="${esc(el.dataset.id)}" data-u="${esc(el.dataset.u)}">Remove</button></div>`);
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="clubKickBtn" data-act="clubKickYes"${A.tok} data-id="${esc(el.dataset.id)}" data-u="${esc(el.dataset.u)}">Remove</button></div>`);
   };
   async function clubDo(btn, label, fn, done) {
     setBusy(btn, true, label);
@@ -26337,50 +29207,104 @@ try {
   ACT.clubKickYes = el => clubDo('clubKickBtn', 'Removing…', () => C.clubs.removeMember(el.dataset.id, el.dataset.u), () => { refreshClub(el.dataset.id); toast('Removed'); });
   ACT.clubRename = el => {
     const id = el.dataset.id, d = clubData[ckey(id)]; if (!d) return;
-    A.openSheet(`<h2>Rename the club</h2><input class="input" id="clubNameIn" maxlength="40" value="${esc(d.club.name)}" enterkeyhint="done"><div class="auth-err hidden" id="authErr"></div>
+    A.openSheet(`<h2>Rename the club</h2>${A.fl({ id: 'clubNameIn', label: 'Club name', value: d.club.name, attrs: 'maxlength="40" enterkeyhint="done" autocomplete="off"', cls: 'mb0' })}<div class="auth-err hidden" id="authErr"></div>
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="clubRenBtn" data-act="clubRenameSave" data-id="${esc(id)}">Save</button></div>`, () => { const i = $('#clubNameIn'); i.focus(); i.select(); });
   };
   ACT.clubRenameSave = el => {
-    const name = (($('#clubNameIn') || {}).value || '').trim(); if (!name) { showErr('Give the club a name.'); return; }
+    const name = (($('#clubNameIn') || {}).value || '').trim(); if (!name) { A.fieldErr('clubNameIn', 'Give the club a name.'); return; }
     clubDo('clubRenBtn', 'Saving…', () => C.clubs.rename(el.dataset.id, name), () => { clubList = null; refreshClub(el.dataset.id); toast('Renamed'); });
   };
   ACT.clubLeave = el => {
     const id = el.dataset.id, d = clubData[ckey(id)]; if (!d) return;
     const last = d.members.length === 1;
     A.openSheet(`<h2>Leave ${esc(d.club.name)}?</h2><p class="muted">${last ? 'You are the only member, so the club is deleted.' : d.club.is_owner ? 'The club passes to the member who joined first after you.' : 'You can join again with the code.'}</p><div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="clubLeaveBtn" data-act="clubLeaveYes" data-id="${esc(id)}">Leave</button></div>`);
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="clubLeaveBtn" data-act="clubLeaveYes"${A.tok} data-id="${esc(id)}">Leave</button></div>`);
   };
-  const outOfClub = msg => { clubList = null; clubListTry = 0; clubData = {}; A.reset('clubs'); toast(msg); };
-  ACT.clubLeaveYes = el => clubDo('clubLeaveBtn', 'Leaving…', () => C.clubs.leave(el.dataset.id), () => outOfClub('You left the club'));
+  const outOfClub = (msg, id) => { clubList = null; clubListTry = 0; clubData = {}; if (id) ccDrop(id); A.reset('clubs'); toast(msg); };
+  ACT.clubLeaveYes = el => clubDo('clubLeaveBtn', 'Leaving…', () => C.clubs.leave(el.dataset.id), () => outOfClub('You left the club', el.dataset.id));
   ACT.clubDelete = el => {
     const id = el.dataset.id, d = clubData[ckey(id)]; if (!d) return;
     A.openSheet(`<h2>Delete ${esc(d.club.name)}?</h2><p class="muted">The club, its board and its feed are removed for all ${plural(d.members.length, 'member')}. Everyone keeps their own workouts.</p><div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="clubDelBtn" data-act="clubDeleteYes" data-id="${esc(id)}">Delete club</button></div>`);
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="clubDelBtn" data-act="clubDeleteYes"${A.tok} data-id="${esc(id)}">Delete club</button></div>`);
   };
-  ACT.clubDeleteYes = el => clubDo('clubDelBtn', 'Deleting…', () => C.clubs.remove(el.dataset.id), () => outOfClub('Club deleted'));
-  ACT.clubChallenge = el => {
-    const id = el.dataset.id, d = clubData[ckey(id)]; if (!d) return; const ch = d.challenge;
+  ACT.clubDeleteYes = el => clubDo('clubDelBtn', 'Deleting…', () => C.clubs.remove(el.dataset.id), () => outOfClub('Club deleted', el.dataset.id));
+  // pre (1.63): an idea picked with "Use it": the sheet comes filled in as a new challenge for a week; the owner still taps Save
+  // 1.64 (1.62's 8 on this form): two steps joined by a line, the goal and then the dates; the second shows what the first said.
+  // window.__v164 === false keeps the one sheet.
+  let chDraft = null;
+  const CHSTEP = ['Goal', 'Dates'];
+  function chStep1() {
+    const c = chDraft; if (!c) return;
+    A.openSheet(`<h2>Club challenge</h2>${A.steps162 ? A.steps162('clubch', 0, 2, CHSTEP) : ''}
+      ${A.fl({ id: 'chTitle', label: 'Name', value: c.title, ph: 'e.g. 30 workouts in November', attrs: 'maxlength="60" autocomplete="off"' })}
+      ${A.fl({ id: 'chMetric', label: 'Count', kind: 'select', options: `<option value="workouts" ${c.metric === 'minutes' ? '' : 'selected'}>Workouts</option><option value="minutes" ${c.metric === 'minutes' ? 'selected' : ''}>Minutes in the gym</option>` })}
+      ${A.fl({ id: 'chTarget', label: 'Club target', kind: 'num', mode: 'numeric', value: c.target, ph: 'e.g. 30' })}
+      <div class="auth-err hidden" id="authErr"></div>
+      <div class="row"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="chBtn" data-act="clubChallengeNext" data-id="${esc(c.id)}">Next</button></div>`, null, () => { chDraft = null; });
+    chDraft = c;
+  }
+  function chStep2() {
+    const c = chDraft; if (!c) return;
+    const what = `${c.target} ${c.metric === 'minutes' ? (+c.target === 1 ? 'minute' : 'minutes') + ' in the gym' : +c.target === 1 ? 'workout' : 'workouts'} together`;
+    A.openSheet(`<h2>Club challenge</h2>${A.steps162 ? A.steps162('clubch', 1, 2, CHSTEP) : ''}
+      <div class="ch164-sum"><div class="small"><b>${esc(c.title)}</b></div><div class="xs muted">${esc(what)}</div></div>
+      ${A.fl({ id: 'chLen', label: 'Runs for', kind: 'select', options: `${c.edit ? `<option value="keep" ${c.len === 'keep' ? 'selected' : ''}>Keep the same dates</option>` : ''}<option value="7" ${c.len === '7' ? 'selected' : ''}>1 week from today</option><option value="14" ${c.len === '14' ? 'selected' : ''}>2 weeks from today</option><option value="30" ${c.len === '30' ? 'selected' : ''}>30 days from today</option>` })}
+      <div class="auth-err hidden" id="authErr"></div>
+      <div class="row"><button class="btn grow" data-act="clubChallengeBack">Back</button><button class="btn primary grow" id="chBtn" data-act="clubChallengeSave" data-id="${esc(c.id)}">Save</button></div>`, null, () => { chDraft = null; });
+    chDraft = c;
+  }
+  ACT.clubChallengeNext = () => {
+    const c = chDraft; if (!c) return;
+    c.title = $('#chTitle').value.trim(); c.metric = $('#chMetric').value === 'minutes' ? 'minutes' : 'workouts';
+    const t = Math.round(parseFloat($('#chTarget').value)); c.target = t >= 1 ? t : $('#chTarget').value;
+    const bad = [];
+    if (!c.title) bad.push(['chTitle', 'Give the challenge a name.']);
+    if (!(t >= 1)) bad.push(['chTarget', 'Type a target, like 30.']);
+    if (bad.length) { A.fieldErrs(bad); return; }
+    chStep2();
+  };
+  ACT.clubChallengeBack = () => { const c = chDraft; if (!c) return; const l = $('#chLen'); if (l) c.len = l.value; chStep1(); };
+  function challengeSheet(id, pre) {
+    const d = clubData[ckey(id)]; if (!d) return; const ch = pre ? null : d.challenge, mt = pre ? pre.metric : ch && ch.metric;
+    if (window.__v164 !== false) {
+      chDraft = { id, title: pre ? pre.title : ch ? ch.title : '', metric: mt === 'minutes' ? 'minutes' : 'workouts', target: pre ? pre.target : ch ? ch.target : '', len: ch ? 'keep' : pre ? '7' : '30', edit: !!ch };
+      if (A.stepsEnd162) A.stepsEnd162('clubch');
+      chStep1(); return;
+    }
     A.openSheet(`<h2>Club challenge</h2>
-      <div class="field"><label class="lbl">Name</label><input class="input" id="chTitle" maxlength="60" value="${esc(ch ? ch.title : '')}" placeholder="e.g. 30 workouts in November"></div>
-      <div class="field"><label class="lbl">Count</label><select class="input" id="chMetric"><option value="workouts" ${ch && ch.metric === 'minutes' ? '' : 'selected'}>Workouts</option><option value="minutes" ${ch && ch.metric === 'minutes' ? 'selected' : ''}>Minutes in the gym</option></select></div>
-      <div class="field"><label class="lbl">Target for the whole club together</label><input class="input" id="chTarget" type="number" inputmode="numeric" value="${ch ? ch.target : ''}" placeholder="e.g. 30"></div>
-      <div class="field"><label class="lbl">Runs for</label><select class="input" id="chLen">${ch ? `<option value="keep" selected>Keep the same dates</option>` : ''}<option value="7">1 week from today</option><option value="14">2 weeks from today</option><option value="30" ${ch ? '' : 'selected'}>30 days from today</option></select></div>
+      ${A.fl({ id: 'chTitle', label: 'Name', value: pre ? pre.title : ch ? ch.title : '', ph: 'e.g. 30 workouts in November', attrs: 'maxlength="60" autocomplete="off"' })}
+      ${A.fl({ id: 'chMetric', label: 'Count', kind: 'select', options: `<option value="workouts" ${mt === 'minutes' ? '' : 'selected'}>Workouts</option><option value="minutes" ${mt === 'minutes' ? 'selected' : ''}>Minutes in the gym</option>` })}
+      ${A.fl({ id: 'chTarget', label: 'Club target', kind: 'num', mode: 'numeric', value: pre ? pre.target : ch ? ch.target : '', ph: 'e.g. 30' })}
+      ${A.fl({ id: 'chLen', label: 'Runs for', kind: 'select', options: `${ch ? `<option value="keep" selected>Keep the same dates</option>` : ''}<option value="7" ${pre ? 'selected' : ''}>1 week from today</option><option value="14">2 weeks from today</option><option value="30" ${ch || pre ? '' : 'selected'}>30 days from today</option>` })}
       <div class="auth-err hidden" id="authErr"></div>
       <div class="row"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="chBtn" data-act="clubChallengeSave" data-id="${esc(id)}">Save</button></div>`);
+  }
+  ACT.clubChallenge = el => challengeSheet(el.dataset.id);
+  ACT.ideaUse = el => {
+    const id = el.dataset.id, d = clubData[ckey(id)]; if (!d || !wantIdea(d) || d.club.id !== id) return;
+    challengeSheet(id, ideaList(d, id)[ideaIx(id)]);
+  };
+  ACT.ideaNext = el => {
+    const id = el.dataset.id, w = weekNo(), s = ideaStep[id]; ideaStep[id] = { w, n: ((s && s.w === w ? s.n : 0) + 1) % 3 }; A.rerender();
+    const b = document.querySelector('.idea163 [data-act="ideaNext"]'); if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* old WebView */ } }
   };
   ACT.clubChallengeSave = el => {
     const id = el.dataset.id, d = clubData[ckey(id)]; if (!d) return;
-    const title = $('#chTitle').value.trim(), target = Math.round(parseFloat($('#chTarget').value)), len = $('#chLen').value;
-    if (!title) { showErr('Give the challenge a name.'); return; }
-    if (!(target >= 1)) { showErr('Type a target, like 30.'); return; }
+    const c = chDraft && chDraft.id === id && !$('#chTitle') ? chDraft : null;          // 1.64: the second step (the goal was checked on the first)
+    const title = c ? c.title : $('#chTitle').value.trim(), target = c ? Math.round(+c.target) : Math.round(parseFloat($('#chTarget').value)), len = $('#chLen').value;
+    const bad = [];
+    if (!title) bad.push(['chTitle', 'Give the challenge a name.']);
+    if (!(target >= 1)) bad.push(['chTarget', 'Type a target, like 30.']);
+    if (bad.length) { A.fieldErrs(bad); return; }
     let start, end;
     if (len === 'keep' && d.challenge) { start = d.challenge.start; end = d.challenge.end; }
     else { const n = new Date(), s = new Date(n.getFullYear(), n.getMonth(), n.getDate()), e = new Date(s); e.setDate(e.getDate() + (+len || 30)); start = s.toISOString(); end = e.toISOString(); }
-    clubDo('chBtn', 'Saving…', () => C.clubs.setChallenge(id, { title, metric: $('#chMetric').value, target, start, end }), () => { refreshClub(id); toast('Challenge saved'); });
+    const metric = c ? c.metric : $('#chMetric').value;
+    clubDo('chBtn', 'Saving…', () => C.clubs.setChallenge(id, { title, metric, target, start, end }), () => { chDraft = null; refreshClub(id); toast('Challenge saved'); });
   };
   ACT.clubChallengeEnd = el => {
     A.openSheet(`<h2>End the challenge?</h2><p class="muted">It disappears from the club. Nobody's workouts change.</p><div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="chEndBtn" data-act="clubChallengeEndYes" data-id="${esc(el.dataset.id)}">End it</button></div>`);
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" id="chEndBtn" data-act="clubChallengeEndYes"${A.tok} data-id="${esc(el.dataset.id)}">End it</button></div>`);
   };
   ACT.clubChallengeEndYes = el => clubDo('chEndBtn', 'Ending…', () => C.clubs.setChallenge(el.dataset.id, null), () => { refreshClub(el.dataset.id); toast('Challenge ended'); });
 
@@ -26389,11 +29313,16 @@ try {
   // =====================================================================================================
   // Pictures: profile pictures and club logos. Fetched once, then kept on the phone until they change.
   // =====================================================================================================
-  const picMem = {}; let picWant = { u: {}, c: {} }, picTimer = null;
+  const picMem = {}, picBad = {}; let picWant = { u: {}, c: {} }, picTimer = null;
+  // 1.62 (A1): a picture that comes from the server is used only when it really is a small picture (a jpeg, png or webp as a data
+  // address, under 400,000 letters), never as free text; the same test as the food pictures in clubfood.js
+  const PIC_OK = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, PIC_MAX = 400000;
+  const picOk = d => typeof d === 'string' && d.length > 0 && d.length <= PIC_MAX && PIC_OK.test(d);
   function picGet(kind, id, stamp) {
     if (!stamp || !id) return '';
     const P = M.pics || (M.pics = { u: {}, c: {} }), key = (kind === 'u' ? 'av_' : 'lg_') + id;
-    if (+P[kind][id] === +stamp) { if (picMem[key] === undefined) picMem[key] = S.loadPhoto(key) || ''; if (picMem[key]) return picMem[key]; }
+    if (+P[kind][id] === +stamp) { if (picMem[key] === undefined) picMem[key] = S.loadPhoto(key) || ''; if (picMem[key] && picOk(picMem[key])) return picMem[key]; }
+    if (picBad[key] === +stamp) return '';                      // refused once for this version of the picture: not asked for again on every redraw
     if (C.signedIn() && !C.old) { picWant[kind][id] = +stamp; clearTimeout(picTimer); picTimer = setTimeout(picFetch, 80); }
     return '';
   }
@@ -26403,13 +29332,13 @@ try {
     if ((!us.length && !cs.length) || !C.signedIn()) return;
     try {
       const r = await C.clubs.pics(us, cs), P = M.pics || (M.pics = { u: {}, c: {} }); let got = false;
-      us.forEach(id => { const d = r && r.users && r.users[id]; if (d) { S.savePhoto('av_' + id, d); picMem['av_' + id] = d; P.u[id] = w.u[id]; got = true; } });
-      cs.forEach(id => { const d = r && r.clubs && r.clubs[id]; if (d) { S.savePhoto('lg_' + id, d); picMem['lg_' + id] = d; P.c[id] = w.c[id]; got = true; } });
+      us.forEach(id => { const d = r && r.users && r.users[id]; if (d && picOk(d)) { S.savePhoto('av_' + id, d); picMem['av_' + id] = d; P.u[id] = w.u[id]; got = true; } else if (d) picBad['av_' + id] = +w.u[id]; });
+      cs.forEach(id => { const d = r && r.clubs && r.clubs[id]; if (d && picOk(d)) { S.savePhoto('lg_' + id, d); picMem['lg_' + id] = d; P.c[id] = w.c[id]; got = true; } else if (d) picBad['lg_' + id] = +w.c[id]; });
       if (got) { S.saveMeta(); soft(); }
     } catch (e) { if (e.code === 'PGRST202') C.old = true; }
   }
-  function face(id, name, stamp, cls) { const d = picGet('u', id, +stamp || 0); return d ? `<span class="av img ${cls || ''}"><img src="${d}" alt=""></span>` : av(name, cls); }
-  function crest(id, name, stamp, cls) { const d = picGet('c', id, +stamp || 0); return d ? `<span class="av sq img ${cls || ''}"><img src="${d}" alt=""></span>` : av(name, 'sq ' + (cls || '')); }
+  function face(id, name, stamp, cls) { const d = picGet('u', id, +stamp || 0); return d ? `<span class="av img ${cls || ''}"><img src="${esc(d)}" alt=""></span>` : av(name, cls); }
+  function crest(id, name, stamp, cls) { const d = picGet('c', id, +stamp || 0); return d ? `<span class="av sq img ${cls || ''}"><img src="${esc(d)}" alt=""></span>` : av(name, 'sq ' + (cls || '')); }
   // Ask for a photo and hand back a small square JPEG (the middle of the picture).
   function pickSquare(size) {
     size = size || 128;
@@ -26548,7 +29477,8 @@ try {
   // =====================================================================================================
   // What's new in my clubs (shown on the Clubs tab, with a dot on the tab while something is unread)
   // =====================================================================================================
-  let news = null, newsAt = 0, newsAll = false;
+  let news = ccGet('news'), newsAt = 0, newsAll = false;                    // 1.62: the last "What's new" is kept on the phone, so the dot and the card are there at once
+  if (!Array.isArray(news)) news = null;
   const newsT = n => new Date(n.at).getTime();
   const unread = () => (news || []).filter(n => newsT(n) > (M.newsSeen || 0)).length;
   function paintDot() {
@@ -26560,7 +29490,8 @@ try {
     if (!C.signedIn() || !C.profile() || C.old) return;
     if (!force && Date.now() - newsAt < 60000) return;
     newsAt = Date.now();
-    C.clubs.news(new Date(Date.now() - 7 * 86400000).toISOString()).then(l => { news = l || []; paintDot(); if (onView('clubs')) soft(); })
+    const u0 = ccUid();
+    C.clubs.news(new Date(Date.now() - 7 * 86400000).toISOString()).then(l => { if (ccUid() !== u0) return; news = l || []; ccPut('news', null, news); paintDot(); if (onView('clubs')) soft(); })
       .catch(e => { if (e.code === 'PGRST202') C.old = true; });
   }
   function newsLine(n) {
@@ -26592,7 +29523,8 @@ try {
   const APP = window.GYMDAY_APP || { code: 0, name: '' };
   function checkLatest(force) {
     if (!C.signedIn() || (!force && Date.now() - (M.latestAt || 0) < 6 * 3600000)) return;      // phone-only mode never talks to the server
-    C.latest().then(v => { M.latestAt = Date.now(); M.latest = v && v.code ? { code: +v.code, name: String(v.name || ''), url: String(v.url || ''), notes: String(v.notes || '') } : null; S.saveMeta(); if (onView('days')) soft(); });
+    C.latest().then(v => { if (v === undefined) return;          // 1.62: couldn't ask (offline): keep what was known, ask again next time
+      M.latestAt = Date.now(); M.latest = v && v.code ? { code: +v.code, name: String(v.name || ''), url: String(v.url || ''), notes: String(v.notes || '') } : null; S.saveMeta(); if (onView('days')) soft(); });
   }
   // 1.30: a copy installed from Google Play is updated by Google Play, and an iPhone by the App Store: no banner, no announcing
   const storeCopy = () => { if (window.GYMDAY_IOS || window.GYMDAY_WEB) return true; try { return !!(S.isAndroid && window.Android.installer && /^com\.(android\.vending|google\.android\.feedback)$/.test(window.Android.installer() || '')); } catch (e) { return false; } };          // 1.48: GYMDAY_WEB = the browser copy (GitHub Pages), which updates with the site, never by an .apk
@@ -26607,6 +29539,7 @@ try {
   function checkNotice(force) {
     if (!C.signedIn() || !C.notice || (!force && Date.now() - (M.noticeAt || 0) < 30 * 60000)) return;
     C.notice().then(v => {
+      if (v === undefined) return;            // 1.62: couldn't ask (offline): a notice already shown stays, and it is asked again next time
       const was = JSON.stringify(M.notice || null);
       M.noticeAt = Date.now();
       M.notice = v ? { level: ['info', 'warn', 'urgent'].includes(v.level) ? v.level : 'info', title: String(v.title || '').slice(0, 80), body: String(v.body || '').slice(0, 600),
@@ -26630,18 +29563,18 @@ try {
     n = n || { on: false, level: 'warn', title: '', body: '', url: '' };
     const opt = (v, t) => `<option value="${v}"${n.level === v ? ' selected' : ''}>${t}</option>`;
     A.openSheet(`<h2>Notice to everyone</h2><p class="muted mb12">Shows at the top of Today on every signed-in GymDay (1.61 and newer) until each person closes it. ${n.on ? '<b>It is on now.</b>' : 'It is off now.'}</p>
-      <div class="field"><label class="lbl" for="ntcLevel">Kind</label><select class="input" id="ntcLevel">${opt('info', 'Information')}${opt('warn', 'Warning')}${opt('urgent', 'Urgent')}</select></div>
-      <div class="field"><label class="lbl" for="ntcTitle">Title</label><input class="input" id="ntcTitle" maxlength="80" value="${esc(n.title || '')}" placeholder="e.g. Please check your account"></div>
-      <div class="field"><label class="lbl" for="ntcBody">What to say</label><textarea class="input" id="ntcBody" maxlength="600" rows="5" placeholder="What happened, what it means for people, and what they should do">${esc(n.body || '')}</textarea></div>
-      <div class="field"><label class="lbl" for="ntcUrl">Link for "Read more" (optional)</label><input class="input" id="ntcUrl" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="300" placeholder="https://…" value="${esc(n.url || '')}"></div>
+      ${A.fl({ id: 'ntcLevel', label: 'Kind', kind: 'select', options: `${opt('info', 'Information')}${opt('warn', 'Warning')}${opt('urgent', 'Urgent')}` })}
+      ${A.fl({ id: 'ntcTitle', label: 'Title', value: n.title || '', ph: 'e.g. Please check your account', attrs: 'maxlength="80"' })}
+      ${A.fl({ id: 'ntcBody', label: 'What to say', kind: 'area', value: n.body || '', ph: 'What happened, what it means for people, and what they should do', attrs: 'maxlength="600" rows="5"' })}
+      ${A.fl({ id: 'ntcUrl', label: 'Link (optional)', value: n.url || '', ph: 'https://… opens from “Read more”', attrs: 'inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="300"' })}
       <div class="auth-err hidden" id="authErr"></div>
       <div class="row">${n.on ? '<button class="btn grow" id="ntcOff" data-act="noticeAdminOff">Turn off</button>' : '<button class="btn grow" data-act="closeSheet">Cancel</button>'}<button class="btn primary grow" id="ntcOn" data-act="noticeAdminOn">${n.on ? 'Update' : 'Show to everyone'}</button></div>`);
   };
   const ntcForm = () => ({ level: ($('#ntcLevel') || {}).value || 'info', title: (($('#ntcTitle') || {}).value || '').trim(), body: (($('#ntcBody') || {}).value || '').trim(), url: (($('#ntcUrl') || {}).value || '').trim() });
   ACT.noticeAdminOn = () => {
     const f = ntcForm();
-    if (!f.title) { showErr('Give the notice a title'); return; }
-    if (f.url && !/^https:\/\/\S+$/i.test(f.url)) { showErr('The link has to start with https://'); return; }
+    if (!f.title) { A.fieldErr('ntcTitle', 'Give the notice a title.'); return; }
+    if (f.url && !/^https:\/\/\S+$/i.test(f.url)) { A.fieldErr('ntcUrl', 'The link has to start with https://.'); return; }
     clubDo('ntcOn', 'Saving…', () => C.noticeSet(true, f.title, f.body, f.level, f.url), () => { checkNotice(true); toast('The notice is on'); });
   };
   ACT.noticeAdminOff = () => {
@@ -26656,14 +29589,14 @@ try {
   }
   ACT.announceOpen = () => {
     A.openSheet(`<h2>Tell friends about this version</h2><p class="muted mb12">Everyone on an older GymDay gets a banner with a button that opens your link. This phone has <b>${esc(APP.name)}</b>, so that is the version announced.</p>
-      <div class="field"><label class="lbl">Link to the new app file (.apk)</label><input class="input" id="annUrl" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…" value="${esc((M.latest && M.latest.code === APP.code && M.latest.url) || '')}"></div>
-      <div class="field"><label class="lbl">What is new, in a line</label><input class="input" id="annNotes" maxlength="200" placeholder="e.g. Club records and comments"></div>
+      ${A.fl({ id: 'annUrl', label: 'Link to the .apk', value: (M.latest && M.latest.code === APP.code && M.latest.url) || '', ph: 'https://…', attrs: 'inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"' })}
+      ${A.fl({ id: 'annNotes', label: 'What is new, in a line', ph: 'e.g. Club records and comments', attrs: 'maxlength="200"' })}
       <div class="auth-err hidden" id="authErr"></div>
       <div class="row"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="annBtn" data-act="announceSave">Announce</button></div>`);
   };
   ACT.announceSave = () => {
     const url = ($('#annUrl').value || '').trim(), notes = ($('#annNotes').value || '').trim();
-    if (!/^https:\/\/\S+$/i.test(url)) { showErr('Paste a link that starts with https://'); return; }
+    if (!/^https:\/\/\S+$/i.test(url)) { A.fieldErr('annUrl', 'Paste a link that starts with https://.'); return; }
     clubDo('annBtn', 'Saving…', () => C.setLatest(APP.code, APP.name, url, notes), () => { M.latestAt = 0; checkLatest(true); toast('Announced'); });
   };
 
@@ -26674,15 +29607,17 @@ try {
     if (ev === 'status') { const l = $('#syncLine'); if (l) l.innerHTML = syncLine(); }
     else if (ev === 'data' || ev === 'photos') soft();
     else if (ev === 'auth') {
-      if (!C.signedIn()) { clubList = null; clubData = {}; memData = {}; chatData = {}; chatDraft = {}; news = null; paintDot(); }
+      const uid = ccUid();
+      if (uid !== authUid) { authUid = uid; if (uid) forgetClubs(); }              // someone else signed in (or the same one after another): nothing of the last account's pages is left
+      if (!C.signedIn()) { forgetClubs(); paintDot(); }
       else if (C.profile()) loadNews();
       if (['settings', 'setPage', 'clubs'].includes(A.top().name)) soft();
     }
   });
   setInterval(() => { const l = $('#syncLine'); if (l && C.state.status === 'ok') l.innerHTML = syncLine(); }, 30000);
 
-  window.CloudUI = { settingsCard, accountPage, banner, noticeCard, checkNotice, aboutRow, feedAt: i => { const d = curClub(); return d && d.feed ? d.feed[+i] || null : null; },
-    soft, face, KINDS, clubs: () => clubList, daysTab: id => { clubTab = 'days'; refreshClub(id); } };          // 1.57: daysTab for sharing days (sharedays.js)                                          // 1.48: for food in clubs (clubfood.js)      // v1.28: feedAt for "Do this workout"
+  window.CloudUI = { ccGet, ccPut, ccUid, forgetLast, settingsCard, accountPage, banner, noticeCard, checkNotice, aboutRow, feedAt: i => { const d = curClub(); return d && d.feed ? d.feed[+i] || null : null; },
+    soft, face, KINDS, whoLine, whoList, clubs: () => clubList, daysTab: id => { clubTab = 'days'; refreshClub(id); } };          // 1.57: daysTab for sharing days (sharedays.js)                                          // 1.48: for food in clubs (clubfood.js)      // v1.28: feedAt for "Do this workout"
   // 1.55: the first screen is drawn once every script has loaded (DOMContentLoaded), not halfway through: what the scripts after
   // this one add to a screen (the Ask bar on Today, "I use GymDay for", the last touches) is there from the first look, not only
   // after the screen is drawn again. Before, Today opened without its Ask bar.
@@ -26712,7 +29647,9 @@ try {
   function liveLine(id) {
     const l = liveIn(id); if (!l.length) return '';
     const who = l.map(x => (x.me ? 'You' : x.name));
-    return `<div class="live-line mt8"><i class="live-dot"></i>${esc(who.length > 2 ? `${who[0]}, ${who[1]} and ${who.length - 2} more` : who.join(' and '))} ${l.length === 1 && !l[0].me ? 'is' : 'are'} training now</div>`;
+    // 1.62 (19): overlapping faces first; a tap fans them out for a moment (anim162.js)
+    const faces = l.slice(0, 4).map(x => face(x.user_id, x.me ? 'You' : x.name, x.avatar_at)).join('') + (l.length > 4 ? `<span class="av more">+${l.length - 4}</span>` : '');
+    return `<div class="live-line mt8"><span class="fstack162" data-act="faces162" role="button" tabindex="0" aria-label="Show the faces">${faces}</span><span class="lt162"><i class="live-dot"></i>${esc(who.length > 2 ? `${who[0]}, ${who[1]} and ${who.length - 2} more` : who.join(' and '))} ${l.length === 1 && !l[0].me ? 'is' : 'are'} training now</span></div>`;
   }
   function liveStrip(id) {
     const l = liveIn(id); if (!l.length) return '';
@@ -26776,9 +29713,14 @@ try {
   // ---------------- people blocked: { id: name }, on this phone and (server v1.8) in the account
   const blocked = () => (M.blocked && typeof M.blocked === 'object' ? M.blocked : (M.blocked = {}));
   const isBlocked = id => !!(id && blocked()[id]);
+  const uid = () => { const u = C && C.user && C.user(); return u ? u.id : ''; };
+  // 1.62 (A8): a block or an unblock that the account has not taken yet waits in M.blockQ ({ id, name, on, acct }); the list from the
+  // account is merged with what waits instead of replacing it
+  const blockQ = () => (Array.isArray(M.blockQ) ? M.blockQ : (M.blockQ = []));
   function setBlocked(list) {
     if (!Array.isArray(list)) return;
     const o = {}; list.forEach(b => { if (b && b.user_id) o[b.user_id] = String(b.name || 'Someone'); });
+    const me = uid(); blockQ().forEach(q => { if (!q || !q.id || (q.acct && q.acct !== me)) return; if (q.on) o[q.id] = String(q.name || o[q.id] || 'Someone'); else delete o[q.id]; });
     M.blocked = o; S.saveMeta();
   }
   const missing = e => !!(e && (e.code === 'PGRST202' || /Could not find the function/i.test(e.message || '')));
@@ -26790,7 +29732,12 @@ try {
     const msgs = r => { if (r && Array.isArray(r.messages)) r.messages = r.messages.filter(m => !isBlocked(m.user_id)).map(m => Object.assign(m, { body: clean(m.body) })); return r; };
     const list = l => (Array.isArray(l) ? l.filter(c => !isBlocked(c.user_id)).map(c => Object.assign(c, { body: clean(c.body) })) : l);
     const news = l => (Array.isArray(l) ? l.filter(n => !isBlocked(n.user_id)).map(n => (n.body ? Object.assign(n, { body: clean(n.body) }) : n)) : l);
-    const club = d => { if (d && Array.isArray(d.feed)) d.feed = d.feed.filter(f => !isBlocked(f.owner_id)); return d; };
+    // 1.62 (A6): a blocked person's plans ("Going to the gym", and who is coming along) are left out too, and a plan's note is masked like any words
+    const club = d => {
+      if (d && Array.isArray(d.feed)) d.feed = d.feed.filter(f => !isBlocked(f.owner_id));
+      if (d && Array.isArray(d.plans)) d.plans = d.plans.filter(p => !isBlocked(p.user_id)).map(p => { if (p.note) p.note = clean(p.note); if (Array.isArray(p.going)) p.going = p.going.filter(g => !isBlocked(g.user_id)); return p; });
+      return d;
+    };
     const wrap = (name, after, before) => {
       const f = K[name]; if (typeof f !== 'function') return;
       K[name] = (...a) => { if (before) a = before(a); return Promise.resolve(f(...a)).then(after); };
@@ -26810,6 +29757,10 @@ try {
     wrap('mealPost', undefined, a => [a[0], a[1], a[2], clean(a[3] || ''), a[4]]); wrap('foodChallengeNew', undefined, a => [a[0], clean(a[1] || ''), a[2], a[3], a[4]]);
   }
 
+  // 1.62 (A6): days someone sent to you, and the "training now" line, leave out a blocked person as well
+  if (C && C.days && typeof C.days.inbox === 'function') { const f = C.days.inbox; C.days.inbox = (...a) => Promise.resolve(f(...a)).then(l => (Array.isArray(l) ? l.filter(x => !isBlocked(x && x.from)) : l)); }
+  if (C && typeof C.liveNow === 'function') { const f = C.liveNow; C.liveNow = (...a) => Promise.resolve(f(...a)).then(l => (Array.isArray(l) ? l.filter(x => !isBlocked(x && x.user_id)) : l)); }
+
   // ---------------- reporting
   const REASONS = {
     message: ['Bullying or harassment', 'Hate or offensive words', 'Sexual or violent', 'Spam', 'Something else'],
@@ -26827,7 +29778,7 @@ try {
     A.openSheet(`<h2>${title}</h2>${rep.body && k !== 'ai' ? `<div class="card small muted" style="margin:8px 0 4px">“${esc(rep.body.slice(0, 200))}”</div>` : ''}
       <p class="small muted">${k === 'ai' ? 'What is wrong with what the AI said?' : 'What is wrong?'}</p>
       ${opts.map(o => `<div class="opt ${rep.pick === o ? 'on' : ''}" data-act="ugcPick" data-v="${esc(o)}" role="radio" aria-checked="${rep.pick === o}"><div class="rd"></div><div class="grow title">${esc(o)}</div></div>`).join('')}
-      <div class="field mt12"><label class="lbl" for="ugcNote">More detail (if you like)</label><textarea class="input" id="ugcNote" maxlength="500" rows="2">${esc(rep.note || '')}</textarea></div>
+      <div class="mt12">${A.fl({ id: 'ugcNote', label: 'More detail (optional)', kind: 'area', value: rep.note || '', attrs: 'maxlength="500" rows="2"' })}</div>
       ${canBlock ? `<label class="row tap mt8" style="gap:10px"><input type="checkbox" id="ugcAlsoBlock" ${rep.also ? 'checked' : ''}><span class="small">Also block ${esc(rep.name || 'them')}</span></label>` : ''}
       <p class="xs dim mt8">${k === 'ai' ? 'It goes to the person who looks after GymDay, with what the AI said, to make the AI better.' : 'It goes to the person who looks after GymDay, who can take it down and remove people who break the club rules. Nobody else is told who reported.'}</p>
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="ugcSend" data-act="ugcSend" ${rep.pick ? '' : 'disabled'}>Send report</button></div>`);
@@ -26850,7 +29801,7 @@ try {
     let queued = false;
     try { await sendOne(r); }
     catch (e) {
-      if (missing(e) || e.offline || /fetch|network|offline/i.test(e.message || '')) { queued = true; M.reportQ = (Array.isArray(M.reportQ) ? M.reportQ : []).concat([r]).slice(-30); S.saveMeta(); }
+      if (missing(e) || e.offline || /fetch|network|offline/i.test(e.message || '')) { queued = true; M.reportQ = (Array.isArray(M.reportQ) ? M.reportQ : []).concat([Object.assign({}, r, { acct: uid() })]).slice(-30); S.saveMeta(); }
       else { if (btn) { btn.disabled = false; btn.textContent = 'Send report'; } toast(e.message || 'Could not send the report'); return; }
     }
     rep = null; A.closeSheet();
@@ -26859,27 +29810,40 @@ try {
   };
   async function flushReports() {
     const q = Array.isArray(M.reportQ) ? M.reportQ.slice() : []; if (!q.length || !signedIn()) return;
-    const left = [];
-    for (const r of q) { try { await sendOne(r); } catch (e) { left.push(r); } }
+    const left = [], me = uid();          // 1.62 (A7): a report waiting from another account is not sent as this one (it is dropped)
+    for (const r of q) { if (!r || r.acct !== me) continue; try { await sendOne(r); } catch (e) { left.push(r); } }
     M.reportQ = left; S.saveMeta();
   }
 
   // ---------------- blocking
-  async function block(id, name) {
-    blocked()[id] = String(name || 'Someone'); S.saveMeta();
-    try { setBlocked(await C.clubs.block(id, true)); } catch (e) { /* kept on this phone; the account gets it once the server has v1.8 */ }
-    A.rerender();
+  // the person is hidden from you at once; the words "Blocked" come only once the account has it ('ok'); 'queued' = the call could not be
+  // made now and will be, 'local' = the server has no blocking yet (before v1.8): it works on this phone only
+  async function setBlock(id, name, on) {
+    if (on) blocked()[id] = String(name || 'Someone'); else delete blocked()[id];
+    const q = blockQ(); for (let i = q.length - 1; i >= 0; i--) if (q[i] && q[i].id === id) q.splice(i, 1);
+    S.saveMeta();
+    let res = 'ok';
+    try { setBlocked(await C.clubs.block(id, on)); }
+    catch (e) { if (missing(e) || !signedIn()) res = 'local'; else { blockQ().push({ id, name: String(name || ''), on, acct: uid() }); M.blockQ = blockQ().slice(-60); S.saveMeta(); res = 'queued'; } }
+    A.rerender(); return res;
+  }
+  const block = (id, name) => setBlock(id, name, true);
+  async function flushBlocks() {
+    const q = blockQ().slice(); if (!q.length || !signedIn()) return null;
+    const me = uid(), left = []; let fresh = null;
+    for (const x of q) { if (!x || !x.id || (x.acct && x.acct !== me)) continue; try { const r = await C.clubs.block(x.id, !!x.on); if (Array.isArray(r)) fresh = r; } catch (e) { if (!missing(e)) left.push(x); } }
+    M.blockQ = left; S.saveMeta();
+    return fresh;          // 1.62: the account's list as the last of them left it (newer than anything the opening call brought)
   }
   ACT.ugcBlock = el => {
     const d = el.dataset;
     A.openSheet(`<h2>Block ${esc(d.n || 'this person')}?</h2><p class="muted">You won't see their messages, comments or workouts in your clubs. They are not told. You can unblock them in Settings → Account.</p>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="ugcBlockYes" data-u="${esc(d.u)}" data-n="${esc(d.n || '')}">Block</button></div>`);
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="ugcBlockYes"${A.tok} data-u="${esc(d.u)}" data-n="${esc(d.n || '')}">Block</button></div>`);
   };
-  ACT.ugcBlockYes = async el => { A.closeSheet(); await block(el.dataset.u, el.dataset.n); toast('Blocked'); };
+  ACT.ugcBlockYes = async el => { A.closeSheet(); const r = await block(el.dataset.u, el.dataset.n); toast(r === 'queued' ? 'Hidden on this phone. It goes to your account when you are back online.' : 'Blocked'); };
   ACT.ugcUnblock = async el => {
-    const id = el.dataset.u; delete blocked()[id]; S.saveMeta();
-    try { setBlocked(await C.clubs.block(id, false)); } catch (e) { }
-    toast('Unblocked. Their messages show again the next time the club loads.');
+    const id = el.dataset.u, r = await setBlock(id, '', false);
+    toast(r === 'queued' ? 'Unblocked on this phone. Your account is told when you are back online.' : 'Unblocked. Their messages show again the next time the club loads.');
     if (!$('#sheet').classList.contains('hidden') && $('#ugcBlocked')) ACT.ugcBlockedList(); else A.rerender();
   };
   ACT.ugcBlockedList = () => {
@@ -26893,51 +29857,75 @@ try {
       <li>Be kind. No bullying, threats or hate.</li><li>No sexual or violent content, and nothing illegal.</li>
       <li>Use your own name, and pictures of yourself or your gym.</li><li>Report anything that breaks these rules: “report” on a message, ⚑ on a comment, or Report on a person's page.</li></ol>
     <p class="xs dim">Reports go to the person who looks after GymDay, who can take things down and take people out of clubs. Anyone who keeps breaking these rules can lose their account.</p>`;
+  // 1.62: the rules are part of the Terms of service now, so everyone is asked once more: M.rulesVer says which rules were agreed to
+  const RULES_VER = 2;
+  const termsLine = act => `<p class="xs dim mt8">These rules are part of GymDay’s <span class="accent" role="button" tabindex="0" data-act="${act}">Terms of service</span>.</p>`;
   let after = null;
-  const rulesOk = () => !!M.rulesOk;
+  const rulesOk = () => !!M.rulesOk && M.rulesVer === RULES_VER;
   function rules(then) {
     after = then;
-    A.openSheet(`<h2>Club rules</h2><p class="muted">Clubs are for training together. To use them, agree to these:</p>${RULES}
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Not now</button><button class="btn primary grow" data-act="ugcRulesOk">I agree</button></div>`);
+    A.openSheet(`<h2>Club rules</h2><p class="muted">Clubs are for training together. To use them, agree to these:</p>${RULES}${termsLine('termsWeb')}
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Not now</button><button class="btn primary grow" data-act="ugcRulesOk"${A.tok}>I agree</button></div>`);
   }
-  ACT.ugcRulesOk = () => { M.rulesOk = Date.now(); S.saveMeta(); A.closeSheet(); const t = after; after = null; if (t) setTimeout(t, 60); };
-  ACT.ugcRules = () => A.openSheet(`<h2>Club rules</h2>${RULES}<p class="xs dim mt8"><span class="accent" role="button" data-act="privacyOpen">Privacy policy</span></p><button class="btn block mt16" data-act="closeSheet">Done</button>`);
+  ACT.ugcRulesOk = () => { M.rulesOk = Date.now(); M.rulesVer = RULES_VER; S.saveMeta(); A.closeSheet(); const t = after; after = null; if (t) setTimeout(t, 60); };
+  ACT.ugcRules = () => A.openSheet(`<h2>Club rules</h2>${RULES}${termsLine('termsOpen')}<p class="xs dim mt8"><span class="accent" role="button" tabindex="0" data-act="privacyOpen">Privacy policy</span></p><button class="btn block mt16" data-act="closeSheet">Done</button>`);
   ['clubNew', 'clubJoin', 'joinLinkGo', 'clubOpen'].forEach(k => {
     const f = ACT[k]; if (typeof f !== 'function') return;
     ACT[k] = el => (rulesOk() || !signedIn() ? f(el) : rules(() => f(el)));         // signed out, the button goes to sign-in first, as before
   });
 
   // ---------------- the person who looks after GymDay: the open reports
-  let reps = null, repsErr = '', repsAt = 0, repsBusy = false;
+  let reps = null, repsErr = '', repsAt = 0, repsBusy = false, repsNew = false, repsMore = false;      // repsNew: the server has v1.16 (oldest first, in pages, "Remove picture")
   const isAdmin = () => { try { const p = C && C.profile && C.profile(); return !!(p && p.admin); } catch (e) { return false; } };
-  function loadReps() {
+  function loadReps(more) {
     if (repsBusy) return; repsBusy = true; repsAt = Date.now();
     const done = () => { repsBusy = false; if (A.top && A.top().name === 'reports') A.rerender(); };
-    C.clubs.reports().then(l => { reps = Array.isArray(l) ? l : []; repsErr = ''; done(); })
-      .catch(e => { repsErr = missing(e) ? 'The GymDay server needs its v1.8 update first (gymday-update-v1.8.sql).' : e.message; done(); });
+    const after = more && repsNew && reps && reps.length ? reps[reps.length - 1].at : null;
+    C.clubs.reportsPage(after).then(r => {
+      if (r === null) return C.clubs.reports().then(l => { reps = Array.isArray(l) ? l : []; repsNew = false; repsMore = false; repsErr = ''; });      // a server before v1.16
+      const items = Array.isArray(r && r.items) ? r.items : [];
+      reps = more && reps ? reps.concat(items) : items; repsNew = true; repsMore = !!(r && r.more); repsErr = '';
+    }).catch(e => { repsErr = missing(e) ? 'The GymDay server needs its v1.8 update first (gymday-update-v1.8.sql).' : e.message; }).then(done);
   }
   const KIND = { message: 'Chat message', comment: 'Comment', user: 'Person', club: 'Club', ai: 'AI answer', meal: 'Shared meal' };
   VIEWS.reports = {
     refresh() { loadReps(); },
     html() {
-      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Reports</h1><div class="sub">What people reported, oldest at the bottom</div></div></div>`;
+      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Reports</h1><div class="sub">${repsNew ? 'What people reported, oldest first' : 'What people reported, oldest at the bottom'}</div></div></div>`;
       if (repsErr) return h + `<div class="card"><p class="small muted">${esc(repsErr)}</p><button class="btn sm mt12" data-act="repAgain">Try again</button></div>`;
-      if (!reps) return h + `<div class="card"><p class="small muted">Loading…</p></div>`;
+      if (!reps) return h + `<div class="card">${A.skel(3)}</div>`;
       if (!reps.length) return h + `<div class="card"><p class="small muted">Nothing to look at. 🎉</p></div>`;
       return h + reps.map(r => {
         const t = new Date(r.at), i = `data-r="${esc(r.id)}"`;
-        const canDel = (r.kind === 'message' || r.kind === 'comment' || r.kind === 'meal') && r.item_id && !r.gone, canRemove = !!(r.club_id && r.user_id);
+        const canDel = (r.kind === 'message' || r.kind === 'comment' || r.kind === 'meal') && r.item_id && !r.gone, canRemove = !!(r.club_id && r.user_id), canPic = repsNew && (r.kind === 'user' || r.kind === 'club') && !r.gone;
         return `<div class="card"><div class="xs muted">${esc(KIND[r.kind] || r.kind)} · ${A.fmtDate(t.getTime())}, ${A.fmtClock(t.getTime())} · from ${esc(r.by || 'someone')}</div>
           <div class="title mt4">${esc(r.reason)}</div>
           ${r.user ? `<div class="small">About: <b>${esc(r.user)}</b>${r.club ? ` in ${esc(r.club)}` : ''}</div>` : r.club ? `<div class="small">Club: <b>${esc(r.club)}</b></div>` : ''}
           ${r.body ? `<div class="small muted mt8" style="white-space:pre-wrap">“${esc(r.body)}”${r.gone ? ' <span class="xs dim">(already taken down)</span>' : ''}</div>` : ''}
           ${r.note ? `<div class="xs mt8">Their note: ${esc(r.note)}</div>` : ''}
-          <div class="row mt12" style="flex-wrap:wrap;gap:8px">${canDel ? `<button class="btn sm" data-act="repDo" data-a="delete" ${i}>Take it down</button>` : ''}${canRemove ? `<button class="btn sm" data-act="repDo" data-a="remove" ${i}>Remove from club</button>` : ''}${canDel && canRemove ? `<button class="btn sm danger" data-act="repDo" data-a="both" ${i}>Both</button>` : ''}<button class="btn sm ghost" data-act="repDo" data-a="none" ${i}>Nothing wrong</button></div></div>`;
-      }).join('');
+          <div class="row mt12" style="flex-wrap:wrap;gap:8px">${canDel ? `<button class="btn sm" data-act="repDo"${A.tok} data-a="delete" ${i}>Take it down</button>` : ''}${canRemove ? `<button class="btn sm" data-act="repDo"${A.tok} data-a="remove" ${i}>Remove from club</button>` : ''}${canDel && canRemove ? `<button class="btn sm danger" data-act="repDo"${A.tok} data-a="both" ${i}>Both</button>` : ''}${canPic ? `<button class="btn sm" data-act="repPic" ${i}>Remove picture</button>` : ''}<button class="btn sm ghost" data-act="repDo"${A.tok} data-a="none" ${i}>Nothing wrong</button></div></div>`;
+      }).join('') + (repsMore ? `<button class="btn block mt8" id="repMoreBtn" data-act="repMore">Show more</button>` : '');
     },
-    mount() { if ((!reps && !repsErr) || Date.now() - repsAt > 60000) loadReps(); }        // each draw mounts again: load at most once a minute (1.35.2: a failed load waits for Try again, it no longer loops)
+    mount() { if ((!reps && !repsErr) || (Date.now() - repsAt > 60000 && !(repsNew && reps && reps.length > 20))) loadReps(); }        // each draw mounts again: load at most once a minute (1.35.2: a failed load waits for Try again, it no longer loops)
   };
-  ACT.repDo = async el => { el.disabled = true; try { reps = await C.clubs.reportDone(el.dataset.r, el.dataset.a); toast('Done'); A.rerender(); } catch (e) { el.disabled = false; toast(e.message); } };
+  ACT.repDo = async el => {
+    el.disabled = true;
+    try { const l = await C.clubs.reportDone(el.dataset.r, el.dataset.a); if (repsNew) { reps = null; repsAt = 0; repsMore = false; } else reps = l; toast('Done'); A.rerender(); }      // with v1.16 the list comes again, a page at a time
+    catch (e) { el.disabled = false; toast(e.message); }
+  };
+  ACT.repMore = () => loadReps(true);
+  // 1.62 (A11, server v1.16): take down the picture of a reported person, or the logo of a reported club
+  ACT.repPic = el => {
+    const r = (reps || []).find(x => String(x.id) === el.dataset.r); if (!r) return;
+    const who = r.kind === 'club' ? (r.club || 'this club') : (r.user || 'this person');
+    A.openSheet(`<h2>Remove the ${r.kind === 'club' ? 'logo' : 'picture'} of ${esc(who)}?</h2><p class="muted">The picture goes at once, for everyone. ${r.kind === 'club' ? 'The club' : 'They'} can choose a new one. This report is closed.</p>
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="repPicYes"${A.tok} data-r="${esc(r.id)}">Remove</button></div>`);
+  };
+  ACT.repPicYes = async el => {
+    el.disabled = true;
+    try { await C.clubs.reportPicture(el.dataset.r); A.closeSheet(); reps = null; repsAt = 0; repsMore = false; toast('Picture removed'); A.rerender(); }
+    catch (e) { el.disabled = false; toast(e.message || "Couldn't do that. Try again."); }
+  };
   ACT.repOpen = () => A.go('reports');
   ACT.repAgain = () => { repsErr = ''; reps = null; repsAt = 0; A.rerender(); };
 
@@ -26966,9 +29954,27 @@ try {
   };
 
   // once signed in: the blocked list from the account, and any report still waiting
-  function sync() { if (!signedIn()) return; C.clubs.blocks().then(setBlocked).catch(() => { }); flushReports(); }
+  async function sync() { if (!signedIn()) return; let fresh = null; try { fresh = await flushBlocks(); } catch (e) { } if (fresh) setBlocked(fresh); else C.clubs.blocks().then(setBlocked).catch(() => { }); flushReports(); }
   setTimeout(sync, 5000);
   if (C && C.on) C.on(ev => { if (ev === 'auth') setTimeout(sync, 800); });
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== terms.js ==== */
+try {
+/* GymDay: the Terms of service in the app (1.62). The words are the "Terms of service" tab of the public Privacy policy page; change both
+   together, with a new date. Made from design162/gymday-terms-of-service.md by tools162/mk_terms.py. Not legal advice. */
+(function () {
+  const A = window.App, S = window.Store, { ACT, esc } = A;
+  const DATE = '2026-12-19', DATE_TEXT = "19 December 2026";
+  const HTML = "<h3>In short</h3>\n<ul><li>GymDay is a free app for logging your workouts, food and recovery.</li><li>It gives general fitness information. It is not medical advice.</li><li>What you put into GymDay stays yours, and you can delete it at any time.</li><li>In clubs: be kind, and post nothing sexual, violent, hateful or illegal.</li></ul>\n<h3>1. Who we are and what you agree to</h3>\n<p>GymDay is made by Venu Anand A (\"we\"). These terms cover the GymDay app for Android and iPhone, GymDay on the web, and the GymDay server they talk to.</p>\n<p>By using GymDay or making an account you agree to these terms. If you do not agree, please do not use GymDay. What GymDay keeps, where, and who sees it is in the Privacy policy, the first tab of this page.</p>\n<h3>2. Who can use GymDay</h3>\n<ul><li>You must be 13 or older to have an account, join clubs or use the AI features.</li><li>If you are under 18, use GymDay only if a parent or guardian has read these terms and agrees to them for you.</li><li>GymDay is not meant for children under 13. Under 13 there is no account: GymDay works on the phone only.</li></ul>\n<h3>3. Your account</h3>\n<ul><li>Sign in with your own email address. Keep your sign-in codes, and your password if you set one, to yourself.</li><li>An account is for one person. You are responsible for what is done with yours.</li><li>Tell us at once if you think someone else has used your account.</li><li>You can delete your account at any time: Settings → Account → Delete my account.</li></ul>\n<h3>4. What you put into GymDay</h3>\n<p>Your workouts, food, photos, messages and everything else you enter stay yours.</p>\n<p>So that GymDay can work, you allow us to keep what you enter, to show it to the people you choose to share it with (your club mates, or anyone you give a link to), and to send it to the AI when you ask for something to be read. This permission ends when you delete the content or your account. One exception: the label of a packaged food that you chose to share (its barcode, name and nutrition numbers) stays in the shared list, without your name, so the next person can scan that pack.</p>\n<p>Post only what you have the right to post: your own words and pictures, and nothing private about someone else without their OK.</p>\n<h3>5. Rules for clubs, chat and sharing</h3>\n<p>These rules cover everything other people can see: your name and profile picture, club names and logos, messages, comments, meal posts and their photos, days you share, and food labels you share. Before you use clubs, GymDay asks you to agree to the club rules. They are part of these terms.</p>\n<p>Do not post, send or share anything that:</p>\n<ol><li>is sexual or pornographic, or shows nudity;</li><li>sexualises, exploits or endangers anyone under 18. Child sexual abuse or exploitation of any kind is banned outright: we take it down, close the account and report it to the authorities as the law requires;</li><li>bullies, threatens, harasses or shames anyone, including about their body, their weight or what they eat;</li><li>is hateful towards people because of their religion, caste, race, ethnicity, sex, gender, sexuality, disability, age or nationality;</li><li>shows or encourages violence, self-harm, starving or purging, or using steroids or other drugs to train or to change your body;</li><li>is against the law or helps anyone break it, or threatens public order or the security of India;</li><li>pretends to be someone else, or uses a name or picture that is not yours;</li><li>gives away someone else's private information or pictures without their OK;</li><li>copies someone else's work (photos, text, a logo or a brand) without the right to;</li><li>is false and likely to mislead or harm people, or is spam, advertising, a scam or gambling;</li><li>carries a virus or any other harmful code.</li></ol>\n<p>Also:</p>\n<ul><li>Use your own name, and pictures of yourself or your gym.</li><li>If you run a club, you look after it: take out people who break these rules, and report serious problems.</li><li>Do not try to get at other people's data, get round GymDay's limits or blocks, overload GymDay, or use it with bots or scripts.</li></ul>\n<p>Offensive words in chat and comments are masked. Inside the app you can report any message, comment, person, club or AI answer, and block any person.</p>\n<h3>6. What we may do</h3>\n<p>If something breaks these terms or the law, we may take it down, take a person out of a club, or pause or close an account. We warn first when we can, and act at once when the matter is serious. We may also have to act on an order from a court or the government.</p>\n<p>If you think we got it wrong, write to us (see Contact and complaints) and we will look again.</p>\n<h3>7. AI features</h3>\n<p>GymDay uses AI (Anthropic's Claude) to read the meal photos, labels, typed meals, programs and other things you ask it to read, and to answer fitness questions in Ask.</p>\n<ul><li>The AI can be wrong. Check what it read before you save it.</li><li>Its answers are general information, not medical, diet or injury advice.</li><li>The AI features need you to be signed in, and have daily limits.</li><li>Do not send it other people's private information, and do not try to make it do things it is not meant for.</li></ul>\n<h3>8. Health and safety</h3>\n<p>GymDay is not a doctor, dietitian or physiotherapist. Its workouts, calorie and nutrition numbers, readiness scores and watch readings are general information and estimates. They can be wrong, and they are not a diagnosis or a treatment.</p>\n<ul><li>Talk to a doctor before you start if you have a health condition or an injury, are pregnant, or are not sure.</li><li>If you are under 18, plan your training and food with a parent, guardian, trainer or doctor.</li><li>Stop and get help if you feel pain, faint or unwell.</li><li>GymDay is not a diet or weight-loss programme.</li></ul>\n<p>You train at your own risk.</p>\n<h3>9. The app and its code</h3>\n<p>GymDay is free, for your own personal use. The GymDay service (its server, its shared food list and its AI) may be used only through GymDay, for yourself.</p>\n<p>GymDay's code is open source under the MIT licence: <span class=\"accent\" role=\"link\" tabindex=\"0\" data-act=\"termsLink\" data-u=\"https://github.com/NoMercyNinja0/GymDay\">github.com/NoMercyNinja0/GymDay</span>. The name GymDay and its icon are not part of that licence. Credits for what GymDay builds on are in the app: Settings → About GymDay → Credits.</p>\n<h3>10. Services GymDay relies on</h3>\n<p>GymDay runs on other services: Supabase (its server), Anthropic's Claude (AI), Open Food Facts and the US Department of Agriculture (food data), Apple Health and Health Connect (only if you turn them on), and the App Store and Google Play. Their own terms apply to them, and they can change or stop.</p>\n<h3>11. Changes to GymDay</h3>\n<p>We may add, change or remove features, set limits, or stop GymDay. If we ever stop it, we will say so in the app first when we can, so that you can save a backup (Settings → Backup &amp; export).</p>\n<h3>12. No promises, and what we are responsible for</h3>\n<p>GymDay is provided as it is. We try to keep it working and correct, but we do not promise that it always will be, or that it will never lose data. Keep a backup of anything important.</p>\n<p>As far as the law allows, we are not responsible for injury, lost data, or any other loss or damage that comes from using GymDay. Nothing in these terms takes away a right the law gives you that cannot be signed away.</p>\n<h3>13. App Store and Google Play</h3>\n<p>These terms are between you and us only, not Apple or Google. Apple and Google are not responsible for GymDay or what is in it, do not have to support or maintain it, and are not the ones to answer claims about it, including a claim that it breaks someone else's rights.</p>\n<p>On iPhone, Apple's standard licence for apps also applies: <span class=\"accent\" role=\"link\" tabindex=\"0\" data-act=\"termsLink\" data-u=\"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/\">Apple's Licensed Application End User License Agreement</span>. You may use GymDay only on Apple devices that you own or control, as the App Store's rules allow. Apple and its subsidiaries may enforce these terms against you as third-party beneficiaries.</p>\n<h3>14. Law</h3>\n<p>The laws of India apply to these terms, and the courts of India decide any dispute about them. If the law where you live gives you rights as a consumer that cannot be taken away, you keep them. Please write to us first: most problems can be sorted out by email.</p>\n<h3>15. Changes to these terms</h3>\n<p>If these terms change, the new version is posted here with a new date, and an important change is also shown in the app. If you keep using GymDay after that, you accept the new terms.</p>\n<h3>16. Contact and complaints</h3>\n<p>Write to <a href=\"mailto:gymday89@gmail.com\">gymday89@gmail.com</a>. To report something in a club, the quickest way is Report inside the app.</p>\n<p>Complaints go to GymDay's Grievance Officer, Venu Anand A, at the same address. Say what the problem is, where it is (the club, person or message) and how we can reach you.</p>\n<table class=\"terms-tbl\"><thead><tr><th>What</th><th>How fast</th></tr></thead><tbody><tr><td>We tell you that we got your complaint</td><td>Within 24 hours</td></tr><tr><td>We settle your complaint</td><td>Within 15 days</td></tr><tr><td>A request to take down something that breaks the rules in section 5</td><td>Acted on within 72 hours</td></tr><tr><td>A picture or video that shows you nude or in a sexual act, or a fake or edited one of you</td><td>Taken down within 24 hours</td></tr><tr><td>A request about your personal data (see the Privacy policy)</td><td>Within 90 days at most; an account is deleted within 7 days</td></tr></tbody></table>";
+  const WEB = () => window.GYMDAY_TERMS || 'https://claude.ai/artifact/XrUPwNsM99sMBKQJ52obsr#3e4a1cda-6ca7';
+  const open = url => { try { if (S.isAndroid && window.Android && window.Android.openUrl) window.Android.openUrl(url); else window.open(url, '_blank'); } catch (e) { } };
+  ACT.termsOpen = () => A.openSheet(`<h2>Terms of service</h2><p class="xs dim terms-date">Version of ${esc(DATE_TEXT)}</p><div class="terms">${HTML}</div>
+    <p class="xs dim mt12"><span class="accent" role="button" tabindex="0" data-act="termsWeb">Open on the web</span> · <span class="accent" role="button" tabindex="0" data-act="privacyOpen">Privacy policy</span></p>
+    <button class="btn primary block mt16" data-act="closeSheet">Done</button>`);
+  ACT.termsWeb = () => open(WEB());
+  ACT.termsLink = el => { const u = el && el.dataset && el.dataset.u; if (u && /^https:\/\//.test(u)) open(u); };
+  window.Terms = { date: DATE, dateText: DATE_TEXT, html: HTML };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== use.js ==== */
@@ -27155,6 +30161,10 @@ try {
   const NW = () => window.__calm !== false;
   const num = v => { const n = +v; return isFinite(n) ? n : 0; };
   const n0 = v => Math.round(num(v)).toLocaleString('en-US');
+  // 1.62 (A9): a club mate's numbers are only ever copied into your day as sane numbers: never below 0, calories at most 99,999 and each of
+  // protein, carbs, fat and fibre at most 9,999 (a made-up post cannot put a huge or odd number into your totals)
+  const cap = (v, hi) => { const n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? +v : 0; return isFinite(n) && n > 0 ? Math.min(hi, n) : 0; };
+  const sane = x => ({ k: cap(x && x.k, 99999), p: cap(x && x.p, 9999), c: cap(x && x.c, 9999), f: cap(x && x.f, 9999), fib: cap(x && x.fib, 9999) });
   const g1 = v => { v = num(v); return v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10); };
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const arr = v => (Array.isArray(v) ? v : []);
@@ -27168,6 +30178,8 @@ try {
   const missing = e => !!(e && (e.code === 'PGRST202' || /Could not find the function|isn't set up yet/i.test(e.message || '')));
   const NO_SERVER = "Food in clubs isn't switched on yet: the GymDay server needs its update first.";
   const say = e => { if (missing(e)) { C.noFood = true; return NO_SERVER; } return (e && e.message) || 'Something went wrong'; };
+  // 1.62: a tap that painted first and was refused: said in plain words, with Try again when trying again can help
+  const fail = (e, retry) => { const m = say(e); if (A.failToast) A.failToast(Object.assign(new Error(m), { offline: e && e.offline, status: e && e.status }), retry); else toast(m); };
 
   // ---------------- days
   const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -27183,6 +30195,21 @@ try {
   const TABS = [['meals', 'Meals'], ['challenges', 'Challenges'], ['board', 'Board']];
   let tab = 'meals', dayT = null, weekOff = 0, boardBy = 'days';
   const data = {}, tried = {}, errs = {};
+  // 1.64 (server v1.20): who ate this too on a shared day's meals, by club|day: { 'owner|meal': { too, too_n, too_me } }; null = not known
+  const ateMarks = {}; let ateOld = false;
+  const ateKey = id => `${id}|${dk(theDay())}`;
+  function loadAte(id) {
+    if (ateOld || window.__v164 === false || !C.clubs.mealAteDay) return;
+    const k = ateKey(id), who = () => (CU().ccUid ? CU().ccUid() : ''), u0 = who();
+    C.clubs.mealAteDay(id, dk(theDay())).then(l => {
+      if (who() !== u0) return; const m = {};
+      for (const x of arr(l)) if (x && x.owner_id && x.meal) m[x.owner_id + '|' + x.meal] = x;
+      ateMarks[k] = m; if (onClub(id)) soft();
+    }).catch(e => { if (e && (e.code === 'PGRST202' || e.status === 404)) ateOld = true; });          // a server before v1.20: no faces
+  }
+  const ateOf = (id, owner, meal) => { const m = ateMarks[ateKey(id)]; return m ? m[owner + '|' + meal] || null : null; };
+  // a day's meal as the server keeps it (trimmed, at most 20 letters), so the marks it sends back match
+  const mealKey = m => Array.from(String((m && (m.m || m.t)) || '').trim()).slice(0, 20).join('');
   const theDay = () => (dayT == null ? today0() : dayT);
   const weekStart = off => { const d = new Date(today0()); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * (off || 0)); return d.getTime(); };
   const key = id => `${id}|${dk(theDay())}|${weekOff}`;
@@ -27191,13 +30218,22 @@ try {
     d.people = arr(d.people); d.board = arr(d.board); d.challenges = arr(d.challenges); d.posts = arr(d.posts);
     return d;
   }
+  // 1.62: today's Food part of a club is kept on the phone (CloudUI.ccPut), so it shows at once next time; only for today and this week
+  const keepNow = () => dayT == null && weekOff === 0;
+  function dataNow(id) {
+    const k = key(id);
+    if (!data[k] && keepNow() && CU().ccGet) { const c = CU().ccGet('food', id, dk(today0())); if (c) data[k] = tidy(c); }
+    return data[k];
+  }
   function load(id, force) {
     const k = key(id); if (!force && Date.now() - (tried[k] || 0) < 12000) return;
     tried[k] = Date.now();
+    const keep = keepNow(), day = dk(today0()), who = () => (CU().ccUid ? CU().ccUid() : ''), u0 = who();
     C.clubs.food(id, dk(theDay()), dk(weekStart(weekOff)), dk(today0()))
-      .then(d => { data[k] = tidy(d); errs[k] = ''; C.noFood = false; if (onClub(id)) soft(); })
-      .catch(e => { errs[k] = say(e); if (onClub(id)) soft(); });
+      .then(d => { if (who() !== u0) return; data[k] = tidy(d); errs[k] = ''; C.noFood = false; if (keep && CU().ccPut) CU().ccPut('food', id, data[k], day); if (onClub(id)) soft(); loadAte(id); })
+      .catch(e => { if (who() !== u0) return; errs[k] = say(e); if (onClub(id)) soft(); });
   }
+  const forget = () => { [data, tried, errs, ateMarks].forEach(o => Object.keys(o).forEach(k => delete o[k])); };      // 1.62: signed out, or someone else signed in
   const reload = id => { if (!id) return; Object.keys(tried).forEach(k => { if (k.indexOf(id + '|') === 0) tried[k] = 0; }); load(id, true); };
   const curId = () => { const t = A.top(); return t.name === 'club' ? (t.params || {}).id : null; };
   const cur = () => { const id = curId(); return id ? data[key(id)] || null : null; };
@@ -27251,7 +30287,7 @@ try {
       </div>
       <p class="xs dim mt12">You can change this any time in Settings → Account.</p>
       <div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="cfAskNo">Not now</button><button class="btn primary grow" id="cfAskYes" data-act="cfAskYes">Share my food</button></div>`,
+      <div class="row mt16"><button class="btn grow" data-act="cfAskNo">Not now</button><button class="btn primary grow" id="cfAskYes" data-act="cfAskYes"${A.tok}>Share my food</button></div>`,
       null, () => { askAfter = null; if (A.top().name === 'setPage') setTimeout(() => { if ($('#sheet').classList.contains('hidden')) A.rerender(); }, 0); });
   }
   ACT.cfAsk = () => ask();
@@ -27269,7 +30305,7 @@ try {
   ACT.cfStop = () => {
     A.openSheet(`<h2>Stop sharing your food?</h2><p class="small muted">Your meals, the meals you put up with a photo and your challenge days leave your clubs at once. You won't be included in their food challenges until you share again.</p>
       <div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="cfStopNo">Keep sharing</button><button class="btn danger grow" id="cfStopYes" data-act="cfStopYes">Stop sharing</button></div>`, null, () => { if (A.top().name === 'setPage') A.rerender(); });
+      <div class="row mt16"><button class="btn grow" data-act="cfStopNo">Keep sharing</button><button class="btn danger grow" id="cfStopYes" data-act="cfStopYes"${A.tok}>Stop sharing</button></div>`, null, () => { if (A.top().name === 'setPage') A.rerender(); });
   };
   ACT.cfStopNo = () => { A.closeSheet(); A.rerender(); };
   ACT.cfStopYes = async () => {
@@ -27294,7 +30330,7 @@ try {
   const offCard = () => `<div class="card cf-off" id="cfOff"><div class="row"><div class="grow"><b>You're not sharing your food</b><div class="xs muted mt4">You can look, but you're not in the food challenges or on the board.</div></div><button class="btn sm primary" data-act="cfAsk">Share mine</button></div></div>`;
   let members = 0;
   function html(id, n) {
-    const k = key(id), d = data[k], err = errs[k]; members = +n || 0;
+    const k = key(id), d = dataNow(id), err = errs[k]; members = +n || 0;
     let h = `<div class="chips club-sub" role="tablist" aria-label="Food in this club">${TABS.map(x => `<button class="chip ${tab === x[0] ? 'on' : ''}" role="tab" aria-selected="${tab === x[0]}" data-act="cfTab" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`;
     if (!d) return h + (err ? `<div class="card"><p class="small muted">${esc(err)}</p><button class="btn block mt12" data-act="cfRetry">Try again</button></div>` : SKEL);
     if (d.me.food !== 'all') h += offCard();
@@ -27306,7 +30342,7 @@ try {
     load(id);
     A.later(() => { if (!document.hidden && onClub(id)) load(id); }, 45000, true);
     // asked once, the first time someone who doesn't share opens a club's food (and only when the server knows about food)
-    const d = data[key(id)];
+    const d = dataNow(id);
     if (d && d.me.food !== 'all' && !M.foodAsked && NW() && window.__tips !== false && $('#sheet').classList.contains('hidden')) setTimeout(() => { if (onClub(id) && !M.foodAsked && $('#sheet').classList.contains('hidden')) ask(); }, 350);
   }
   const leave = () => { tab = 'meals'; dayT = null; weekOff = 0; boardBy = 'days'; };
@@ -27350,8 +30386,8 @@ try {
     const meals = arr(p.meals);
     A.openSheet(`<div class="row cf-ph">${face(p.user_id, p.name, p.avatar_at)}<div class="grow" style="min-width:0"><h2 class="ellipsis" style="margin:0">${esc(p.name)}${p.me ? ' <span class="dim small">(you)</span>' : ''}</h2><div class="xs muted">${dayName(theDay())} · ${shortDate(theDay())}</div></div></div>
       ${totals(p)}
-      ${meals.map((m, j) => `<div class="card cf-meal"><div class="row"><div class="grow"><b>${esc(m.t || 'Meal')}</b> <span class="xs muted">· ${n0(m.k)} kcal</span><div class="xs muted">${macLine(m)}</div></div>
-        ${p.me ? '' : `<button class="btn sm" data-act="cfAte" data-src="day" data-i="${i}" data-j="${j}">I ate this too</button>`}</div>${arr(m.i).map(itemRow).join('')}</div>`).join('')}
+      ${meals.map((m, j) => { const mk = ateOf(curId(), p.user_id, mealKey(m)); return `<div class="card cf-meal"><div class="row"><div class="grow"><b>${esc(m.t || 'Meal')}</b> <span class="xs muted">· ${n0(m.k)} kcal</span><div class="xs muted">${macLine(m)}</div></div>
+        ${p.me ? '' : `<button class="btn sm" data-act="cfAte" data-src="day" data-i="${i}" data-j="${j}">I ate this too</button>`}</div>${mk ? `<div class="cf-too">${whoLine(mk.too, mk.too_n, 'cfWho', `data-k="day" data-i="${i}" data-j="${j}"`, 'Ate this too')}</div>` : ''}${arr(m.i).map(itemRow).join('')}</div>`; }).join('')}
       <button class="btn block mt12" data-act="closeSheet">Close</button>`);
   };
 
@@ -27362,21 +30398,24 @@ try {
   // the four numbers of a meal as small chips (P, C and F as on the Food tab; said in full for a screen reader)
   const macChips = (k, p, c, f) => `<div class="cf-mac" role="img" aria-label="${n0(k)} kcal, protein ${g1(p)} grams, carbs ${g1(c)} grams, fat ${g1(f)} grams"><span><b>${n0(k)}</b> kcal</span><span>P <b>${g1(p)} g</b></span><span>C <b>${g1(c)} g</b></span><span>F <b>${g1(f)} g</b></span></div>`;
   const postMacros = p => macChips(p.kcal, p.protein, p.carbs, p.fat);
+  const rxTotal = p => { const rs = p.reactions || {}; return KINDS().reduce((a, k) => a + (+rs[k[0]] || 0), 0); };
+  const whoLine = (...a) => (CU().whoLine ? CU().whoLine(...a) : '');
+  const tooHtml = (p, i) => whoLine(p.too, p.too_n, 'cfWho', `data-k="too" data-i="${i}"`, 'Ate this too');
   function rxHtml(p, i) {
     const rs = p.reactions || {};
     const counts = KINDS().filter(k => +rs[k[0]] > 0).map(k => `<span class="rxc ${p.mine === k[0] ? 'on' : ''}">${k[1]} ${+rs[k[0]]}</span>`).join('');
-    return `${counts}${p.me ? '' : `<button class="rxb ${p.mine ? 'on' : ''}" data-act="cfReact" data-i="${i}">${p.mine ? 'Change' : '＋ React'}</button>`}<button class="rxb" data-act="cfComments" data-i="${i}">💬${+p.comments ? ' ' + (+p.comments) : ' Comment'}</button>${p.me ? '' : `<button class="rxb cf-ate" data-act="cfAte" data-src="post" data-i="${i}">I ate this too</button>`}`;
+    return `${whoLine(p.who, rxTotal(p), 'cfWho', `data-k="rx" data-i="${i}"`, 'Reacted')}${counts}${p.me ? '' : `<button class="rxb ${p.mine ? 'on' : ''}" data-act="cfReact" data-i="${i}">${p.mine ? 'Change' : '＋ React'}</button>`}<button class="rxb" data-act="cfComments" data-i="${i}">💬${+p.comments ? ' ' + (+p.comments) : ' Comment'}</button>${p.me ? '' : `<button class="rxb cf-ate" data-act="cfAte" data-src="post" data-i="${i}">I ate this too</button>`}`;
   }
   function postHtml(p, i) {
     const pic = +p.photo_at ? picGet(p.id, +p.photo_at) : '', meal = String(p.meal || 'Meal');
     return `<div class="card cf-post" data-post="${esc(p.id)}">
       <div class="row">${face(p.owner_id, p.name, p.avatar_at)}<div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(p.name)}</b>${p.me ? ' <span class="dim">(you)</span>' : ''} · ${esc(meal)}${esc(postDay(p))}</div><div class="xs muted">${postWhen(p)}</div></div>
         <button class="btn icon ghost" data-act="cfPostMenu" data-i="${i}" aria-label="More for this meal">⋯</button></div>
-      ${+p.photo_at ? `<div class="cf-pic${pic ? '' : ' wait'}"${pic ? ` data-act="cfPicOpen" data-i="${i}" role="button" aria-label="Open the photo"` : ''}>${pic ? `<img src="${esc(pic)}" alt="Photo of ${esc(p.name)}'s ${esc(meal.toLowerCase())}">` : '<span class="xs dim">Loading the photo…</span>'}</div>` : ''}
+      ${+p.photo_at ? `<div class="cf-pic${pic ? '' : ' wait'}"${pic ? ` data-act="cfPicOpen" data-i="${i}" role="button" aria-label="Open the photo"` : ' role="img" aria-label="Loading the photo"'}>${pic ? `<img src="${esc(pic)}" alt="Photo of ${esc(p.name)}'s ${esc(meal.toLowerCase())}">` : ''}</div>` : ''}
       ${p.note ? `<p class="small cf-note">${esc(clean(p.note))}</p>` : ''}
       <div class="small cf-items" data-act="cfPostOpen" data-i="${i}" role="button" tabindex="0" aria-label="See each food">${arr(p.items).map(x => esc(x.n || 'Food')).join(' · ')}</div>
       ${postMacros(p)}
-      <div class="rx" id="cfrx${i}">${rxHtml(p, i)}</div></div>`;
+      <div class="rx" id="cfrx${i}">${rxHtml(p, i)}</div><div class="cf-too" id="cftoo${i}">${tooHtml(p, i)}</div></div>`;
   }
   const postsHtml = d => (d.posts.length ? d.posts.map(postHtml).join('')
     : `<div class="card cf-none"><p class="small muted">No meal has been put up yet. On the Food tab, tap ${ICO.share} on a meal to share it here, with a photo if you like.</p></div>`);
@@ -27412,20 +30451,31 @@ try {
   ACT.cfReactSet = async el => {
     const d = cur(), i = +el.dataset.i, p = d && d.posts[i]; if (!p || p.busy) return;
     const k = el.dataset.k || null; A.closeSheet(); p.busy = true;
-    try { const r = await C.clubs.mealReact(p.id, k); p.reactions = (r && r.reactions) || {}; p.mine = (r && r.mine) || null; }
-    catch (e) { toast(say(e)); }
-    p.busy = false; const box = $('#cfrx' + i); if (box && cur() === d) box.innerHTML = rxHtml(p, i);
+    // 1.62: paint first. The new reaction shows at once; the server's answer replaces it, and a refusal puts the old one back
+    const was = { r: Object.assign({}, p.reactions || {}), m: p.mine || null };
+    const next = Object.assign({}, was.r);
+    if (was.m && +next[was.m] > 0) next[was.m] = +next[was.m] - 1;
+    if (k) next[k] = (+next[k] || 0) + 1;
+    p.reactions = next; p.mine = k;
+    const paint = () => { const box = $('#cfrx' + i); if (box && cur() === d) box.innerHTML = rxHtml(p, i); };
+    paint();
+    try { const r = await C.clubs.mealReact(p.id, k); p.reactions = (r && r.reactions) || {}; p.mine = (r && r.mine) || null; if (r && Array.isArray(r.who)) p.who = r.who; if (r && Array.isArray(r.too)) { p.too = r.too; p.too_n = +r.too_n || 0; p.too_me = !!r.too_me; } }
+    catch (e) { p.reactions = was.r; p.mine = was.m; fail(e, () => ACT.cfReactSet(el)); }
+    p.busy = false; paint();
   };
   // comments under a posted meal
   let cmt = null;
+  const cmGone = new Set();             // 1.62 (12): your own comments hidden while their Undo is on (the server is told when it ends)
   function cmBody() {
     if (!cmt) return '';
     if (cmt.err) return `<p class="small muted">${esc(cmt.err)}</p>`;
-    if (!cmt.list) return A.skel ? A.skel(2) : `<p class="small muted">Loading…</p>`;
-    if (!cmt.list.length) return `<p class="small muted">No comments yet.</p>`;
-    const sf = window.Safety;
-    return cmt.list.filter(c => !(sf && sf.isBlocked(c.user_id))).map(c => { const t = new Date(c.at).getTime();
-      return `<div class="cm">${face(c.user_id, c.name, c.avatar_at)}<div class="grow" style="min-width:0"><div class="xs muted"><b>${esc(c.name)}</b>${c.me ? ' (you)' : ''} · ${A.fmtDate(t)}, ${A.fmtClock(t)}</div><div class="small cm-b">${esc(clean(c.body))}</div></div>${!c.me && sf ? `<button class="btn icon ghost" data-act="ugcReport" data-k="comment" data-m="${esc(c.id)}" data-u="${esc(c.user_id)}" data-n="${esc(c.name)}" data-b="${esc(String(c.body || '').slice(0, 300))}" aria-label="Report this comment">⚑</button>` : ''}${c.can_delete ? `<button class="btn icon ghost" data-act="cfCmDel" data-c="${esc(c.id)}" aria-label="Delete this comment">✕</button>` : ''}</div>`; }).join('');
+    const pend = cmt.pend || [];                                                  // 1.62: sent, not confirmed yet: shown at the end, dimmed
+    if (!cmt.list && !pend.length) return A.skel ? A.skel(2) : `<p class="small muted">Loading…</p>`;
+    if (!(cmt.list || []).length && !pend.length) return `<p class="small muted">No comments yet.</p>`;
+    const sf = window.Safety, shown = (cmt.list || []).concat(pend).filter(c => !(sf && sf.isBlocked(c.user_id)) && !cmGone.has(c.id));
+    if (!shown.length) return `<p class="small muted">No comments yet.</p>`;
+    return shown.map(c => { const t = new Date(c.at).getTime();
+      return `<div class="cm${c.pending ? ' pending' : ''}">${face(c.user_id, c.name, c.avatar_at)}<div class="grow" style="min-width:0"><div class="xs muted"><b>${esc(c.name)}</b>${c.me ? ' (you)' : ''} · ${c.pending ? 'sending…' : `${A.fmtDate(t)}, ${A.fmtClock(t)}`}</div><div class="small cm-b">${esc(clean(c.body))}</div></div>${!c.me && sf ? `<button class="btn icon ghost" data-act="ugcReport" data-k="comment" data-m="${esc(c.id)}" data-u="${esc(c.user_id)}" data-n="${esc(c.name)}" data-b="${esc(String(c.body || '').slice(0, 300))}" aria-label="Report this comment">⚑</button>` : ''}${c.can_delete ? `<button class="btn icon ghost" data-act="cfCmDel" data-c="${esc(c.id)}" aria-label="Delete this comment">✕</button>` : ''}</div>`; }).join('');
   }
   const cmPaint = () => { const b = $('#cfCmList'); if (b) { b.innerHTML = cmBody(); b.scrollTop = b.scrollHeight; } };
   function cmSet(p, l) { if (!cmt || cmt.p !== p) return; cmt.list = arr(l); cmt.err = ''; p.comments = cmt.list.length; cmPaint(); }
@@ -27439,43 +30489,86 @@ try {
       () => { cmt = null; if (onClub()) A.rerender(); });
     C.clubs.mealComments(p.id).then(l => cmSet(p, l)).catch(e => { if (cmt && cmt.p === p) { cmt.err = say(e); cmPaint(); } });
   };
+  let cmSeq = 0;
   ACT.cfCmSend = async () => {
-    if (!cmt || cmt.busy) return; const p = cmt.p, inp = $('#cfCmIn'), body = ((inp || {}).value || '').trim();
-    if (!body) { showErr('Write something first.'); return; }
-    cmt.busy = true; setBusy('cfCmBtn', true, '…');
-    try { const l = await C.clubs.mealComment(p.id, body); if (cmt && cmt.p === p) { inp.value = ''; cmSet(p, l); } } catch (e) { showErr(say(e)); }
-    if (cmt) cmt.busy = false; setBusy('cfCmBtn', false);
+    if (!cmt) return; const p = cmt.p, inp = $('#cfCmIn'), body = ((inp || {}).value || '').trim();
+    if (!body) { if (!(cmt.pend || []).length) showErr('Write something first.'); return; }
+    // 1.62: paint first: the comment is in the list at once; the server's list replaces it; a refusal puts the words back
+    const me = C.user() || {}, prof = C.profile() || {};
+    const tmp = { id: 'tmp' + (++cmSeq), me: true, pending: true, user_id: me.id, name: prof.name || 'You', body, at: new Date().toISOString() };
+    (cmt.pend || (cmt.pend = [])).push(tmp); inp.value = ''; const eb = $('#authErr'); if (eb) eb.classList.add('hidden'); cmPaint();
+    try { const l = await C.clubs.mealComment(p.id, body); if (cmt && cmt.p === p) { cmt.pend = (cmt.pend || []).filter(x => x !== tmp); cmSet(p, l); } }
+    catch (e) {
+      if (cmt && cmt.p === p) { cmt.pend = (cmt.pend || []).filter(x => x !== tmp); cmPaint(); const back = $('#cfCmIn'); if (back && !back.value) back.value = body; }
+      showErr(say(e));
+    }
   };
-  ACT.cfCmDel = async el => { if (!cmt) return; const p = cmt.p; try { cmSet(p, await C.clubs.mealCommentDelete(el.dataset.c)); } catch (e) { toast(say(e)); } };
+  ACT.cfCmDel = el => {
+    if (!cmt) return; const p = cmt.p, cid = el.dataset.c;
+    window.Motion.later('Comment removed', () => { cmGone.add(cid); cmPaint(); }, () => { cmGone.delete(cid); cmPaint(); },
+      async () => { try { const l = await C.clubs.mealCommentDelete(cid); cmGone.delete(cid); cmSet(p, l); } catch (e) { cmGone.delete(cid); cmPaint(); throw new Error(say(e)); } });
+  };
 
+  // ---- 1.64: who reacted to a shared meal, and who ate it too
+  ACT.cfWho = el => {
+    const d = cur(), k = el.dataset.k, i = +el.dataset.i; if (!d || !CU().whoList) return;
+    if (k === 'day') {
+      const p = d.people[i], m = p && arr(p.meals)[+el.dataset.j]; if (!m) return;
+      const mk = ateOf(curId(), p.user_id, mealKey(m)); if (!mk) return;
+      A.openSheet(`<h2>Ate ${esc(p.name)}’s ${esc(String(m.t || 'meal').toLowerCase())} too</h2>${CU().whoList(mk.too, mk.too_n, false)}<button class="btn block mt12" data-act="closeSheet">Close</button>`);
+      return;
+    }
+    const p = d.posts[i]; if (!p) return;
+    const what = `${p.me ? 'your' : esc(p.name) + '’s'} ${esc(String(p.meal || 'meal').toLowerCase())}`;
+    if (k === 'too') A.openSheet(`<h2>Ate ${what} too</h2>${CU().whoList(p.too, p.too_n, false)}<button class="btn block mt12" data-act="closeSheet">Close</button>`);
+    else A.openSheet(`<h2>Reacted to ${what}</h2>${CU().whoList(p.who, rxTotal(p), true)}<button class="btn block mt12" data-act="closeSheet">Close</button>`);
+  };
   // ---- "I ate this too": a club mate's meal into my own day
   let ate = null;
   function ateSheet() {
-    const MEALS = F() ? F().MEALS : [], kcal = ate.items.reduce((a, x) => a + num(x.k), 0), keep = ate;      // (drawn again after a choice: the sheet before it closes first and would forget this)
-    A.openSheet(`<h2>I ate this too</h2><p class="small muted">${esc(ate.items.map(x => x.n).join(', ').slice(0, 160))} · ${n0(kcal)} kcal. It goes into today, with ${esc(ate.who)}'s numbers; change the amounts after if yours were different.</p>
+    const MEALS = F() ? F().MEALS : [], T = ate.items.reduce((a, x) => { const q = sane(x); a.k += q.k; a.p += q.p; a.c += q.c; a.f += q.f; return a; }, { k: 0, p: 0, c: 0, f: 0 }), keep = ate;      // (drawn again after a choice: the sheet before it closes first and would forget this)
+    A.openSheet(`<h2>I ate this too</h2><p class="small muted">${esc(ate.items.map(x => String(x.n == null ? '' : x.n)).join(', ').slice(0, 160))} · ${n0(T.k)} kcal · protein ${n0(T.p)} g · carbs ${n0(T.c)} g · fat ${n0(T.f)} g. It goes into today, with ${esc(ate.who)}'s numbers; change the amounts after if yours were different.</p>
       <label class="lbl mt12" id="cfAteL">Which meal?</label><div class="chips" role="radiogroup" aria-labelledby="cfAteL" style="flex-wrap:wrap;overflow:visible;margin:0;padding:0">${MEALS.map(m => `<button class="chip ${ate.meal === m[0] ? 'on' : ''}" role="radio" aria-checked="${ate.meal === m[0]}" data-act="cfAteMeal" data-v="${m[0]}">${esc(m[1])}</button>`).join('')}</div>
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="cfAteGo">Add to my day</button></div>`, null, () => { ate = null; });
     ate = keep;
   }
   ACT.cfAte = el => {
     const d = cur(); if (!d || !Cal() || !F()) return;
-    let items = [], who = '', meal = '';
-    if (el.dataset.src === 'post') { const p = d.posts[+el.dataset.i]; if (!p) return; items = arr(p.items); who = p.name; meal = String(p.meal || ''); }
-    else { const p = d.people[+el.dataset.i], m = p && arr(p.meals)[+el.dataset.j]; if (!m) return; items = arr(m.i); who = p.name; meal = String(m.m || m.t || ''); }
+    let items = [], who = '', meal = '', mark = null;
+    if (el.dataset.src === 'post') { const p = d.posts[+el.dataset.i]; if (!p) return; items = arr(p.items); who = p.name; meal = String(p.meal || ''); mark = { post: p.id }; }
+    else { const p = d.people[+el.dataset.i], m = p && arr(p.meals)[+el.dataset.j]; if (!m) return; items = arr(m.i); who = p.name; meal = String(m.m || m.t || ''); mark = { owner: p.user_id, day: dk(theDay()), meal: mealKey(m), club: curId() }; }
     items = items.filter(x => x && (x.n || num(x.k) > 0)); if (!items.length) { toast('There is nothing in that meal'); return; }
     if (window.Use && !window.Use.food()) { toast('Food is hidden on this phone. Settings → I use GymDay for'); return; }
     const MEALS = F().MEALS, byKey = MEALS.find(m => m[0] === meal), byName = MEALS.find(m => m[1].toLowerCase() === meal.toLowerCase());
-    ate = { items, who: who || 'their', meal: (byKey || byName || [F().mealAt ? F().mealAt(Date.now()) : 'l'])[0] };
+    ate = { items, who: who || 'their', meal: (byKey || byName || [F().mealAt ? F().mealAt(Date.now()) : 'l'])[0], mark };
     ateSheet();
   };
   ACT.cfAteMeal = el => { if (!ate) return; ate.meal = el.dataset.v; ateSheet(); };
   ACT.cfAteGo = () => {
     if (!ate) return; const a = ate, t0 = today0(), t = F().stampMeal ? F().stampMeal(a.meal, t0) : Date.now(), made = [];
-    a.items.forEach((x, i) => { made.push(Cal().addFood({ name: String(x.n || 'Food'), kcal: num(x.k), p: num(x.p), c: num(x.c), f: num(x.f), fib: num(x.fib), per: x.a ? String(x.a) : '', meal: a.meal, src: 'club', t: t + i })); });
+    a.items.forEach((x, i) => { const q = sane(x); made.push(Cal().addFood({ name: String(x.n || 'Food').slice(0, 80), kcal: q.k, p: q.p, c: q.c, f: q.f, fib: q.fib, per: x.a ? String(x.a).slice(0, 40) : '', meal: a.meal, src: 'club', t: t + i })); });
     const kcal = made.reduce((s, e) => s + num(e.kcal), 0), nm = (F().MEALS.find(m => m[0] === a.meal) || ['', 'your day'])[1].toLowerCase();
     ate = null; A.closeSheet();
-    undoToast(`Added to ${nm}: ${n0(kcal)} kcal`, () => { const D = S.data; made.forEach(e => { const i = D.food.indexOf(e); if (i >= 0) D.food.splice(i, 1); }); S.save(true); A.rerender(); });
+    markAte(a.mark, true);          // 1.64 (server v1.20): club mates see who ate it too
+    undoToast(`Added to ${nm}: ${n0(kcal)} kcal`, () => { const D = S.data; made.forEach(e => { const i = D.food.indexOf(e); if (i >= 0) D.food.splice(i, 1); }); S.save(true); markAte(a.mark, false); A.rerender(); });
   };
+  // 1.64: keep "I ate this too" on the server (and take it back with Undo); the answer brings the faces. A server before v1.20, or a
+  // meal no longer shared: the food is in the day all the same, and nothing else is said
+  function markAte(mark, on) {
+    if (!mark || ateOld || window.__v164 === false || !C.clubs.mealAte || !C.signedIn()) return;
+    C.clubs.mealAte(mark.post, mark.owner, mark.day, mark.meal, on).then(r => {
+      if (!r || typeof r !== 'object') return;
+      if (mark.post) {
+        const d = cur(), i = d ? d.posts.findIndex(x => x.id === mark.post) : -1; if (i < 0) return; const p = d.posts[i];
+        if (Array.isArray(r.too)) { p.too = r.too; p.too_n = +r.too_n || 0; p.too_me = !!r.too_me; }
+        if (Array.isArray(r.who)) p.who = r.who;
+        const box = $('#cftoo' + i); if (box) box.innerHTML = tooHtml(p, i);
+      } else if (mark.club) {
+        const k = `${mark.club}|${mark.day}`; ateMarks[k] = ateMarks[k] || {}; ateMarks[k][mark.owner + '|' + mark.meal] = r;
+        if (onClub(mark.club)) soft();
+      }
+    }).catch(e => { if (e && (e.code === 'PGRST202' || e.status === 404)) ateOld = true; });
+  }
 
   // ---- Challenges
   const RULES = {
@@ -27502,22 +30595,42 @@ try {
       ${ppl.length > 6 ? `<div class="xs dim mt4">and ${ppl.length - 6} more</div>` : ''}
       ${d.me.food !== 'all' ? `<p class="xs dim mt8">You're not in this challenge: you don't share your food.</p>` : !own && !soon && !over && ch.rule === 'protein' && !mine ? `<p class="xs dim mt8">Your protein target comes from your food target (Food tab), or from your weight.</p>` : ''}</div>`;
   }
+  // 1.63 (spec 5): while no food challenge is running, "This week's idea": one of three ready-made ones, a different one each week.
+  // "Use it" opens the new-challenge sheet with that kind picked; nothing starts until Start challenge. Nothing here is about eating less.
+  const IDEAS = [
+    ['protein', 'Reach your protein on 4 days', 'Counts by itself on each day you reach your own protein target.'],
+    ['log', 'Log your food every day', 'Counts by itself on each day you log your food.'],
+    ['healthy', 'Eat well on 4 days', 'Counts by itself on each day your food passes the Healthy check.'],
+  ];
+  const ideaNo = () => Math.floor(weekStart(0) / 604800000) % 3;
+  function ideaCard(running) {
+    if (window.__v163 === false || running > 0) return '';
+    const it = IDEAS[ideaNo()];
+    return `<div class="card idea163 mt12" data-idea="${it[0]}"><div class="k2">This week's idea</div><div class="title mt4">${esc(it[1])}</div>
+      <div class="small muted mt4">${esc(it[2])} It runs for a week.</div>
+      <button class="btn primary block mt12" data-act="cfChIdea" data-v="${it[0]}" aria-label="Use it, this week's idea">Use it</button></div>`;
+  }
   function challengesHtml(id, d) {
     const list = d.challenges, running = list.filter(ch => keyT(ch.end) >= today0()).length;
     let h = list.length ? list.map((ch, i) => challengeCard(ch, i, d)).join('')
       : `<div class="empty cf-empty"><div class="big">🥗</div><h2>No food challenge yet</h2><p>Start one with your club: log your food every day for a week, hit your protein, or make up your own.</p></div>`;
+    h += ideaCard(running);
     h += `<button class="btn ${list.length ? '' : 'primary '}block mt12" data-act="cfChNew" ${running >= 3 ? 'disabled' : ''}>+ New food challenge</button>`;
     if (running >= 3) h += `<p class="xs dim mt8">A club runs 3 food challenges at most. End one to start another.</p>`;
     h += `<p class="xs dim mt12">Challenges count days, never how little anyone ate.</p>`;
     return h;
   }
   let nc = null;
+  // 1.64 (1.62's 8 on this form): two steps joined by a line, what the challenge is and then when it runs; window.__v164 === false keeps
+  // the one sheet. nc.step: 0 or 1.
+  const NCSTEP = ['What', 'When'];
   function ncSheet() {
+    if (window.__v164 !== false) { ncSteps(); return; }
     const keep = nc;
     const opt = (v, r) => `<div class="opt ${nc.rule === v ? 'on' : ''}" data-act="cfChRule" data-v="${v}" role="radio" aria-checked="${nc.rule === v}" tabindex="0"><div class="rd"></div><div class="grow"><div class="title">${r[0]}</div><div class="small muted mt4">${esc(r[1])}</div></div></div>`;
     const chip = (act, v, t, on) => `<button class="chip ${on ? 'on' : ''}" role="radio" aria-checked="${!!on}" data-act="${act}" data-v="${v}">${t}</button>`;
     A.openSheet(`<h2>New food challenge</h2><div role="radiogroup" aria-label="Kind of challenge">${Object.keys(RULES).map(k => opt(k, RULES[k])).join('')}</div>
-      ${nc.rule === 'own' ? `<div class="field mt12"><label class="lbl" for="cfChTitle">Name it</label><input class="input" id="cfChTitle" maxlength="60" value="${esc(nc.title)}" placeholder="e.g. Fruit every day" enterkeyhint="done" autocomplete="off"></div>` : ''}
+      ${nc.rule === 'own' ? `<div class="mt12">${A.fl({ id: 'cfChTitle', label: 'Name it', value: nc.title, ph: 'e.g. Fruit every day', attrs: 'maxlength="60" enterkeyhint="done" autocomplete="off"' })}</div>` : ''}
       <label class="lbl mt12" id="cfChLenL">How long?</label><div class="chips cf-chips" role="radiogroup" aria-labelledby="cfChLenL">${[3, 7, 14, 30].map(n => chip('cfChLen', n, n === 7 ? 'A week' : n + ' days', nc.days === n)).join('')}</div>
       <label class="lbl mt8" id="cfChStL">Starts</label><div class="chips cf-chips" role="radiogroup" aria-labelledby="cfChStL">${chip('cfChStart', 0, 'Today', nc.start === 0)}${chip('cfChStart', 1, 'Tomorrow', nc.start === 1)}</div>
       <p class="xs dim mt8">Only club mates who share their food are counted.</p>
@@ -27526,10 +30639,48 @@ try {
       null, () => { nc = null; });
     nc = keep;
   }
+  function ncSteps() {
+    const keep = nc, st = nc.step === 1 ? 1 : 0;
+    const opt = (v, r) => `<div class="opt ${nc.rule === v ? 'on' : ''}" data-act="cfChRule" data-v="${v}" role="radio" aria-checked="${nc.rule === v}" tabindex="0"><div class="rd"></div><div class="grow"><div class="title">${r[0]}</div><div class="small muted mt4">${esc(r[1])}</div></div></div>`;
+    const chip = (act, v, t, on) => `<button class="chip ${on ? 'on' : ''}" role="radio" aria-checked="${!!on}" data-act="${act}" data-v="${v}">${t}</button>`;
+    const head = `<h2>New food challenge</h2>${A.steps162 ? A.steps162('foodch', st, 2, NCSTEP) : ''}`;
+    if (st === 0) {
+      A.openSheet(`${head}<div role="radiogroup" aria-label="Kind of challenge">${Object.keys(RULES).map(k => opt(k, RULES[k])).join('')}</div>
+        ${nc.rule === 'own' ? `<div class="mt12">${A.fl({ id: 'cfChTitle', label: 'Name it', value: nc.title, ph: 'e.g. Fruit every day', attrs: 'maxlength="60" enterkeyhint="done" autocomplete="off"' })}</div>` : ''}
+        <div class="auth-err hidden" id="authErr"></div>
+        <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="cfChNext" data-act="cfChNext">Next</button></div>`,
+        null, () => { nc = null; });
+    } else {
+      const title = nc.rule === 'own' ? clean(String(nc.title || '').replace(/\s+/g, ' ').trim()) : RULES[nc.rule][0];
+      A.openSheet(`${head}<div class="ch164-sum"><div class="small"><b>${esc(title)}</b></div><div class="xs muted">${esc(RULES[nc.rule][1])}</div></div>
+        <label class="lbl mt12" id="cfChLenL">How long?</label><div class="chips cf-chips" role="radiogroup" aria-labelledby="cfChLenL">${[3, 7, 14, 30].map(n => chip('cfChLen', n, n === 7 ? 'A week' : n + ' days', nc.days === n)).join('')}</div>
+        <label class="lbl mt8" id="cfChStL">Starts</label><div class="chips cf-chips" role="radiogroup" aria-labelledby="cfChStL">${chip('cfChStart', 0, 'Today', nc.start === 0)}${chip('cfChStart', 1, 'Tomorrow', nc.start === 1)}</div>
+        <p class="xs dim mt8">Only club mates who share their food are counted.</p>
+        <div class="auth-err hidden" id="authErr"></div>
+        <div class="row mt16"><button class="btn grow" data-act="cfChBack">Back</button><button class="btn primary grow" id="cfChGo" data-act="cfChGo">Start challenge</button></div>`,
+        null, () => { nc = null; });
+    }
+    nc = keep;
+  }
+  // the name of your own challenge is checked before the second step
+  function ncTitleBad() {
+    if (nc.rule !== 'own') return '';
+    const title = clean(String(nc.title || '').replace(/\s+/g, ' ').trim());
+    if (!title) return 'Give the challenge a name.';
+    if (BAD_TITLE.test(title)) return 'Food challenges are about eating well, not eating less. Word it another way, or pick a ready-made one.';
+    return '';
+  }
+  ACT.cfChNext = () => { if (!nc) return; ncKeep(); const bad = ncTitleBad(); if (bad) { A.fieldErr('cfChTitle', bad); return; } nc.step = 1; ncSheet(); };
+  ACT.cfChBack = () => { if (!nc) return; nc.step = 0; ncSheet(); if (nc && nc.rule === 'own') { const t = $('#cfChTitle'); if (t) t.focus(); } };
   const ncKeep = () => { const t = $('#cfChTitle'); if (t && nc) nc.title = t.value; };
   ACT.cfChNew = () => {
     if (!sharing()) { ask(() => ACT.cfChNew()); return; }
-    nc = { rule: 'log', title: '', days: 7, start: 0 }; ncSheet();
+    nc = { rule: 'log', title: '', days: 7, start: 0, step: 0 }; if (A.stepsEnd162) A.stepsEnd162('foodch'); ncSheet();
+  };
+  ACT.cfChIdea = el => {
+    const k = el && el.dataset ? el.dataset.v : ''; if (!RULES[k] || k === 'own') return;
+    if (!sharing()) { ask(() => ACT.cfChIdea({ dataset: { v: k } })); return; }
+    nc = { rule: k, title: '', days: 7, start: 0, step: 0 }; if (A.stepsEnd162) A.stepsEnd162('foodch'); ncSheet();
   };
   ACT.cfChRule = el => { if (!nc) return; ncKeep(); nc.rule = el.dataset.v; ncSheet(); if (nc.rule === 'own') { const t = $('#cfChTitle'); if (t) t.focus(); } };
   ACT.cfChLen = el => { if (!nc) return; ncKeep(); nc.days = +el.dataset.v || 7; ncSheet(); };
@@ -27537,8 +30688,8 @@ try {
   ACT.cfChGo = async () => {
     if (!nc) return; ncKeep(); const id = curId(); if (!id) return;
     const title = nc.rule === 'own' ? clean(nc.title.replace(/\s+/g, ' ').trim()) : RULES[nc.rule][0];
-    if (!title) { showErr('Give the challenge a name.'); return; }
-    if (BAD_TITLE.test(title)) { showErr('Food challenges are about eating well, not eating less. Word it another way, or pick a ready-made one.'); return; }
+    if (!title) { A.fieldErr('cfChTitle', 'Give the challenge a name.'); return; }
+    if (BAD_TITLE.test(title)) { A.fieldErr('cfChTitle', 'Food challenges are about eating well, not eating less. Word it another way, or pick a ready-made one.'); return; }
     setBusy('cfChGo', true, 'Starting…');
     try { await C.clubs.foodChallengeNew(id, title, nc.rule, nc.days, dk(addDays(today0(), nc.start))); }
     catch (e) { setBusy('cfChGo', false); showErr(say(e)); return; }
@@ -27556,13 +30707,14 @@ try {
   };
   ACT.cfTick = async el => {
     const d = cur(), ch = d && d.challenges[+el.dataset.i]; if (!ch || ch.busy) return;
-    const k = dk(today0()), was = arr(ch.ticked).indexOf(k) >= 0; ch.busy = true; el.disabled = true;
-    try {
-      await C.clubs.foodTick(ch.id, k, !was);
-      ch.ticked = was ? arr(ch.ticked).filter(x => x !== k) : arr(ch.ticked).concat([k]);
-      const me = arr(ch.people).find(x => x.me); if (me) me.value = Math.max(0, (+me.value || 0) + (was ? -1 : 1));
-      toast(was ? 'Taken off' : 'Ticked for today');
-    } catch (e) { toast(say(e)); }
+    const k = dk(today0()), was = arr(ch.ticked).indexOf(k) >= 0; ch.busy = true;
+    // 1.62: paint first: the tick (and my count) change at once; a refusal puts them back
+    const mine = () => arr(ch.people).find(x => x.me), wasT = arr(ch.ticked).slice(), wasV = mine() ? +mine().value || 0 : 0;
+    ch.ticked = was ? wasT.filter(x => x !== k) : wasT.concat([k]);
+    if (mine()) mine().value = Math.max(0, wasV + (was ? -1 : 1));
+    A.rerender();
+    try { await C.clubs.foodTick(ch.id, k, !was); toast(was ? 'Taken off' : 'Ticked for today'); }
+    catch (e) { ch.ticked = wasT; if (mine()) mine().value = wasV; fail(e, () => ACT.cfTick(el)); }
     ch.busy = false; if (cur() === d) A.rerender(); reload(curId());
   };
 
@@ -27614,10 +30766,10 @@ try {
       <div class="cf-shot" id="cfShot">${sh.photo ? `<img src="${esc(sh.photo)}" alt="The photo you chose"><button class="btn sm cf-shot-x" data-act="cfShPicNo">Remove photo</button>`
         : `<div class="xs muted">A photo, if you like</div><div class="row mt8" style="gap:8px"><button class="btn grow" data-act="cfShPic" data-cam="1">${ICO.cam}<span>Take a photo</span></button><button class="btn grow" data-act="cfShPic">${ICO.pic}<span>Choose one</span></button></div>`}</div>
       <div class="card cf-meal mt12">${sh.items.map(itemRow).join('')}${macChips(tot.k, tot.p, tot.c, tot.f)}</div>
-      <div class="field mt12"><label class="lbl" for="cfShNote">Say something (if you like)</label><input class="input" id="cfShNote" maxlength="140" value="${esc(sh.note)}" placeholder="e.g. Home food after the gym" enterkeyhint="done" autocomplete="off"></div>
+      <div class="mt12">${A.fl({ id: 'cfShNote', label: 'Say something (optional)', value: sh.note, ph: 'e.g. Home food after the gym', attrs: 'maxlength="140" enterkeyhint="done" autocomplete="off"' })}</div>
       <p class="xs dim">Everyone in your clubs sees this meal with its numbers${sh.photo ? ', the photo' : ''} and what you write. You can take it down.</p>
       <div class="auth-err hidden" id="authErr"></div>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="cfShGo" data-act="cfShGo">Share</button></div>`,
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="cfShGo" data-act="cfShGo"${A.tok}>Share</button></div>`,
       null, () => { sh = null; });
     sh = keep;
   }
@@ -27663,7 +30815,7 @@ try {
   const shareBtn = (meal, name, n) => (n > 0 && canShare() ? `<button class="ib kc-share" data-act="cfShare" data-meal="${esc(meal)}" aria-label="Share ${esc(String(name).toLowerCase())} with my clubs">${ICO.share}</button>` : '');
   const menuRow = (meal, n) => (n > 0 && canShare() ? `<div class="list-item tap" data-act="cfShare" data-meal="${esc(meal)}"><div class="grow"><div class="small" style="font-weight:600">Share with my clubs</div><div class="xs muted">club mates see this meal; add a photo if you like</div></div><div class="accent">›</div></div>` : '');
 
-  window.ClubFood = { html, mount, leave, reload, ask, accountRow, shareBtn, menuRow, on: sharing, tab: () => tab };
+  window.ClubFood = { html, mount, leave, reload, forget, ask, accountRow, shareBtn, menuRow, on: sharing, tab: () => tab };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== sharedays.js ==== */
@@ -27729,9 +30881,10 @@ try {
 
   // ------------------------------------------------------------------ 1. which days
   let pick = new Set(), ctx = { club: null };
+  const SDSTEP = ['Pick days', 'How to share', 'Who gets them'];          // 1.62 (8): the steps joined by a line
   function pickHtml() {
     const all = shareable(), n = pick.size;
-    return `<h2>Share days</h2><p class="muted mb12">Pick the days to share. They go with their exercises, sets and reps, never your weights.</p>
+    return `<h2>Share days</h2>${A.steps162 ? A.steps162('sd', 0, 3, SDSTEP) : ''}<p class="muted mb12">Pick the days to share. They go with their exercises, sets and reps, never your weights.</p>
       <div class="row mb8"><span class="grow small muted" id="sdCount">${n} of ${all.length} picked</span><button class="btn sm" data-act="sdAll" id="sdAllBtn">${n === all.length ? 'None' : 'All'}</button></div>
       <div>${all.map(d => tickHtml('sdTick', 'id', d.id, pick.has(d.id), `<div class="grow" style="min-width:0"><div style="font-weight:600" class="ellipsis">${esc(d.name)}</div><div class="xs muted">${plural(d.items.length, 'exercise')}</div></div>`)).join('')}</div>
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="sdNext" id="sdNextBtn" ${n ? '' : 'disabled'}>Next</button></div>
@@ -27777,7 +30930,7 @@ try {
   }
   function howHtml() {
     const n = pick.size, on = signed(), it = n === 1 ? 'it' : 'them';
-    return `<h2>Share ${plural(n, 'day')}</h2><p class="small muted mb12 clamp2">${esc(pickedNames().join(', '))}</p>
+    return `<h2>Share ${plural(n, 'day')}</h2>${A.steps162 ? A.steps162('sd', 1, 3, SDSTEP) : ''}<p class="small muted mb12 clamp2">${esc(pickedNames().join(', '))}</p>
       ${on ? '' : `<p class="small mb12">To share, sign in first: Settings → Account.</p>`}
       <div class="menu sd-how">
         <button class="btn block" data-act="sdPeople" ${on ? '' : 'disabled'}>${two('👥', 'Send to club mates', `They get ${it} the next time they open GymDay`)}</button>
@@ -27798,13 +30951,13 @@ try {
   const sendLabel = n => (n ? 'Send to ' + people_(n) : 'Send');
   function peopleHtml() {
     const n = sel.size;
-    return `<h2>Send to club mates</h2><p class="small muted mb12">Pick who gets ${plural(pick.size, 'day')}. ${pick.size === 1 ? 'It shows' : 'They show'} up for them the next time they open GymDay.</p>
+    return `<h2>Send to club mates</h2>${A.steps162 ? A.steps162('sd', 2, 3, SDSTEP) : ''}<p class="small muted mb12">Pick who gets ${plural(pick.size, 'day')}. ${pick.size === 1 ? 'It shows' : 'They show'} up for them the next time they open GymDay.</p>
       <div>${people.map(p => tickHtml('sdPerson', 'id', p.id, sel.has(p.id), `${av(p.name)}<div class="grow" style="min-width:0"><div style="font-weight:600" class="ellipsis">${esc(p.name)}</div><div class="xs muted ellipsis">${esc((p.clubs || []).join(' · '))}</div></div>`)).join('')}</div>
       <div class="auth-err hidden" id="authErr"></div>
       <div class="row mt16"><button class="btn grow" data-act="sdNext">Back</button><button class="btn primary grow" data-act="sdSend" id="sdSendBtn" ${n ? '' : 'disabled'}>${sendLabel(n)}</button></div>`;
   }
   ACT.sdPeople = async () => {
-    A.openSheet(`<h2>Send to club mates</h2><p class="muted">Loading your clubs…</p>`);
+    A.openSheet(`<h2>Send to club mates</h2>${A.skel(3)}`);
     try { people = (await C.days.people()) || []; }
     catch (e) {
       if (oldServer(e)) return oldSheet();
@@ -27845,7 +30998,7 @@ try {
   }
   function linkHtml() {
     const l = lastLink;
-    return `<h2>Link ready</h2><p class="muted">Anyone with the link can add ${l.n === 1 ? 'the day' : 'the ' + l.n + ' days'} to their GymDay. The code works too, under <b>Add shared days</b> below your days:</p>
+    return `<h2>Link ready</h2>${A.steps162 ? A.steps162('sd', 2, 3, SDSTEP) : ''}<p class="muted">Anyone with the link can add ${l.n === 1 ? 'the day' : 'the ' + l.n + ' days'} to their GymDay. The code works too, under <b>Add shared days</b> below your days:</p>
       <div class="codebox" id="sdCodeBox" style="font-size:calc(26px * var(--fsl));letter-spacing:3px;overflow-wrap:anywhere">${esc(showCode(l.code))}</div>
       <button class="btn primary block" data-act="sdLinkShare">Share the link</button>
       <button class="btn block mt8" data-act="sdLinkCopy">Copy the link</button>
@@ -27873,7 +31026,7 @@ try {
   // --- a club's Days tab (the older way, now several days at once)
   ACT.sdClubPick = () => {
     const cl = clubsNow();
-    A.openSheet(`<h2>Post to a club</h2><p class="small muted mb12">Everyone in the club sees ${pick.size === 1 ? 'the day' : 'the days'} on its Days tab and can copy ${pick.size === 1 ? 'it' : 'them'}.</p>
+    A.openSheet(`<h2>Post to a club</h2>${A.steps162 ? A.steps162('sd', 2, 3, SDSTEP) : ''}<p class="small muted mb12">Everyone in the club sees ${pick.size === 1 ? 'the day' : 'the days'} on its Days tab and can copy ${pick.size === 1 ? 'it' : 'them'}.</p>
       <div class="menu">${cl.map(c => `<button class="btn block" data-act="sdClub" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
       <div class="auth-err hidden" id="authErr"></div><div class="row mt12"><button class="btn grow" data-act="sdNext">Back</button></div>`);
   };
@@ -27891,20 +31044,21 @@ try {
   // --- links I made
   const when = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   ACT.sdMine = async () => {
-    A.openSheet(`<h2>Links you’ve shared</h2><p class="muted">Loading…</p>`);
+    A.openSheet(`<h2>Links you’ve shared</h2>${A.skel(3)}`);
     let l;
     try { l = (await C.days.mine()) || []; }
     catch (e) { if (oldServer(e)) return oldSheet(); A.openSheet(`<h2>Links you’ve shared</h2><p class="muted">${esc(e.message)}</p><div class="row mt16"><button class="btn grow" data-act="sdBack">Back</button></div>`); return; }
     A.openSheet(`<h2>Links you’ve shared</h2>${l.length ? `<p class="small muted mb8">A stopped link no longer opens, and people who haven’t added the days yet no longer see them.</p>` : `<p class="muted">None yet.</p>`}
-      ${l.map(x => `<div class="list-item"><div class="grow" style="min-width:0"><div style="font-weight:600" class="ellipsis">${esc((x.names || []).join(', '))}</div>
+      ${l.map(x => `<div class="list-item sl162"><div class="grow" style="min-width:0"><div style="font-weight:600" class="ellipsis">${esc((x.names || []).join(', '))}</div>
         <div class="xs muted">${when(x.at)} · ${x.to ? `sent to ${people_(x.to)} · added by ${x.added}` : 'a link'}${x.stopped ? ' · stopped' : ''}</div></div>
         ${x.stopped ? '' : `<button class="btn sm" data-act="sdStop" data-code="${esc(x.code)}">Stop</button>`}</div>`).join('')}
       <div class="row mt16"><button class="btn grow" data-act="sdBack">Back</button></div>`);
   };
-  ACT.sdStop = async el => {
-    el.disabled = true;
-    try { await C.days.stop(el.dataset.code); toast('Stopped. The link no longer opens.'); ACT.sdMine(); }
-    catch (e) { el.disabled = false; toast(e.message); }
+  // 1.62 (12): stopping a link: the row goes at once with an Undo; the server is told when the Undo is over, and the link stops then
+  ACT.sdStop = el => {
+    const code = el.dataset.code, row = el.closest('.list-item'), sheetHas = () => !!document.querySelector('#sheet [data-act="sdStop"]');
+    window.Motion.later('Link stopped', () => { if (row) row.style.display = 'none'; }, () => { if (row) row.style.display = ''; },
+      async () => { try { await C.days.stop(code); } catch (e) { if (row) row.style.display = ''; throw e; } if (sheetHas()) ACT.sdMine(); });
   };
 
   // ------------------------------------------------------------------ receiving
@@ -27944,8 +31098,11 @@ try {
     if (nm) { const hit = S.allExercises().find(e => String(e.name || '').trim().toLowerCase() === nm); if (hit) return hit.id; }
     const cx = it.cx; if (!cx || !cx.name) return null;
     const g = (S.GROUPS || []).includes(cx.group) ? cx.group : 'Core';
-    const ex = { id: 'c-' + S.uid(), name: cut(String(cx.name).trim(), 60), group: g, primary: Array.isArray(cx.primary) && cx.primary.length ? cx.primary.slice(0, 8).map(String) : [g],
-      secondary: Array.isArray(cx.secondary) ? cx.secondary.slice(0, 8).map(String) : [], equip: (S.EQUIP || []).includes(cx.equip) ? cx.equip : 'Other', tip: '', mine: true,
+    // 1.62 (A4): only muscle names GymDay knows (what was sent is someone else's text)
+    const known = m => typeof m === 'string' && m.length <= 40 && !!(window.BodyFig && window.BodyFig.areasOf(m).length), mus = a => (Array.isArray(a) ? a : []).filter(known).slice(0, 8);
+    const prim = mus(cx.primary);
+    const ex = { id: 'c-' + S.uid(), name: cut(String(cx.name).trim(), 60), group: g, primary: prim.length ? prim : [g],
+      secondary: mus(cx.secondary), equip: (S.EQUIP || []).includes(cx.equip) ? cx.equip : 'Other', tip: '', mine: true,
       track: ['weight', 'bw', 'time'].includes(cx.track) ? cx.track : 'weight', alt: [], img: [], steps: [] };
     D.customEx.push(ex); made.push(ex.id); return ex.id;
   }
@@ -28214,7 +31371,7 @@ try {
   document.addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
     const el = e.target; if (!el || !el.getAttribute || NATIVE.test(el.tagName.toUpperCase())) return;
-    if (el.getAttribute('role') !== 'button') return;
+    const role = el.getAttribute('role'); if (role !== 'button' && role !== 'link') return;          // 1.62: a link made of words (the Terms line on the sign-in screen)
     e.preventDefault(); el.click();
   });
 
@@ -28641,7 +31798,12 @@ try {
     let row = b; while (row.parentElement && row.parentElement !== p) row = row.parentElement;
     if (row === b || row.querySelector('input, textarea, select, .kc-list, .list-item')) return;
     const kids = [...p.children].filter(c => c.offsetParent !== null && !c.classList.contains('handle'));
-    if (kids[kids.length - 1] === row) row.classList.add('stick133');
+    if (kids[kids.length - 1] === row) {
+      row.classList.add('stick133');
+      // 1.62: the room kept above the pinned row follows its real height (two lines of button text at big text are taller)
+      const set = () => p.style.setProperty('--stick-h', Math.ceil(row.getBoundingClientRect().height) + 'px');
+      set(); if (window.ResizeObserver) new ResizeObserver(set).observe(row);
+    }
   }
 
   // ---------------------------------------------------------------- (32) what you typed is kept if a sheet is closed by mistake
@@ -28731,6 +31893,9 @@ try {
 
   // ---------------------------------------------------------------- (31) while waiting: grey placeholder rows that shimmer, not a blank
   A.skel = (n, cls) => `<div class="skel133${cls ? ' ' + cls : ''}" aria-busy="true" aria-label="Loading">${Array.from({ length: n || 3 }, (_, i) => `<div class="skel-row"><span class="skel-dot"></span><span class="skel-line" style="width:${[72, 54, 64, 48][i % 4]}%"></span></div>`).join('')}</div>`;
+  // 1.62: while the AI reads something (a photo, a label, a screenshot, the web): what is happening in words, with the small print
+  // under it, and grey shapes where the answer will come, instead of a spinner. `text` and `sub` are written by the app (already escaped).
+  A.aiWait = (text, sub) => `<div class="aiw" role="status" aria-live="polite"><div class="aiw-t">${text}</div>${sub ? `<div class="xs dim mt4">${sub}</div>` : ''}${A.skel(2)}</div>`;
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== tidy.js ==== */
@@ -28874,11 +32039,18 @@ try {
   // ---------------- the chat ----------------
   let chat = null;          // { turns: [{ q, a, err, cards: [{ id, add }] }], busy, pend }
   const today = () => new Date().toISOString().slice(0, 10);
-  const left = () => (M.askLeft && M.askLeft.d === today() && M.askLeft.n != null ? M.askLeft.n : 30);
+  const freeDay = () => !!(M.askLeft && M.askLeft.d === today() && M.askLeft.free);          // 1.63: an account with no daily limit (the server says so)
+  const left = () => (freeDay() ? 30 : M.askLeft && M.askLeft.d === today() && M.askLeft.n != null ? M.askLeft.n : 30);
   const online = () => navigator.onLine !== false;
   const signed = () => !!window.__askAi || !!(window.Cloud && window.Cloud.configured && window.Cloud.signedIn && window.Cloud.signedIn());
   const agreed = () => !!st().askOk || (!!window.__askAi && window.__askFirst !== true);          // (tests: __askFirst shows "Before you ask")
   const call = body => (window.__askAi ? Promise.resolve().then(() => window.__askAi(body)) : window.Cloud.ask(body));
+  // 1.63 (spec 10): Ask looks through the whole log. The person allows it once (askLook, through Store.setPerm; 0 = not now). Without
+  // it the app never sends `can`. Tests that stand the AI in (__askAi) have it allowed unless they say __askLookFirst.
+  const V163 = () => window.__v163 !== false;
+  const lookAllowed = () => !!st().askLook || (!!window.__askAi && st().askLook == null && window.__askLookFirst !== true);
+  const canLook = () => V163() && !!window.AskLook && lookAllowed();
+  const lookAsk = () => V163() && !!window.AskLook && agreed() && st().askLook == null && !lookAllowed();          // asked once, at the first question after the update, of people who had already allowed Ask
   const ICON = `<svg class="ask-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.1 7.5L3 21l1.9-5.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9 9.5v4M12 8v7M15 9.5v4"/></svg>`;
   const starters = () => {
     const by = {}; for (const s of (D.sessions || []).slice(-30)) for (const it of s.items || []) by[it.ex] = (by[it.ex] || 0) + 1;
@@ -28895,9 +32067,9 @@ try {
   function turnHtml(t, i, last) {
     let h = `<div class="ask-q"><span>${esc(t.q)}</span></div>`;
     if (t.err) return h + `<div class="ask-err" role="status"><div class="ask-et">${esc(t.err.t)}</div><div class="small muted">${esc(t.err.m)}</div>${t.err.retry ? `<button class="btn sm mt8" data-act="askRetry">Try again</button>` : ''}${t.err.go ? `<button class="btn sm mt8" data-act="setGo" data-p="account">Open Account</button>` : ''}</div>`;
-    if (!t.a) return h + `<div class="ask-think" role="status"><span class="ask-dots" aria-hidden="true"><i></i><i></i><i></i></span><div><div class="ask-et">Thinking</div><div class="small muted">Looking through your GymDay data.</div></div></div>`;
+    if (!t.a) return h + `<div class="ask-think" role="status"><span class="ask-dots" aria-hidden="true"><i></i><i></i><i></i></span><div><div class="ask-et">${t.look ? 'Looking through your whole log' : 'Thinking'}</div><div class="small muted">${t.look ? 'Working out the numbers on this phone.' : 'Looking through your GymDay data.'}</div></div></div>`;
     const a = t.a;
-    h += `<div class="ask-a"><p class="ask-t">${esc(a.answer)}</p>${a.points.length ? `<ul class="ask-pts">${a.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}${a.next ? `<p class="ask-next"><b>Next:</b> ${esc(a.next)}</p>` : ''}
+    h += `<div class="ask-a"><p class="ask-t">${esc(a.answer)}</p>${a.points.length ? `<ul class="ask-pts">${a.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}${a.next ? `<p class="ask-next"><b>Next:</b> ${esc(a.next)}</p>` : ''}${t.looked && t.looked.length ? `<div class="ask-looked">${t.looked.map(l => `<div class="xs dim">Looked up: ${esc(l)}</div>`).join('')}</div>` : ''}
       ${t.cards.map((c, ci) => cardHtml(c, i, ci)).join('')}
       ${last && a.chips.length ? `<div class="ask-chips" role="group" aria-label="Follow-up questions">${a.chips.map(c => `<button class="chip" data-act="askQ" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
       ${window.Safety && window.Safety.aiLink ? window.Safety.aiLink('Ask', t.q + ' → ' + a.answer) : ''}</div>`;
@@ -28905,14 +32077,18 @@ try {
   }
   function bodyHtml() {
     if (!signed()) return `<div class="ask-empty"><div class="ask-big">${ICON}</div><h3>Sign in to ask</h3><p class="small muted">Ask uses the AI service of your GymDay account. Sign in on Settings → Account, then ask here.</p><button class="btn primary mt12" data-act="setGo" data-p="account">Open Account</button></div>`;
+    if (chat.pend != null && chat.lookAsk && agreed()) return `<div class="ask-agree" id="askAgree"><h3>One more thing GymDay sends</h3><p class="small mt8">For some questions, like “how many leg days did I do in November?”, GymDay works the answer out on your phone from your whole log and sends the <b>result</b> to GymDay's server, which asks <b>Claude, an AI made by Anthropic</b>.</p>
+      <ul class="small mt8 ai-ask-l"><li>What goes is the result of a lookup: counts, totals, averages, dates, the names of your exercises, days and foods, and up to 20 entries from your log (for example the sets of one exercise, or your weigh-ins, sleep or steps, some of which may come from Health Connect or Apple Health). Never your whole log. No name, e-mail or photos.</li><li>It is used only to answer you. GymDay's server doesn't keep it, and the chat is cleared when you close it.</li></ul>
+      <p class="xs dim mt8">You can change this any time in Settings → More features. <span class="accent" role="button" tabindex="0" data-act="privacyOpen">Privacy policy</span></p>
+      <div class="row mt16"><button class="btn grow" data-act="askLookNo">Not now</button><button class="btn primary grow" data-act="askLookYes"${A.tok}>Allow</button></div></div>`;
     if (chat.pend != null && !agreed()) return `<div class="ask-agree" id="askAgree"><h3>Before you ask</h3><p class="small mt8">To answer, GymDay sends your question and a short summary of your log to GymDay's server, which asks <b>Claude, an AI made by Anthropic</b>.</p>
-      <ul class="small mt8 ai-ask-l"><li>The summary has your plan, your last workouts and best sets, food totals, sleep, soreness and body weight. No name, e-mail or photos.</li><li>It is used only to answer you. GymDay's server doesn't keep it, and the chat is cleared when you close it.</li><li>Answers are general fitness information, not medical advice.</li></ul>
+      <ul class="small mt8 ai-ask-l"><li>The summary has your plan, your last workouts and best sets, food totals, sleep, soreness and body weight. No name, e-mail or photos.</li>${V163() && window.AskLook ? '<li>For some questions GymDay also sends the result of a lookup in your log: counts, totals, averages, dates, names and up to 20 entries (never your whole log).</li>' : ''}<li>It is used only to answer you. GymDay's server doesn't keep it, and the chat is cleared when you close it.</li><li>Answers are general fitness information, not medical advice.</li></ul>
       <p class="xs dim mt8">You can switch Ask off in Settings → More features. <span class="accent" role="button" tabindex="0" data-act="privacyOpen">Privacy policy</span></p>
-      <div class="row mt16"><button class="btn grow" data-act="askNo">Not now</button><button class="btn primary grow" data-act="askYes">Allow</button></div></div>`;
+      <div class="row mt16"><button class="btn grow" data-act="askNo">Not now</button><button class="btn primary grow" data-act="askYes"${A.tok}>Allow</button></div></div>`;
     if (!chat.turns.length) return `<div class="ask-empty"><div class="ask-big">${ICON}</div><h3>What would you like to know?</h3>${starters().map(([ic, q]) => `<button class="ask-s" data-act="askQ" data-q="${esc(q)}">${window.SetKit ? window.SetKit.ic(ic, 20) : ''}<span class="grow">${esc(q)}</span><span class="ask-go" aria-hidden="true">↗</span></button>`).join('')}</div>`;
     return chat.turns.map((t, i) => turnHtml(t, i, i === chat.turns.length - 1)).join('');
   }
-  const noteText = () => { const n = left(); return `Cleared when you close · ${n <= 0 ? 'no questions left today' : n + (n === 1 ? ' question' : ' questions') + ' left today'}`; };
+  const noteText = () => { const n = left(); return `Cleared when you close · ${freeDay() ? 'no daily limit on your account' : n <= 0 ? 'no questions left today' : n + (n === 1 ? ' question' : ' questions') + ' left today'}`; };
   function paint(end) {
     const b = $('#askBody'); if (!b || !chat) return; b.innerHTML = bodyHtml(); const n = $('#askNote'); if (n) n.textContent = noteText();
     const ft = document.querySelector('#askSheet .ask-foot'); if (ft && window.__v155 !== false) ft.hidden = !signed();          // 1.55: nothing to type into until signed in
@@ -28945,18 +32121,35 @@ try {
     q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     if (!chat || chat.busy || q.length < 2) return;
     if (!signed()) { paint(); return; }
-    if (!agreed()) { chat.pend = q; paint(); return; }
+    if (!agreed()) { chat.pend = q; chat.lookAsk = false; paint(); return; }
+    if (lookAsk()) { chat.pend = q; chat.lookAsk = true; paint(); return; }          // 1.63: "One more thing GymDay sends"
     if (left() <= 0) { chat.turns.push({ q, a: null, err: { t: 'Back tomorrow', m: 'All 30 questions used today.' }, cards: [] }); paint(true); return; }
     const hist = chat.turns.filter(t => t.a).flatMap(t => [{ r: 'u', t: t.q }, { r: 'a', t: [t.a.answer].concat(t.a.points, t.a.next ? [t.a.next] : []).join(' ').slice(0, 400) }]).slice(-6);
     const turn = { q, a: null, err: null, cards: [] }; chat.turns.push(turn); chat.busy = true; chat.pend = null; paint(true);
     const mine = chat; let ctx = ''; try { ctx = summary(Date.now(), q); } catch (e) { ctx = ''; }
-    call({ q, ctx, hist }).then(r => {
+    // 1.63 (spec 10): with the person's OK the first call says `can`; the server may answer { look: [...] } instead of an answer. The phone
+    // works the lookups out over the whole log and sends the result (step 2); the answer to that is shown. The question is counted once.
+    const can = canLook(), body = { q, ctx, hist }; if (can) body.can = 1;
+    let counted = false;
+    const count = r => {
+      if (r && r.left != null) M.askLeft = { d: today(), n: Math.max(0, +r.left || 0) }; else if (!counted && !freeDay()) M.askLeft = { d: today(), n: Math.max(0, left() - 1) };
+      if (V163() && r && r.free === true && M.askLeft) M.askLeft.free = 1;          // 1.63: no daily limit: nothing is counted down here either
+      counted = true; S.saveMeta();
+    };
+    call(body).then(r => {
+      if (chat !== mine) return null;
+      if (can && r && !(r.ask && r.ask.answer) && Array.isArray(r.look) && r.look.length) {
+        count(r); turn.look = true; paint(true);
+        let res; try { res = window.AskLook.run(r.look.slice(0, 3)); } catch (e) { res = { found: 'LOOKUP 1 could not be run.', done: [] }; }
+        return call({ q, ctx, hist, can: 1, step: 2, found: res.found }).then(r2 => { if (chat === mine) turn.looked = res.done.map(d => d.label); return r2; });
+      }
+      return r;
+    }).then(r => {
       if (chat !== mine) return;
       const a = (r && r.ask) || null; if (!a || !a.answer) throw new Error("The assistant didn't answer just now. Try again.");
       turn.a = { answer: String(a.answer), points: (a.points || []).map(String).slice(0, 3), next: String(a.next || ''), chips: (a.chips || []).map(String).slice(0, 3), off: !!a.off };
       const seen = new Set(); turn.cards = (a.exercises || []).map(x => { const ex = matchEx(x && x.name); return ex && !seen.has(ex.id) && seen.add(ex.id) ? { id: ex.id, why: String((x && x.why) || '') } : null; }).filter(Boolean).slice(0, 3);
-      if (r.left != null) M.askLeft = { d: today(), n: Math.max(0, +r.left || 0) }; else M.askLeft = { d: today(), n: Math.max(0, left() - 1) };
-      S.saveMeta();
+      count(r);
     }).catch(e => { if (chat !== mine) return; turn.err = errOf(e); }).then(() => { if (chat !== mine) return; chat.busy = false; paint(true); });
   }
   ACT.askOpen = () => open();
@@ -28968,7 +32161,15 @@ try {
   };
   ACT.askQ = el => send(el.dataset.q);
   ACT.askRetry = () => { if (!chat || chat.busy) return; const t = chat.turns.pop(); if (t) send(t.q); };
-  ACT.askYes = () => { if (!chat) return; st().askOk = Date.now(); S.save(); const q = chat.pend; chat.pend = null; if (q) send(q); else paint(); };
+  ACT.askYes = () => { if (!chat) return; S.setPerm('askOk', Date.now()); if (V163() && window.AskLook) S.setPerm('askLook', Date.now()); S.save(); const q = chat.pend; chat.pend = null; if (q) send(q); else paint(); };          // 1.63: "Before you ask" now names the lookups, so Allow covers them
+  // 1.63 (spec 10): the lookups' own choice: from "One more thing GymDay sends" in the chat, and from Settings → More features
+  const lookChose = on => {
+    S.setPerm('askLook', on ? Date.now() : 0); S.save(true);
+    if (chat) { const q = chat.pend; chat.pend = null; chat.lookAsk = false; if (q) send(q); else paint(); return; }
+    toast(on ? 'Ask can look through your whole log' : 'Ask won’t look through your whole log'); A.rerender();
+  };
+  ACT.askLookYes = () => lookChose(true);
+  ACT.askLookNo = () => lookChose(false);
   ACT.askNo = () => { if (!chat) return; chat.pend = null; paint(); };
   ACT.askAdd = el => { if (!chat) return; const c = (chat.turns[+el.dataset.t] || { cards: [] }).cards[+el.dataset.c]; if (!c) return; c.add = true; paint(); };
   ACT.askAddTo = el => {
@@ -28987,7 +32188,7 @@ try {
     if (!f) { f = document.createElement('button'); f.id = 'askFab'; f.className = 'ask-fab'; f.type = 'button'; f.setAttribute('aria-label', 'Ask a question'); f.dataset.act = 'askOpen'; f.innerHTML = ICON; document.body.appendChild(f); }
     document.body.classList.toggle('v152', window.__v152 !== false);          // 1.52: room under the last card for the button (style.css)
     const top = A.top ? A.top().name : '';
-    f.classList.toggle('hidden', /^(session|welcome|tour|lock)$/.test(top) || !!document.getElementById('askBar'));
+    f.classList.toggle('hidden', /^(session|welcome|tour|lock|signin|code|name)$/.test(top) || !!document.getElementById('askBar'));          // 1.62: and not over the sign-in screens
     if (window.__v155 !== false) { clearTimeout(settleT); settleT = setTimeout(settle, 120); }
   }
   let fabT = 0; const later = () => { clearTimeout(fabT); fabT = setTimeout(fab, 60); };
@@ -29043,9 +32244,379 @@ try {
   } catch (e) { /* no observer */ }
   // Settings → More features
   window.SettingsRows = window.SettingsRows || [];
-  window.SettingsRows.push(() => (window.__calm !== false && window.__ask !== false ? `<div class="row" style="padding:6px 0"><div class="grow">Ask<div class="xs dim">Ask a question about training, food or your own log: the bar on Today and the small button on other screens. 30 questions a day</div></div><input type="checkbox" data-bind="optAsk" ${st().ask !== false ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
+  window.SettingsRows.push(() => (window.__calm !== false && window.__ask !== false ? `<div class="row" style="padding:6px 0"><div class="grow">Ask<div class="xs dim">Ask a question about training, food or your own log: the bar on Today and the small button on other screens. 30 questions a day${V163() && window.AskLook ? '. For some questions it also sends the result of a lookup in your log: counts, totals, averages, dates, names and up to 20 entries' : ''}</div></div><input type="checkbox" data-bind="optAsk" ${st().ask !== false ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
+  // 1.63: Ask looking through the whole log: on or off (the choice is asked in the chat, the first time)
+  window.SettingsRows.push(() => (window.__calm !== false && window.__ask !== false && st().ask !== false && V163() && window.AskLook && st().askOk
+    ? `<div class="row" style="padding:6px 0" id="askLookRow"><div class="grow">Ask looks through your whole log<div class="xs dim">${st().askLook ? 'On: for some questions GymDay sends the result of a lookup in your log' : 'Off: Ask answers from the short summary only'}</div></div>${st().askLook ? '<button class="btn sm" data-act="askLookNo" aria-label="Turn off Ask looking through your whole log">Turn off</button>' : `<button class="btn sm primary" data-act="askLookYes"${A.tok} aria-label="Allow Ask to look through your whole log">Allow</button>`}</div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (!t || !t.dataset || t.dataset.bind !== 'optAsk') return; st().ask = t.checked; S.save(true); toast(t.checked ? 'Ask is on' : 'Ask is off'); fab(); });
-  window.Ask = { ON, open, summary, matchEx, left, state: () => chat, fab };
+  window.Ask = { ON, open, summary, matchEx, left, state: () => chat, fab, toks, canLook };
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== asklook.js ==== */
+try {
+/* GymDay 1.63 · Ask looks through your whole log (asklook.js), spec 10.
+   Ask sends a question and a short summary of the log. When the summary cannot answer ("how many leg days did I do in November?",
+   "my best bench ever", "my average sleep this year") the AI asks for up to 3 LOOKUPS. This file works each one out on the phone,
+   over the whole log, and the result goes back as plain text: counts, totals, averages, dates, the names of the person's own
+   exercises, days and foods, and up to 20 entries (sets, weigh-ins, sleep, steps), at most 2,000 letters. Nothing here is sent anywhere: ask.js sends what run() makes, and only when the person
+   has allowed it (Settings → More features, or "One more thing GymDay sends").
+   A lookup is DATA from the AI, so: fixed lists of allowed values, no eval, no property name taken from a lookup, text used only for
+   matching (and never repeated back), a lookup with a wrong value is not run ("LOOKUP 2 could not be run."). Anything else in it is
+   ignored. Dates are kept between the first day of the log and today.
+   AskLook.run(list) -> { found, done: [{ label }] }. found is "" when nothing was asked. */
+(function () {
+  const A = window.App, S = window.Store;
+  if (!A || !S) return;
+  const D = S.data;
+
+  // ---------------- what a lookup may hold (the table in the spec) ----------------
+  const FROMS = ['workouts', 'sets', 'food', 'sleep', 'weight', 'steps'];
+  const GETS = ['count', 'sum', 'avg', 'max', 'min', 'list', 'first', 'last'];
+  const OFS = { workouts: ['workouts', 'minutes', 'lifted', 'sets'], sets: ['sets', 'reps', 'weight', 'e1rm', 'volume'], food: ['days', 'kcal', 'protein', 'carbs', 'fat', 'fibre', 'times'], sleep: ['hours', 'nights'], weight: ['kg'], steps: ['steps'] };
+  const TIME_BY = ['week', 'month', 'weekday'];
+  const BYS = { workouts: TIME_BY.concat(['exercise', 'muscle', 'day']), sets: TIME_BY.concat(['exercise', 'muscle', 'day']), food: TIME_BY.concat(['meal', 'food']), sleep: TIME_BY, weight: TIME_BY, steps: TIME_BY };
+  const MEALS = ['breakfast', 'lunch', 'dinner', 'snacks'];
+  const MAX_TEXT = 60, MAX_SPECS = 3, MAX_LETTERS = 2000, MAX_GROUPS = 24, MAX_ROWS = 20, MAX_DATES = 12, MIN_SETS = 3;          // a workout is "for" a muscle when 3 or more of its working sets are mainly for it
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+  // ---------------- small helpers ----------------
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], WD = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const pad = n => String(n).padStart(2, '0');
+  const keyOf = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const msOf = k => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(k || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : NaN; };
+  const day0 = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+  const dayAdd = (t, n) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime(); };
+  const realDate = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (!m) return false; const y = +m[1], mo = +m[2], d = +m[3], x = new Date(y, mo - 1, d); return y >= 1970 && y <= 2100 && x.getFullYear() === y && x.getMonth() === mo - 1 && x.getDate() === d; };
+  const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; };
+  const fold = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const toks = s => { const T = window.Ask && window.Ask.toks; return T ? T(s) : fold(s).split(' ').filter(Boolean); };          // Ask's own word matcher (ask.js)
+  const unit = () => (A.unit ? A.unit() : 'kg');
+  const repsOk = () => (A.repsOn ? A.repsOn() : true);
+  const plural = (n, w) => (n === 1 ? w : w + 's');
+  const fmt = v => (Math.round(v * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
+  const fmt0 = v => Math.round(v).toLocaleString('en-US');
+  const dur = min => { min = Math.round(min); const h = Math.floor(min / 60), r = min % 60; return h ? `${h} h${r ? ' ' + r + ' min' : ''}` : `${r} min`; };
+  const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n || 40);          // a name from the log, as it goes into the result
+  const dm = t => { const d = new Date(t); return `${d.getDate()} ${MON[d.getMonth()]}`; };
+  const dmy = t => { const d = new Date(t); return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
+  const wkOf = t => { if (A.weekStartOf) return A.weekStartOf(t); const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime(); };
+  const wdOf = t => (new Date(t).getDay() + 6) % 7;          // Monday = 0
+
+  // ---------------- checking one lookup ----------------
+  // Returns { from, since, until, exercise, muscle, day, meal, food, get, of, by } with only valid values, or null: a wrong value
+  // anywhere means the lookup is not run. A filter that does not fit its kind (a meal on workouts) is ignored.
+  function norm(spec) {
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return null;
+    const g = k => (has(spec, k) ? spec[k] : undefined), absent = v => v === undefined || v === null || v === '';
+    const from = g('from'); if (typeof from !== 'string' || !FROMS.includes(from)) return null;
+    const out = { from }, lifts = from === 'workouts' || from === 'sets';
+    for (const k of ['since', 'until']) { const v = g(k); if (absent(v)) continue; if (typeof v !== 'string' || !realDate(v)) return null; out[k] = v; }
+    if (out.since && out.until && out.since > out.until) return null;
+    const FITS = { exercise: lifts, muscle: lifts, day: lifts, food: from === 'food' };
+    for (const k of ['exercise', 'muscle', 'day', 'food']) {
+      const v = g(k); if (absent(v)) continue;
+      if (typeof v !== 'string' || v.length > MAX_TEXT || !fold(v)) return null;
+      if (FITS[k]) out[k] = v;
+    }
+    { const v = g('meal'); if (!absent(v)) { if (typeof v !== 'string' || !MEALS.includes(v)) return null; if (from === 'food') out.meal = v; } }
+    { const v = g('get'); if (absent(v)) out.get = 'count'; else if (typeof v === 'string' && GETS.includes(v)) out.get = v; else return null; }
+    { const v = g('of'); if (absent(v)) out.of = OFS[from][0]; else if (typeof v === 'string' && OFS[from].includes(v)) out.of = v; else return null; }
+    { const v = g('by'); if (!absent(v)) { if (typeof v !== 'string' || !BYS[from].includes(v)) return null; out.by = v; } }
+    if (['lifted', 'volume', 'reps', 'e1rm'].includes(out.of) && !repsOk()) return null;          // reps are not logged: nothing to add up
+    return out;
+  }
+
+  // ---------------- the first day of the log, and the range ----------------
+  function firstDay() {
+    let lo = Infinity; const see = t => { if (isFinite(t) && t > 0 && t < lo) lo = t; };
+    for (const s of D.sessions || []) if (s) see(s.start);
+    for (const f of D.food || []) if (f) see(f.t);
+    for (const b of D.body || []) if (b) see(b.t);
+    for (const c of D.checks || []) if (c && c.d && c.sleep > 0) see(msOf(c.d));
+    for (const a of D.acts || []) if (a && a.d && (a.steps > 0 || a.sleep > 0)) see(msOf(a.d));
+    return lo === Infinity ? null : day0(lo);
+  }
+  // since/until kept between the first day of the log and today; a range wholly outside the log is "empty" (and keeps the dates asked for)
+  function rangeOf(sp, now) {
+    const first = firstDay(), today = day0(now), a = sp.since ? msOf(sp.since) : null, b = sp.until ? msOf(sp.until) : null;
+    let lo = a != null ? a : first != null ? first : today, hi = b != null ? b : today;
+    if (first == null) return { empty: true, why: 'nothing is logged yet', lo, hi, first, today };
+    if (hi < first || lo > today) return { empty: true, why: `nothing was logged then (the log runs from ${dmy(first)} to ${dmy(today)})`, lo, hi, first, today };
+    lo = Math.max(lo, first); hi = Math.min(hi, today);
+    return { empty: false, lo, hi, end: dayAdd(hi, 1), first, today };
+  }
+  function rangeText(lo, hi, short) {
+    const a = new Date(lo), b = new Date(hi);
+    if (lo === hi) return dmy(lo);
+    if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) return short ? `${a.getDate()} to ${dm(hi)}` : `${dm(lo)} to ${dmy(hi)}`;
+    if (a.getFullYear() === b.getFullYear()) return short ? `${dm(lo)} to ${dm(hi)}` : `${dm(lo)} to ${dmy(hi)}`;
+    return `${dmy(lo)} to ${dmy(hi)}`;
+  }
+  // dates as "2, 5, 9 Nov, 3 Dec" (the year only for a month that is not in the range's last year)
+  function datesText(times, lastYear) {
+    const out = []; let cur = null;
+    for (const t of times) {
+      const d = new Date(t), ym = d.getFullYear() * 12 + d.getMonth();
+      if (!cur || cur.ym !== ym) { cur = { ym, y: d.getFullYear(), m: d.getMonth(), days: [] }; out.push(cur); }
+      cur.days.push(d.getDate());
+    }
+    return out.map(c => `${c.days.join(', ')} ${MON[c.m]}${c.y !== lastYear ? ' ' + c.y : ''}`).join(', ');
+  }
+
+  // ---------------- exercises, muscles, days ----------------
+  const exSets = new Map();
+  const exToks = ex => { let c = exSets.get(ex.id); if (!c || c.n !== ex.name) { c = { n: ex.name, s: new Set(toks(ex.name)) }; exSets.set(ex.id, c); } return c.s; };
+  // Ask's own matcher: a whole name takes just that exercise; a loose word ("bench") takes every exercise with that word
+  function exMatcher(text) {
+    const want = toks(text); if (!want.length) return null;
+    const f = fold(text), exact = (S.allExercises ? S.allExercises() : []).filter(e => fold(e.name) === f).map(e => e.id);
+    if (exact.length) { const ids = new Set(exact); return ex => ids.has(ex.id); }
+    return ex => { const have = exToks(ex); return want.every(w => have.has(w)); };
+  }
+  // the parts an exercise is mainly for: its hardest-worked ones (as Insights counts them)
+  function mainOf(ex, memo) {
+    let m = memo.get(ex.id); if (m) return m;
+    m = new Set(); const F = window.BodyFig;
+    try { const lv = (F && F.levels && F.levels(ex)) || {}, top = Math.max(0, ...Object.values(lv)); if (top > 0) for (const [p, l] of Object.entries(lv)) if (l === top) m.add(p); } catch (e) { /* no parts */ }
+    memo.set(ex.id, m); return m;
+  }
+  const GROUP_SETS = { legs: ['Quads', 'Hamstrings', 'Glutes', 'Calves'], arms: ['Biceps', 'Triceps', 'Forearms'], 'upper body': ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms'], 'lower body': ['Quads', 'Hamstrings', 'Glutes', 'Calves'], core: ['Core'], abs: ['Core'] };
+  // a muscle word: the body-part groups ("legs" = quads, hamstrings, glutes, calves), else MuscleMenu's words; { parts: Set, label } or null
+  function muscleOf(text) {
+    const F = window.BodyFig; if (!F) return null;
+    const t = fold(text).replace(/\b(muscles?|days?|training)\b/g, ' ').replace(/\s+/g, ' ').trim(); if (!t) return null;
+    const sing = t.replace(/s$/, ''), key = has(GROUP_SETS, t) ? t : has(GROUP_SETS, t + 's') ? t + 's' : has(GROUP_SETS, sing + 's') ? sing + 's' : '';
+    let groups = key ? GROUP_SETS[key] : null, label = key || t;
+    if (!groups) { const g = (F.GROUPS || []).find(x => fold(x) === t || fold(x) === sing || fold(x) === t + 's'); if (g) { groups = [g]; label = g.toLowerCase(); } }
+    if (groups) { const parts = new Set(groups.flatMap(g => F.inGroup(g))); return parts.size ? { parts, label } : null; }
+    const M = window.MuscleMenu, m = M && M.match ? M.match(t) : null;
+    if (m && m.parts && m.parts.length) return { parts: new Set(m.parts), label: clean(String(m.name || t).toLowerCase(), 30) };
+    return null;
+  }
+  const hits = (main, parts) => { for (const p of main) if (parts.has(p)) return true; return false; };
+  const dayHas = (name, want) => { const have = new Set(toks(name || 'Workout')); return want.every(w => have.has(w)); };
+
+  // ---------------- the records of each kind ----------------
+  // A record: { t, v (null = not part of this measure), key, label (for "by"), desc }.
+  const isTime = ex => !!ex && ex.track === 'time';
+  const e1rm = (w, r) => (r <= 1 ? w : w * (1 + r / 30));
+  const okE = (w, r) => w > 0 && r >= 1 && r <= 12;
+  const itemVol = (ex, ws, t) => (isTime(ex) ? 0 : ws.reduce((a, x) => a + (S.volOf ? S.volOf(ex, x, t) : num(x.w) * num(x.r)), 0));
+  const itemsOf = s => {
+    const out = [];
+    for (const it of s.items || []) { if (!it || it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue; out.push({ ex, ws: (it.sets || []).filter(S.work) }); }
+    return out;
+  };
+
+  // workouts and sets share the filters; returns { recs, used: Map(id -> name) } (used: the exercises the filter took, with data in the range)
+  function sessionRecs(sp, r, F) {
+    const recs = [], used = new Map(), days = new Map(), memo = new Map(), kind = sp.from, FB = window.BodyFig;
+    const groupsOf = ex => { const out = [], m = mainOf(ex, memo); for (const g of (FB && FB.GROUPS) || []) if (FB.inGroup(g).some(p => m.has(p))) out.push(g); return out; };
+    for (const s of D.sessions || []) {
+      if (!s || !(s.start >= r.lo && s.start < r.end)) continue;
+      if (F.dayW && !dayHas(s.dayName, F.dayW)) continue;
+      let items = itemsOf(s);
+      const dn0 = clean(s.dayName || 'Workout', 40);
+      if (F.exOk) { items = items.filter(x => F.exOk(x.ex)); if (!items.some(x => x.ws.length)) continue; }
+      if (F.mu) { items = items.filter(x => hits(mainOf(x.ex, memo), F.mu.parts)); if (items.reduce((a, x) => a + x.ws.length, 0) < (kind === 'workouts' ? MIN_SETS : 1)) continue; }
+      const filtered = !!(F.exOk || F.mu), sname = dn0, use = filtered ? items : itemsOf(s);
+      if (F.dayW) days.set(fold(dn0), dn0);
+      for (const x of use) if (x.ws.length && F.exOk) used.set(x.ex.id, clean(x.ex.name));
+      if (kind === 'workouts') {
+        const whole = Math.max(0, S.gymMs ? S.gymMs(s) : (s.end || s.start) - s.start) / 60000;
+        const val = (its) => sp.of === 'workouts' ? 1 : sp.of === 'minutes' ? whole : sp.of === 'sets' ? its.reduce((a, x) => a + x.ws.length, 0) : its.reduce((a, x) => a + itemVol(x.ex, x.ws, s.start), 0);
+        if (sp.by === 'exercise') { for (const x of use) if (x.ws.length) recs.push({ t: s.start, v: val([x]), key: x.ex.id, label: clean(x.ex.name), desc: sname }); }
+        else if (sp.by === 'muscle') {
+          const by = new Map();
+          for (const x of use) for (const g of groupsOf(x.ex)) { if (!by.has(g)) by.set(g, []); by.get(g).push(x); }
+          for (const [g, its] of by) if (its.reduce((a, x) => a + x.ws.length, 0) >= MIN_SETS) recs.push({ t: s.start, v: val(its), key: g, label: g, desc: sname });
+        } else recs.push({ t: s.start, v: val(use), key: sp.by === 'day' ? fold(sname) : '', label: sname, desc: sname });
+      } else {
+        for (const x of use) {
+          if (!x.ws.length) continue;
+          const groups = sp.by === 'muscle' ? groupsOf(x.ex) : null, time = isTime(x.ex);
+          for (const st of x.ws) {
+            const w = num(st.w), rp = num(st.r);
+            let v = null;
+            if (sp.of === 'sets') v = 1;
+            else if (time) v = null;
+            else if (sp.of === 'reps') v = rp > 0 ? rp : null;
+            else if (sp.of === 'weight') v = w > 0 ? w : null;
+            else if (sp.of === 'e1rm') v = okE(w, rp) ? e1rm(w, rp) : null;
+            else if (sp.of === 'volume') { const vv = S.volOf ? S.volOf(x.ex, st, s.start) : w * rp; v = vv > 0 ? vv : null; }
+            const desc = clean(x.ex.name) + (time ? '' : w > 0 || rp > 0 ? ' ' + (w > 0 ? fmt(w) + ' ' + unit() : 'bodyweight') + (rp > 0 ? ' × ' + fmt(rp) : '') : '');
+            if (sp.by === 'exercise') recs.push({ t: s.start, v, key: x.ex.id, label: clean(x.ex.name), desc });
+            else if (sp.by === 'day') recs.push({ t: s.start, v, key: fold(sname), label: sname, desc });
+            else if (sp.by === 'muscle') { for (const g of groups) recs.push({ t: s.start, v, key: g, label: g, desc }); }
+            else recs.push({ t: s.start, v, key: '', label: '', desc });
+          }
+        }
+      }
+    }
+    return { recs, used, days };
+  }
+  const mealAt = t => { const d = new Date(t), m = d.getHours() * 60 + d.getMinutes(); return m < 240 ? 'dinner' : m < 630 ? 'breakfast' : m < 720 ? 'snacks' : m < 930 ? 'lunch' : m < 1140 ? 'snacks' : 'dinner'; };
+  const mealOf = f => { const Fd = window.Food, c = Fd && Fd.mealOf ? Fd.mealOf(f) : ''; return c === 'b' ? 'breakfast' : c === 'l' ? 'lunch' : c === 'd' ? 'dinner' : c === 'ms' || c === 'es' ? 'snacks' : mealAt(f.t); };
+  function foodRecs(sp, r, F) {
+    const recs = [], used = new Map(), cells = new Map();
+    for (const f of D.food || []) {
+      if (!f || !(f.t >= r.lo && f.t < r.end)) continue;
+      const left = f.src === 'left', meal = mealOf(f);
+      if (sp.meal && meal !== sp.meal) continue;
+      if (F.fw) { if (left) continue; const have = new Set(toks(f.name)); if (!F.fw.every(w => have.has(w))) continue; }
+      if (sp.by === 'food' && left) continue;
+      const nm = clean(f.name), key = sp.by === 'meal' ? meal : sp.by === 'food' ? fold(f.name) : '';
+      if (!left) used.set(fold(f.name), nm);
+      if (sp.of === 'times') { if (!left) recs.push({ t: f.t, v: 1, key, label: sp.by === 'meal' ? meal : nm, desc: `${nm} (${meal})` }); continue; }
+      const ck = keyOf(f.t) + '|' + key; let c = cells.get(ck);
+      if (!c) { c = { t: day0(f.t), n: 0, kcal: 0, protein: 0, carbs: 0, fat: 0, fibre: 0, key, label: sp.by === 'meal' ? meal : nm, desc: sp.by === 'food' ? nm : '' }; cells.set(ck, c); }
+      if (!left) c.n++;
+      c.kcal += num(f.kcal); c.protein += num(f.p); c.carbs += num(f.c); c.fat += num(f.f); c.fibre += num(f.fib);
+    }
+    for (const c of cells.values()) if (c.n) recs.push({ t: c.t, v: sp.of === 'days' ? 1 : c[sp.of], key: c.key, label: c.label, desc: c.desc });
+    return { recs, used };
+  }
+  function sleepRecs(sp, r) {
+    const dates = new Set(); for (const c of D.checks || []) if (c && c.d && c.sleep > 0) dates.add(c.d); for (const a of D.acts || []) if (a && a.d && a.sleep > 0) dates.add(a.d);
+    const P = window.Progress, recs = [];
+    for (const k of dates) {
+      const t = msOf(k); if (!(t >= r.lo && t < r.end)) continue;
+      let min = 0; try { const sl = P && P.sleepOf ? P.sleepOf(t) : null; min = sl && sl.min > 0 ? sl.min : 0; } catch (e) { min = 0; }
+      if (min > 0) recs.push({ t, v: sp.of === 'nights' ? 1 : min / 60, key: '', label: '', desc: '' });
+    }
+    return { recs };
+  }
+  const weightRecs = (sp, r) => ({ recs: (D.body || []).filter(b => b && b.kg > 0 && b.t >= r.lo && b.t < r.end).map(b => ({ t: b.t, v: +b.kg, key: '', label: '', desc: '' })) });
+  const stepRecs = (sp, r) => ({ recs: (D.acts || []).filter(a => a && a.d && a.steps > 0 && msOf(a.d) >= r.lo && msOf(a.d) < r.end).map(a => ({ t: msOf(a.d), v: +a.steps, key: '', label: '', desc: '' })) });
+
+  // ---------------- the numbers and the words ----------------
+  const REC = { workouts: ['workout', 'workouts'], sets: ['set', 'sets'], food: ['day', 'days'], sleep: ['night', 'nights'], weight: ['weigh-in', 'weigh-ins'], steps: ['day', 'days'] };
+  const NOUN = {
+    workouts: { workouts: 'workouts', minutes: 'time in the gym', lifted: 'weight lifted', sets: 'sets' },
+    sets: { sets: 'sets', reps: 'reps', weight: 'weight on a set', e1rm: 'estimated one-rep max', volume: 'weight lifted (weight × reps)' },
+    food: { days: 'days with food logged', kcal: 'calories', protein: 'protein', carbs: 'carbs', fat: 'fat', fibre: 'fibre', times: 'times eaten' },
+    sleep: { hours: 'sleep a night', nights: 'nights with sleep logged' },
+    weight: { kg: 'body weight' },
+    steps: { steps: 'steps' },
+  };
+  const TALLY = new Set(['workouts', 'sets', 'days', 'times', 'nights']);
+  const TALLY_NOUN = { workouts: ['workout', 'workouts'], sets: ['set', 'sets'], days: ['day', 'days'], times: ['time', 'times'], nights: ['night', 'nights'] };          // what a tally measure counts (sets of workouts are sets, not workouts)
+  const recName = (sp, n) => (sp.from === 'food' && sp.of === 'times' ? (n === 1 ? 'time' : 'times') : REC[sp.from][n === 1 ? 0 : 1]);
+  function valText(sp, v) {
+    const of = sp.of;
+    if (of === 'minutes') return dur(v);
+    if (of === 'hours') return dur(v * 60);
+    if (of === 'lifted' || of === 'volume' || of === 'weight' || of === 'e1rm' || of === 'kg') return `${fmt(v)} ${unit()}`;
+    if (of === 'kcal') return `${fmt0(v)} kcal`;
+    if (of === 'protein' || of === 'carbs' || of === 'fat' || of === 'fibre') return `${fmt(v)} g`;
+    if (of === 'steps') return `${fmt0(v)} steps`;
+    return fmt0(v);
+  }
+  // one record as text: "12 Nov Push day: 8,400 kg", "12 Nov Bench Press 100 kg × 5", "12 Nov: 72.4 kg"
+  function rowText(sp, x) {
+    const showV = !TALLY.has(sp.of) && !(sp.from === 'sets' && (sp.of === 'weight' || sp.of === 'reps'));
+    return `${dm(x.t)}${x.desc ? ' ' + x.desc : ''}${showV ? ': ' + valText(sp, x.v) : ''}`;
+  }
+  function stats(list) {
+    const L = list.filter(x => x.v != null && isFinite(x.v)); if (!L.length) return null;
+    let sum = 0, max = L[0], min = L[0]; for (const x of L) { sum += x.v; if (x.v > max.v) max = x; if (x.v < min.v) min = x; }
+    const byT = L.slice().sort((a, b) => a.t - b.t);
+    return { n: L.length, sum, avg: sum / L.length, max, min, first: byT[0], last: byT[byT.length - 1], list: byT, days: [...new Set(L.map(x => day0(x.t)))].sort((a, b) => a - b) };
+  }
+  // the answer for one group (or for all of it); grp: one of several groups, so no list of dates
+  function one(sp, st, lastY, grp) {
+    const noun = NOUN[sp.from][sp.of];
+    switch (sp.get) {
+      case 'count': return `${fmt0(st.n)} ${recName(sp, st.n)}${grp ? '' : st.days.length !== st.n ? ` on ${st.days.length} ${plural(st.days.length, 'day')}` : ''}${!grp && st.days.length <= MAX_DATES ? ` (${datesText(st.days, lastY)})` : ''}`;
+      case 'sum': return TALLY.has(sp.of) ? `${fmt0(st.sum)} ${TALLY_NOUN[sp.of][st.sum === 1 ? 0 : 1]}` : `${valText(sp, st.sum)} in all, over ${fmt0(st.n)} ${recName(sp, st.n)}`;
+      case 'avg': return `${valText(sp, st.avg)} on average per ${recName(sp, 1)} (${fmt0(st.n)} ${recName(sp, st.n)})`;
+      case 'max': return `highest ${noun}: ${rowText(sp, st.max)}`;
+      case 'min': return `lowest ${noun}: ${rowText(sp, st.min)}`;
+      case 'first': return `first: ${rowText(sp, st.first)}`;
+      case 'last': return `latest: ${rowText(sp, st.last)}`;
+      default: return '';
+    }
+  }
+  function groupRecs(recs, by, lastY) {
+    const m = new Map();
+    for (const x of recs) {
+      let k, label, order = 0;
+      if (by === 'week') { const w = wkOf(x.t); k = 'w' + w; label = 'week of ' + dm(w) + (new Date(w).getFullYear() !== lastY ? ' ' + new Date(w).getFullYear() : ''); order = w; }
+      else if (by === 'month') { const d = new Date(x.t); k = 'm' + (d.getFullYear() * 12 + d.getMonth()); label = MON[d.getMonth()] + ' ' + d.getFullYear(); order = d.getFullYear() * 12 + d.getMonth(); }
+      else if (by === 'weekday') { k = 'd' + wdOf(x.t); label = WD[wdOf(x.t)]; order = wdOf(x.t); }
+      else { k = 'k' + x.key; label = x.label || x.key; }
+      let g = m.get(k); if (!g) { g = { label, order, recs: [] }; m.set(k, g); }
+      g.recs.push(x);
+    }
+    return [...m.values()];
+  }
+  const sortValue = (sp, st) => (sp.get === 'count' ? st.n : sp.get === 'avg' ? st.avg : sp.get === 'max' ? st.max.v : sp.get === 'min' ? -st.min.v : sp.get === 'first' ? -st.first.t : sp.get === 'last' ? st.last.t : st.sum);
+  const NAMES = used => { const a = [...used.values()]; return a.slice(0, 6).join(', ') + (a.length > 6 ? ` and ${a.length - 6} more` : ''); };
+
+  // ---------------- one lookup ----------------
+  // { text, label, ran } or null (not run)
+  function runOne(spec, now) {
+    const sp = norm(spec); if (!sp) return null;
+    // the filters first: a word that matches nothing it can use means the lookup is not run (never "everything")
+    const F = { exOk: sp.exercise ? exMatcher(sp.exercise) : null, mu: sp.muscle ? muscleOf(sp.muscle) : null, dayW: sp.day ? toks(sp.day) : null, fw: sp.food ? toks(sp.food) : null };
+    if ((sp.exercise && !F.exOk) || (sp.muscle && !F.mu) || (sp.day && !F.dayW.length) || (sp.food && !F.fw.length)) return null;
+    const r = rangeOf(sp, now), lastY = new Date(r.hi).getFullYear(), isT = TIME_BY.includes(sp.by), words = [], short = [];
+    let built;
+    if (r.empty) built = { recs: [], used: new Map() };
+    else if (sp.from === 'workouts' || sp.from === 'sets') built = sessionRecs(sp, r, F);
+    else if (sp.from === 'food') built = foodRecs(sp, r, F);
+    else built = sp.from === 'sleep' ? sleepRecs(sp, r) : sp.from === 'weight' ? weightRecs(sp, r) : stepRecs(sp, r);
+    const used = built.used || new Map(), lifts = sp.from === 'workouts' || sp.from === 'sets';
+    if (lifts) {
+      if (sp.exercise) { const n = used.size; words.push(sp.from === 'workouts' ? `that included ${n ? NAMES(used) : 'an exercise of that name'}` : `of ${n ? NAMES(used) : 'that exercise'}`); short.push(n ? [...used.values()][0] + (n > 1 ? ` +${n - 1}` : '') : 'that exercise'); }
+      if (sp.muscle) { words.push(sp.from === 'workouts' ? `with ${MIN_SETS} or more sets for ${F.mu.label}` : `for ${F.mu.label}`); short.push(F.mu.label); }
+      if (sp.day) { const dn = [...(built.days || new Map()).values()], names = dn.length ? dn.slice(0, 4).join(', ') + (dn.length > 4 ? ` and ${dn.length - 4} more` : '') : 'a name like that'; words.push(`${sp.from === 'workouts' ? 'on days' : 'in workouts on days'} named ${names}`); short.push(dn.length ? dn[0] + (dn.length > 1 ? ` +${dn.length - 1}` : '') : 'that day'); }
+    } else if (sp.from === 'food') {
+      if (sp.meal) { words.push(`at ${sp.meal}`); short.push(sp.meal); }
+      if (sp.food) { const n = used.size; words.push(`of ${n ? NAMES(used) : 'a food of that name'}`); short.push(n ? [...used.values()][0] + (n > 1 ? ` +${n - 1}` : '') : 'that food'); }
+    }
+    const label = `${sp.from}${short.length ? ' for ' + short.join(' and ') : ''}, ${rangeText(r.lo, r.hi, true)}`;
+    const head = `${sp.from === 'sleep' ? 'sleep (dated by the morning it ended)' : sp.from}${words.length ? ' ' + words.join(' and ') : ''}, ${rangeText(r.lo, r.hi)}`;
+    if (r.empty) return { text: `${head}: ${r.why}`, label, ran: true };
+    if (sp.exercise && lifts && !(S.allExercises ? S.allExercises() : []).some(e => F.exOk(e))) return { text: `${head}: none of the person's exercises matches that name`, label, ran: true };
+    const recs = built.recs.filter(x => x.v != null && isFinite(x.v));
+    if (!recs.length) return { text: `${head}: ${sp.get === 'count' || sp.get === 'sum' ? '0 (none in that time)' : 'none in that time'}`, label, ran: true };
+    if (!sp.by) {
+      const st = stats(recs);
+      if (sp.get === 'list') {
+        const last = st.list.slice(-MAX_ROWS), rows = [];
+        for (const x of last) { const t = rowText(sp, x), q = rows[rows.length - 1]; if (q && q.t === t) q.n++; else rows.push({ t, n: 1 }); }          // the same set again and again is one row and a count
+        return { text: `${head}: ${last.length < st.list.length ? `latest ${last.length} of ${st.list.length}: ` : ''}${rows.map(x => (x.n > 1 ? `${x.t} (${x.n} ${recName(sp, x.n)})` : x.t)).join('; ')}`, label, ran: true };
+      }
+      return { text: `${head}: ${one(sp, st, lastY, false)}`, label, ran: true };
+    }
+    let gs = groupRecs(recs, sp.by, lastY).map(g => Object.assign(g, { st: stats(g.recs) })).filter(g => g.st), note = '';
+    if (isT) gs.sort((a, b) => a.order - b.order); else gs.sort((a, b) => sortValue(sp, b.st) - sortValue(sp, a.st) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+    if (gs.length > MAX_GROUPS) { const recent = isT && sp.by !== 'weekday'; note = ` (${recent ? 'latest' : 'top'} ${MAX_GROUPS} of ${gs.length})`; gs = recent ? gs.slice(-MAX_GROUPS) : gs.slice(0, MAX_GROUPS); }
+    const byWord = { week: 'week', month: 'month', weekday: 'weekday', exercise: 'exercise', muscle: 'muscle', day: 'day name', meal: 'meal', food: 'food' }[sp.by], g2 = Object.assign({}, sp, { get: sp.get === 'list' ? 'sum' : sp.get });
+    return { text: `${head}, by ${byWord}${note}: ${gs.map(g => `${clean(g.label, 40)}: ${one(g2, g.st, lastY, true)}`).join('; ')}`, label, ran: true };
+  }
+
+  // ---------------- the lookups of one question ----------------
+  function fit(s, cap) {
+    if (s.length <= cap) return s;
+    const cut = s.slice(0, cap - 1), i = Math.max(cut.lastIndexOf('; '), cut.lastIndexOf(', '), cut.lastIndexOf(' '));
+    return (i > cap * 0.5 ? cut.slice(0, i) : cut) + '…';
+  }
+  // list: what the server asked for (at most 3 are looked at). -> { found: the text to send, done: [{ label }] for the lookups that ran }
+  function run(list, now) {
+    now = now || Date.now();
+    const specs = Array.isArray(list) ? list.slice(0, MAX_SPECS) : [], cap = specs.length ? Math.floor(MAX_LETTERS / specs.length) : MAX_LETTERS, blocks = [], done = [];
+    specs.forEach((spec, i) => {
+      let res = null; try { res = runOne(spec, now); } catch (e) { res = null; }
+      if (!res || !res.ran) { blocks.push(`LOOKUP ${i + 1} could not be run.`); return; }
+      blocks.push(fit(`LOOKUP ${i + 1}: ${res.text}.`, cap));
+      done.push({ label: res.label });
+    });
+    return { found: blocks.join('\n').slice(0, MAX_LETTERS), done };
+  }
+
+  window.AskLook = { run, runOne, norm, rangeOf, firstDay, muscleOf, exMatcher, FROMS, GETS, OFS, BYS, MEALS };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== anim161.js ==== */
@@ -29132,7 +32703,7 @@ try {
   const HOLD = new Set(['acctDeleteYes', 'clubChallengeEndYes', 'deleteDay', 'resetYes', 'signOutWipe']);
   const HOLD_MS = 900;
   let hold = null, swallowUntil = 0;
-  const holdBtn = t => { const b = t && t.closest && t.closest('button[data-act]'); return b && HOLD.has(b.dataset.act) && !b.disabled ? b : null; };
+  const holdBtn = t => { const b = t && t.closest && t.closest('button[data-act]'); return b && HOLD.has(b.dataset.act) && !b.disabled && (!A.guardOk || A.guardOk(b)) ? b : null; };      // 1.62 (A2): a look-alike without the token is not held either
   const endHold = () => { if (!hold) return; const h = hold; hold = null; clearTimeout(h.timer); h.b.classList.remove('holding161'); };
   document.addEventListener('pointerdown', e => {
     const b = holdBtn(e.target); if (!b || e.button > 0) return;
@@ -29195,5 +32766,945 @@ try {
   };
 
   window.Anim161 = { HOLD, HOLD_MS };          // for the tests
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== anim162.js ==== */
+try {
+/* GymDay 1.62 · Motion and small touches (anim162.js; the owner's picks from the 18 reels). Part by part, each in its own try, so one
+   that cannot start never stops the others. Everything that moves is off when the phone's Reduce motion is on (nothing is lost:
+   the state just changes at once). Nothing here changes what a tap does.
+    7 the theme change spreads out from where you tapped (a circle of the new colours)
+    8 steps are joined by a line that fills as you go (the tour, sharing days, importing a program)
+    9 a counter near the end of a box's room ("12 left", "Limit reached"), and a drawn tick when an email looks right
+   10 the end of a list stretches a little and springs back
+   12 more buttons need a hold to confirm (club delete, removing a member, ending a food challenge, discarding a workout)
+   13 select the words of a comment, an Ask answer or a challenge note: a small Copy / Share bar appears
+   14 a small burst for the last set of an exercise, today's protein goal and a challenge day
+   17 a number that changes rolls to its new digits
+   18 a new record, a badge and the year in review: the letters settle into place
+   19 the people training now are overlapping faces that fan out when tapped
+   21 a tick is drawn when you tick a set, a supplement, a challenge day
+   22 a row you slide sideways lifts the card in the middle and calms the ones at the edge
+   23 a deleted row folds away
+   30 an inner corner follows its outer one (a pill inside a rounded box)
+   (20, the stack of messages, is in motion.js; 24, the glide's "lens", is in motion.js too.) */
+(function () {
+  const A = window.App, S = window.Store;
+  if (!A) return;
+  const ACT = A.ACT;
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const calm = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const buzz = ms => { try { if (S.isAndroid && window.Android.vibrate) window.Android.vibrate(ms); } catch (e) { } };
+  const esc = A.esc || (s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  const root = document.documentElement;
+  const errs = window.__anim162Err = [];
+  const feat = (name, fn) => { try { fn(); } catch (e) { errs.push(name + ': ' + (e && e.message)); } };
+  const wrap = (name, fn) => { const f0 = ACT[name]; if (f0) ACT[name] = function (el) { const r = f0.apply(this, arguments); try { fn(el, r); } catch (e) { errs.push('wrap ' + name + ': ' + (e && e.message)); } return r; }; };
+  let lastTap = null;          // where the finger last went down, and on what
+  document.addEventListener('pointerdown', e => { lastTap = { x: e.clientX, y: e.clientY, el: e.target, t: Date.now() }; }, true);
+  const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+
+  // ---------------- the drawn tick (21): one picture, drawn once, right after you tick ----------------
+  const TICK = A.tick162 || '<svg class="tick162" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path pathLength="20" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  A.tick162 = TICK;
+  const draw = el => {
+    const s = el && (el.matches && el.matches('svg') ? el : el.querySelector('svg')); if (!s || calm()) return;
+    const p = s.querySelector('path'); if (p && !p.hasAttribute('pathLength')) p.setAttribute('pathLength', '20');
+    s.classList.remove('draw162'); void s.getBoundingClientRect(); s.classList.add('draw162');
+  };
+  A.drawTick = draw;
+
+  // ---------------- 7: the theme spreads out from where you tapped ----------------
+  feat('reveal', () => {
+    function ink(go, x, y, rad, light) {
+      const d = document.createElement('div'); d.className = 'ink162'; d.setAttribute('aria-hidden', 'true');
+      d.style.cssText = `left:${x - rad}px;top:${y - rad}px;width:${rad * 2}px;height:${rad * 2}px;background:${light ? '#F2F6FC' : '#05080F'}`;
+      document.body.appendChild(d);
+      const a = d.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'forwards' });
+      let done = false; const next = () => { if (done) return; done = true; go(); d.style.transition = 'opacity .24s'; d.style.opacity = '0'; setTimeout(() => d.remove(), 300); };
+      a.onfinish = next; setTimeout(next, 900);
+    }
+    window.Reveal162 = {
+      // go: what changes the theme (it runs once, now or in the middle of the move); fromEl: the control that was used
+      run(go, fromEl, willLight) {
+        if (calm() || !root.animate) { go(); return; }
+        let x = innerWidth / 2, y = innerHeight / 2;
+        const r = fromEl && fromEl.getBoundingClientRect && fromEl.getBoundingClientRect();
+        if (lastTap && Date.now() - lastTap.t < 1500) { x = lastTap.x; y = lastTap.y; } else if (r && r.width) { x = r.left + r.width / 2; y = r.top + r.height / 2; }
+        const rad = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)));
+        if (document.startViewTransition) {
+          let ran = false; const once = () => { if (!ran) { ran = true; go(); } };
+          const fin = () => root.classList.remove('reveal162');
+          root.classList.add('reveal162');
+          try {
+            const vt = document.startViewTransition(once);
+            if (vt.ready) vt.ready.then(() => { root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] }, { duration: 520, easing: 'cubic-bezier(.22,.7,.2,1)', pseudoElement: '::view-transition-new(root)' }); }).catch(() => { });
+            if (vt.finished) vt.finished.then(fin, fin);
+            setTimeout(() => { once(); }, 1500);      // the choice is never left undone
+          } catch (e) { fin(); once(); }
+          return;
+        }
+        ink(go, x, y, rad, !!willLight);
+      }
+    };
+  });
+
+  // ---------------- 8: steps joined by a line that fills ----------------
+  feat('steps', () => {
+    const last = {};
+    const paint = (el, k) => {
+      el.querySelectorAll('.stn162').forEach((n, i) => { n.classList.toggle('done', i < k); n.classList.toggle('on', i === k); });
+      el.querySelectorAll('.stl162').forEach((l, i) => l.classList.toggle('fill', i + 1 <= k));
+    };
+    // flow: a name for the steps (it remembers the step you came from, so the line can fill from there); i: this step (0 first)
+    A.steps162 = (flow, i, n, labels) => {
+      const was = last[flow]; last[flow] = i;
+      const from = (!calm() && i > 0 && was != null && was !== i && was >= 0 && was < n) ? was : i;
+      let h = `<div class="stp162" role="progressbar" aria-valuemin="1" aria-valuemax="${n}" aria-valuenow="${i + 1}" aria-label="Step ${i + 1} of ${n}${labels && labels[i] ? ': ' + esc(labels[i]) : ''}" data-flow="${esc(flow)}" data-to="${i}"${from !== i ? ` data-from="${from}"` : ''}>`;
+      for (let k = 0; k < n; k++) {
+        if (k) h += `<i class="stl162${k <= from ? ' fill' : ''}"></i>`;
+        h += `<b class="stn162${k < from ? ' done' : k === from ? ' on' : ''}"></b>`;
+      }
+      return h + '</div>';
+    };
+    A.stepsEnd162 = flow => { delete last[flow]; };
+    const promote = () => $$('.stp162[data-from]').forEach(el => {
+      const to = +el.dataset.to; el.removeAttribute('data-from'); void el.offsetWidth; paint(el, to);
+    });
+    ['#sheet', '#view'].forEach(sel => { const t = $(sel); if (t) new MutationObserver(() => { if (t.querySelector('.stp162[data-from]')) promote(); }).observe(t, { childList: true, subtree: true }); });
+    // a flow that ends (its sheet closes) starts again from its first step next time
+    const sh = $('#sheet'); if (sh) new MutationObserver(() => { if (sh.classList.contains('hidden')) Object.keys(last).forEach(k => delete last[k]); }).observe(sh, { attributes: true, attributeFilter: ['class'] });
+  });
+
+  // ---------------- 9: typing feedback ----------------
+  feat('typing', () => {
+    let pill = null, live = null, cur = null, said = -1, raf = 0;
+    const EXCL = 'input[type=search], input[type=number], input[type=password], input[type=tel], input[type=date], input[type=time], input[autocomplete="one-time-code"], input[inputmode=numeric]';
+    const eligible = el => !!(el && el.matches && el.matches('input[maxlength], textarea[maxlength]') && !el.matches(EXCL) && el.maxLength >= 20 && el.maxLength <= 1000);
+    const thr = max => Math.max(10, Math.min(40, Math.round(max * 0.15)));
+    const make = () => {
+      if (pill) return;
+      pill = document.createElement('div'); pill.id = 'cnt162'; pill.setAttribute('aria-hidden', 'true'); pill.hidden = true; document.body.appendChild(pill);
+      live = document.createElement('div'); live.id = 'cnt162live'; live.className = 'sr162'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite'); document.body.appendChild(live);
+    };
+    const hide = () => { if (pill) pill.hidden = true; };
+    function place() {
+      raf = 0; if (!cur || pill.hidden) return;
+      const r = cur.getBoundingClientRect(), vv = window.visualViewport, vh = vv ? vv.height : innerHeight;
+      if (r.bottom < 0 || r.top > vh || !r.width) { pill.style.visibility = 'hidden'; return; }
+      pill.style.visibility = '';
+      const w = pill.offsetWidth;
+      pill.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.right - w - 8)) + 'px';
+      pill.style.top = Math.max(2, r.top - 9) + 'px';
+    }
+    const later = () => { if (!raf) raf = requestAnimationFrame(place); };
+    function refresh(say) {
+      make(); const el = cur;
+      if (!el || !el.isConnected) { cur = null; hide(); return; }
+      const max = el.maxLength, rem = max - el.value.length;
+      if (rem > thr(max)) { hide(); said = -1; return; }
+      pill.textContent = rem <= 0 ? 'Limit reached' : rem + ' left';
+      pill.classList.toggle('full', rem <= 0); pill.classList.toggle('low', rem > 0 && rem <= 5);
+      pill.hidden = false; place();
+      if (say) { const key = rem <= 0 ? 0 : rem <= 5 ? 5 : rem <= 10 ? 10 : -1; if (key >= 0 && key !== said) { said = key; live.textContent = rem <= 0 ? 'Limit reached' : rem + ' characters left'; } }
+    }
+    document.addEventListener('focusin', e => { if (eligible(e.target)) { cur = e.target; said = -1; refresh(false); } else if (cur) { cur = null; hide(); } });
+    document.addEventListener('focusout', e => { if (e.target === cur) { cur = null; hide(); } });
+    document.addEventListener('input', e => { if (e.target === cur) refresh(true); }, true);
+    document.addEventListener('beforeinput', e => {          // typing more when there is no room: the pill nudges
+      if (e.target !== cur || !/^insert/.test(e.inputType || '') || calm()) return;
+      const el = cur; if (el.selectionStart !== el.selectionEnd) return;
+      if (el.value.length >= el.maxLength && pill && !pill.hidden) { pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump'); buzz(12); }
+    }, true);
+    window.addEventListener('scroll', later, true); window.addEventListener('resize', later);
+    if (window.visualViewport) { visualViewport.addEventListener('resize', later); visualViewport.addEventListener('scroll', later); }
+    // an email that looks right gets a drawn tick (the "does not look like an email" words are cloudui.js's own)
+    const mailOk = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+    const timers = new WeakMap();
+    document.addEventListener('input', e => {
+      const i = e.target; if (!i || !i.matches || !i.matches('#authEmail, #pwEmail')) return;
+      clearTimeout(timers.get(i));
+      timers.set(i, setTimeout(() => {
+        const box = i.closest('.fl'); if (!box || !i.isConnected) return;
+        const ok = mailOk(i.value.trim()), has = box.querySelector('.okt162');
+        if (ok && !has) { const s = document.createElement('span'); s.className = 'okt162'; s.setAttribute('aria-hidden', 'true'); s.innerHTML = TICK; box.appendChild(s); box.classList.add('ok162'); draw(s); }
+        else if (!ok && has) { has.remove(); box.classList.remove('ok162'); }
+      }, 220));
+    });
+  });
+
+  // ---------------- 12: more buttons that need a hold ----------------
+  feat('hold', () => { const H = window.Anim161 && window.Anim161.HOLD; if (H) ['clubDeleteYes', 'clubKickYes', 'cfStopYes', 'discardYes', 'clubNewCodeYes'].forEach(n => H.add(n)); });
+
+  // ---------------- 21: a tick is drawn when you tick ----------------
+  feat('ticks', () => {
+    wrap('setDone', el => {
+      const b = $(`.set-row .ok[data-si="${el.dataset.si}"][data-ri="${el.dataset.ri}"]`);
+      if (b && b.closest('.set-row').classList.contains('done')) draw(b);
+    });
+    wrap('spToggle', el => {
+      $$(`[data-act="spToggle"][data-id="${CSS.escape(el.dataset.id || '')}"][data-day="${CSS.escape(el.dataset.day || '')}"]`).forEach(b => { if (b.getAttribute('aria-pressed') === 'true') draw(b); });
+    });
+    wrap('cfTick', el => {
+      const b = $(`.cf-tick[data-i="${CSS.escape(el.dataset.i || '')}"]`);
+      if (b && b.getAttribute('aria-pressed') === 'true') { const s = b.querySelector('svg'); if (s) draw(s); }
+    });
+  });
+
+  // ---------------- 14: a small burst ----------------
+  function burst(x, y, n, spread) {
+    if (calm()) return;
+    const box = document.createElement('div'); box.className = 'burst162'; box.setAttribute('aria-hidden', 'true'); box.style.left = x + 'px'; box.style.top = y + 'px'; document.body.appendChild(box);
+    const cols = ['var(--accent2)', 'var(--accent)', 'var(--green)', '#FFFFFF'];
+    for (let i = 0; i < n; i++) {
+      const p = document.createElement('i'); p.style.background = cols[i % cols.length]; box.appendChild(p);
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5, d = spread * (0.55 + Math.random() * 0.45);
+      try { p.animate([{ transform: 'translate(0, 0) scale(1)', opacity: 1 }, { transform: `translate(${(Math.cos(a) * d).toFixed(1)}px, ${(Math.sin(a) * d).toFixed(1)}px) scale(.2)`, opacity: 0 }], { duration: 480 + Math.random() * 160, easing: 'cubic-bezier(.15, .75, .3, 1)', fill: 'forwards' }); } catch (e) { }
+    }
+    setTimeout(() => box.remove(), 900);
+  }
+  const centre = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  feat('burst', () => {
+    // the last set of an exercise
+    wrap('setDone', el => {
+      const b = $(`.set-row .ok[data-si="${el.dataset.si}"][data-ri="${el.dataset.ri}"]`); if (!b) return;
+      const row = b.closest('.set-row'), card = b.closest('.sx'); if (!row || !card || !row.classList.contains('done')) return;
+      const rows = card.querySelectorAll('.set-row'); if (!rows.length || ![...rows].every(r => r.classList.contains('done'))) return;
+      const c = centre(b); burst(c[0], c[1], 12, 46); buzz(12);
+    });
+    // a day of a food challenge
+    wrap('cfTick', el => {
+      const b = $(`.cf-tick[data-i="${CSS.escape(el.dataset.i || '')}"]`);
+      if (b && b.getAttribute('aria-pressed') === 'true') { const c = centre(b); burst(c[0], c[1], 14, 60); buzz(12); }
+    });
+    // today's protein goal, the moment it is reached (not when the page opens already reached; once a day)
+    let day = '', was = null, fired = '', checked = 0;
+    const reached = () => {
+      try {
+        const F = window.Food, C = window.Calories; if (!F || !F.targets || !C || !C.dayOf) return null;
+        const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t0 = d0.getTime(), tg = F.targets(t0); if (!tg || !(tg.p > 0)) return null;
+        const d = C.dayOf(t0); return !!d.food.length && d.protein >= tg.p * 0.95;
+      } catch (e) { return null; }
+    };
+    const af = A.afterRender;
+    A.afterRender = name => {
+      if (af) af(name);
+      if (calm() || Date.now() - checked < 250) return; checked = Date.now();
+      const k = new Date().toDateString(), r = reached(); if (r == null) return;
+      if (k !== day) { day = k; was = r; return; }
+      if (r && was === false && fired !== k) { fired = k; burst(innerWidth / 2, Math.min(innerHeight * 0.3, 260), 18, 90); buzz(16); }
+      was = r;
+    };
+  });
+
+  // ---------------- 17: a number that changes rolls to its new digits ----------------
+  feat('roll', () => {
+    const SEL = '#view .stat .v, #view .mrow .n, #view .countup, #view [data-roll]';
+    let prev = {}, view = '';
+    const labelOf = el => { const c = el.closest('.stat, .mrow'), l = c && c.querySelector('.k, .k2, .nm'); return ((l && l.textContent) || el.getAttribute('data-roll') || '').trim().slice(0, 40); };
+    const dig = c => c >= '0' && c <= '9';
+    function roll(el, from, to) {
+      const n = to.length, up = (parseFloat(to.replace(/[^\d.\-]/g, '')) || 0) >= (parseFloat(from.replace(/[^\d.\-]/g, '')) || 0);
+      let h = '', idx = 0, any = false;
+      for (let i = 0; i < n; i++) {
+        const c = to[i], fi = from.length - n + i, f = fi >= 0 ? from[fi] : '';
+        if (dig(c) && dig(f) && c !== f) {
+          const a = +f, b = +c, k = up ? (b - a + 10) % 10 : (a - b + 10) % 10, col = [];
+          for (let j = 0; j <= k; j++) col.push(up ? (a + j) % 10 : (b + j) % 10);          // up: the walk from the old digit to the new one, top to bottom; down: the new digit on top, the old one at the bottom
+          h += `<span class="rl162 ${up ? 'up' : 'dn'}" style="--k:${k};--i:${idx++}"><span class="rs162">${c}</span><span class="rc162" aria-hidden="true">${col.map(d => `<b>${d}</b>`).join('')}</span></span>`; any = true;
+        } else h += esc(c);
+      }
+      if (!any) return false;
+      el.innerHTML = h;
+      const w = el.querySelector('.rl162'); if (w) { const lh = w.offsetHeight; el.style.setProperty('--lh', lh + 'px'); }
+      setTimeout(() => { if (el.isConnected && el.querySelector('.rl162')) { el.textContent = to; el.style.removeProperty('--lh'); } }, 560 + idx * 40);
+      return true;
+    }
+    const af = A.afterRender;
+    A.afterRender = name => {
+      if (af) af(name);
+      if (name !== view) { view = name; prev = {}; }
+      const seen = {}, now = Date.now(), cur = {};
+      $$(SEL).forEach(el => {
+        if (el.children.length) return;
+        const lab = labelOf(el), base = lab + '|' + (el.className || ''), nth = seen[base] = (seen[base] || 0) + 1, key = base + '#' + nth, text = el.textContent.trim();
+        cur[key] = { text, t: (prev[key] && prev[key].t) || 0 };
+        const p = prev[key];
+        if (!p || p.text === text || calm() || text.length > 10 || /:/.test(text) || now - p.t < 1500) return;
+        if (p.text.replace(/\d/g, '') !== text.replace(/\d/g, '') || !/\d/.test(text)) return;       // only the digits change; the words stay
+        if (roll(el, p.text, text)) cur[key].t = now;
+      });
+      prev = cur;
+    };
+  });
+
+  // ---------------- 18: the letters settle into place ----------------
+  feat('decode', () => {
+    const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghkmnpqrstuvwxyz23456789', seen = {};
+    function decode(el) {
+      if (calm() || !el || !el.isConnected || el.dataset.dc162 || el.children.length) return;
+      const t = el.textContent; if (!t.trim() || t.length > 90) return;
+      const now = Date.now(); if (seen[t] && now - seen[t] < 15000) return; seen[t] = now;
+      el.dataset.dc162 = '1';
+      el.innerHTML = `<span class="sr162">${esc(t)}</span><span aria-hidden="true"></span>`;
+      const vis = el.lastChild, n = t.length, dur = Math.min(900, 360 + n * 14), t0 = performance.now();
+      const pick = c => (/[A-Za-z0-9]/.test(c) ? CH[Math.floor(Math.random() * CH.length)] : c);
+      const step = () => {
+        if (!el.isConnected) return;
+        const k = Math.min(1, (performance.now() - t0) / dur), cut = Math.floor(k * n);
+        let o = ''; for (let i = 0; i < n; i++) o += i < cut ? t[i] : pick(t[i]);
+        vis.textContent = o;
+        if (k < 1) setTimeout(step, 36); else el.textContent = t;
+      };
+      step();
+    }
+    window.Decode162 = decode;
+    const sh = $('#sheet');
+    const sweep = () => { if (!sh || sh.classList.contains('hidden')) return; sh.querySelectorAll('.pr, h3').forEach(e => { if (e.tagName === 'H3' ? /^New records?$/.test(e.textContent.trim()) : /^(🏆|🎖)/.test(e.textContent.trim())) decode(e); }); };
+    if (sh) new MutationObserver(sweep).observe(sh, { childList: true, subtree: true });
+    let view = '';
+    const af = A.afterRender;
+    A.afterRender = name => { if (af) af(name); const opened = name !== view; view = name; if (opened && name === 'year') decode($('#view .top h1')); };
+  });
+
+  // ---------------- 19: the people training now are faces that fan out ----------------
+  feat('faces', () => {
+    ACT.faces162 = el => {
+      const f = el && el.closest ? el.closest('.fstack162') || el : el; if (!f) return;
+      f.classList.toggle('open', !f.classList.contains('open')); clearTimeout(f._ft);
+      if (f.classList.contains('open')) f._ft = setTimeout(() => f.classList.remove('open'), 3200);
+    };
+  });
+
+  // ---------------- 22: a row you slide sideways: the card cut by its edge shrinks and calms ----------------
+  feat('depth', () => {
+    const SEL = '.di-dcs, .kc-pins, .kc-strip, .kc-favrow';
+    function apply(row) {
+      const r = row.getBoundingClientRect(); if (!r.width) return;
+      [...row.children].forEach(c => {
+        if (calm()) { if (c._d162) { c.style.transform = ''; c.style.opacity = ''; c._d162 = 0; } return; }
+        const cr = c.getBoundingClientRect(), w = cr.width || 1;
+        const vis = Math.max(0, Math.min(cr.right, r.right) - Math.max(cr.left, r.left)) / w;
+        if (vis >= 0.995 || vis <= 0) { if (c._d162) { c.style.transform = ''; c.style.opacity = ''; c._d162 = 0; } return; }
+        c.style.transformOrigin = cr.left < r.left ? 'right center' : 'left center';
+        c.style.transform = `scale(${(0.93 + 0.07 * vis).toFixed(3)})`; c.style.opacity = (0.6 + 0.4 * vis).toFixed(2); c._d162 = 1;
+      });
+    }
+    const pending = new Set(); let raf = 0;
+    const flush = () => { raf = 0; pending.forEach(apply); pending.clear(); };
+    const queue = row => { pending.add(row); if (!raf) raf = requestAnimationFrame(flush); };
+    document.addEventListener('scroll', e => { const t = e.target; if (t && t.matches && t.matches(SEL)) queue(t); }, true);
+    const af = A.afterRender; A.afterRender = name => { if (af) af(name); $$(SEL).forEach(queue); };
+    window.addEventListener('resize', () => $$(SEL).forEach(queue));
+  });
+
+  // ---------------- 23: a deleted row folds away ----------------
+  feat('fold', () => {
+    const pathOf = el => { const v = $('#view'), p = []; let n = el; while (n && n !== v && n.parentNode) { p.unshift(Array.prototype.indexOf.call(n.parentNode.children, n)); n = n.parentNode; } return n === v ? p : null; };
+    const at = path => { let n = $('#view'); for (const i of path) n = n && n.children[i]; return n || null; };
+    // rows: the elements (in the page) that run() is about to remove; run does the removing and the redraw. A picture of each row is
+    // put back where it was and folds shut, so the rows below close up instead of jumping.
+    window.Motion.fold = (rows, run) => {
+      rows = (rows || []).filter(r => r && r.isConnected);
+      if (calm() || !rows.length || !$('#view')) return run();
+      const info = [];
+      rows.forEach(r => {
+        const p = pathOf(r); if (!p || !p.length || !r.parentNode) return;
+        const g = r.cloneNode(true); g.removeAttribute('id'); g.querySelectorAll('[id]').forEach(n => n.removeAttribute('id')); g.querySelectorAll('[data-act]').forEach(n => n.removeAttribute('data-act'));
+        g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', ''); g.classList.add('fold162');
+        info.push({ path: p, pcls: r.parentNode.className, g, h: r.offsetHeight });
+      });
+      const res = run();
+      info.sort((a, b) => { for (let i = 0; i < Math.min(a.path.length, b.path.length); i++) if (a.path[i] !== b.path[i]) return a.path[i] - b.path[i]; return a.path.length - b.path.length; });
+      info.forEach(x => {
+        try {
+          const par = at(x.path.slice(0, -1)); if (!par || par.className !== x.pcls) return;
+          x.g.style.height = x.h + 'px'; par.insertBefore(x.g, par.children[x.path[x.path.length - 1]] || null);
+          void x.g.offsetHeight; x.g.classList.add('go'); setTimeout(() => x.g.remove(), 340);
+        } catch (e) { }
+      });
+      return res;
+    };
+    const pre = (name, rowsOf) => { const f0 = ACT[name]; if (f0) ACT[name] = function (el) { let rows = []; try { rows = rowsOf(el) || []; } catch (e) { } const a = arguments, me = this; return window.Motion.fold(rows, () => f0.apply(me, a)); }; };
+    pre('dayRemove', el => [el.closest('.day-row')]);
+    pre('sxRemoveYes', el => [$(`#view .sx[data-i="${CSS.escape(el.dataset.i || '')}"]`)]);
+    pre('kcSelDel', () => $$('#kcFood .list-item.kc-selrow.on'));
+  });
+
+  // ---------------- 13: select words: a small Copy / Share bar ----------------
+  feat('selbar', () => {
+    const ZONES = '.cm-b, .ask-a, .ask-q, .cf-note, .msg .txt, [data-sel]';
+    let bar = null, timer = 0;
+    const zoneOf = n => { const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest ? el.closest(ZONES) : null; };
+    const hide = () => { if (bar) bar.hidden = true; };
+    const text = () => { const sel = window.getSelection && window.getSelection(); return sel && !sel.isCollapsed ? sel.toString().trim() : ''; };
+    function make() {
+      if (bar) return;
+      bar = document.createElement('div'); bar.id = 'selbar162'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Selected text'); bar.hidden = true;
+      bar.innerHTML = '<button type="button" data-a="copy">Copy</button><button type="button" data-a="share">Share</button>';
+      bar.addEventListener('pointerdown', e => e.preventDefault());          // a tap on the bar keeps the selection
+      bar.addEventListener('mousedown', e => e.preventDefault());
+      bar.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button[data-a]'); if (b) act(b.dataset.a); });
+      document.body.appendChild(bar);
+    }
+    async function copy(t) {
+      try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); return true; } } catch (e) { }
+      try { return !!document.execCommand('copy'); } catch (e) { return false; }
+    }
+    async function act(a) {
+      const t = text(); if (!t) { hide(); return; }
+      if (a === 'copy') { const ok = await copy(t); window.toast(ok ? 'Copied' : 'This phone would not copy it'); }
+      else {
+        try { if (S.isAndroid && window.Android && window.Android.share) { window.Android.share(t); } else if (navigator.share) { await navigator.share({ text: t }); } else { const ok = await copy(t); window.toast(ok ? 'Copied: this phone cannot share from here' : 'This phone cannot share from here'); } } catch (e) { /* cancelled */ }
+      }
+      try { window.getSelection().removeAllRanges(); } catch (e) { }
+      hide();
+    }
+    function show() {
+      const t = text(), sel = window.getSelection();
+      if (!t || !sel.rangeCount) { hide(); return; }
+      const z = zoneOf(sel.anchorNode); if (!z || !z.contains(sel.focusNode)) { hide(); return; }
+      make();
+      const r = sel.getRangeAt(0).getBoundingClientRect(); if (!r.width && !r.height) { hide(); return; }
+      bar.hidden = false;
+      const w = bar.offsetWidth, h = bar.offsetHeight, vv = window.visualViewport, vh = vv ? vv.height : innerHeight;
+      const below = r.bottom + 12 + h <= vh - 8, top = below ? r.bottom + 12 : Math.max(8, r.top - 12 - h);
+      bar.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; bar.style.top = Math.max(8, Math.min(vh - h - 8, top)) + 'px';
+    }
+    document.addEventListener('selectionchange', () => { clearTimeout(timer); timer = setTimeout(show, 140); });
+    window.addEventListener('scroll', () => { if (bar && !bar.hidden) hide(); }, true);
+    window.__sel162 = { show, text };
+  });
+
+  // ---------------- 10: the end of a list stretches a little and springs back ----------------
+  feat('elastic', () => {
+    const NO = '#nav, input, textarea, select, .bz, .chat-list, .cm-list, #diDay, .di-dcs, .kc-pins, .kc-strip, .kc-favrow, [data-nodrag], canvas, svg[data-pts], .sx-grip, .ar-grip, .grip, #ptr, .kc-selbar';
+    const rub = d => 90 * (1 - Math.exp(-d / 144));
+    let g = null, spring = [];
+    const sheetPanel = () => { const s = $('#sheet'); return s && !s.classList.contains('hidden') ? s.querySelector('.panel') : null; };
+    const canRefresh = () => { try { const v = A.VIEWS[A.top().name]; return !!(v && typeof v.refresh === 'function'); } catch (e) { return false; } };
+    function targets(panel) {
+      const par = panel || $('#view'); if (!par) return [];
+      return [...par.children].filter(c => { if (panel && (c.classList.contains('handle') || c.classList.contains('stick133'))) return false; const p = getComputedStyle(c).position; return p !== 'fixed' && p !== 'absolute'; });
+    }
+    function band(px) {
+      if (!g) return;
+      if (!g.t) g.t = targets(g.panel);
+      g.t.forEach(c => { c.style.transition = 'none'; c.style.transform = px ? `translate3d(0, ${px.toFixed(1)}px, 0)` : ''; });
+      g.px = px;
+    }
+    function back(list) {
+      if (!list || !list.length) return;
+      spring = list;
+      list.forEach(c => { c.style.transition = 'transform .46s cubic-bezier(.34, 1.56, .64, 1)'; c.style.transform = ''; });
+      setTimeout(() => { list.forEach(c => { if (spring === list) { c.style.transition = ''; c.style.transform = ''; } }); if (spring === list) spring = []; }, 560);
+    }
+    function reset() { spring.forEach(c => { c.style.transition = ''; c.style.transform = ''; }); spring = []; }
+    document.addEventListener('touchstart', e => {
+      if (g && g.px) back(g.t); g = null;
+      if (calm() || e.touches.length !== 1) return;
+      const t = e.target; if (!t.closest || t.closest(NO)) return;
+      if (document.body.classList.contains('kc-dragging') || document.body.classList.contains('sx-dragging') || document.body.dataset.hold) return;
+      const panel = sheetPanel(); if (panel && !panel.contains(t)) return;
+      reset(); g = { panel, y0: e.touches[0].clientY, x0: e.touches[0].clientX, ref: e.touches[0].clientY, mode: 0, px: 0, t: null, dead: false };
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+      if (!g || g.dead) return;
+      if (e.touches.length !== 1) { if (g.px) back(g.t); g.dead = true; return; }
+      const y = e.touches[0].clientY, dy = y - g.y0, dx = e.touches[0].clientX - g.x0;
+      if (!g.mode) { if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return; if (Math.abs(dx) > Math.abs(dy)) { g.dead = true; return; } g.mode = 1; }
+      const sc = g.panel ? { pos: g.panel.scrollTop, max: g.panel.scrollHeight - g.panel.clientHeight } : { pos: window.scrollY, max: document.documentElement.scrollHeight - innerHeight };
+      if (!g.panel && (window.scrollY < -1 || window.scrollY > sc.max + 1)) { if (g.px) band(0); g.dead = true; return; }          // the phone's own bounce is moving the page
+      if (sc.max <= 2) { g.ref = y; return; }
+      const atBottom = sc.pos >= sc.max - 1, atTop = sc.pos <= 0;
+      if (!atBottom && !atTop) { g.ref = y; if (g.px) band(0); return; }
+      const over = atBottom ? g.ref - y : y - g.ref;
+      if (over <= 0) { if (g.px) band(0); if (!(atBottom && over < 0) && !(atTop && over < 0)) g.ref = y; return; }
+      if (atTop && (g.panel || canRefresh())) { return; }          // a pull down at the top refreshes a page, and drags a sheet closed
+      band((atBottom ? -1 : 1) * rub(over));
+    }, { passive: true });
+    const end = () => { const k = g; g = null; if (k && k.px) back(k.t); };
+    document.addEventListener('touchend', end); document.addEventListener('touchcancel', end);
+  });
+
+  // ---------------- 16: an empty state arrives softly, once ----------------
+  feat('empty', () => {
+    let view = '', seen = new Set();
+    const af = A.afterRender;
+    A.afterRender = name => {
+      if (af) af(name);
+      if (name !== view) { view = name; seen = new Set(); }
+      const now = new Set();
+      $$('#view .empty, #view .ask-empty, #view .sp-empty, #view .kc-empty').forEach(e => { const k = (e.className + '|' + e.textContent).replace(/\s+/g, ' ').slice(0, 90); now.add(k); if (seen.has(k)) e.classList.add('still162'); });
+      seen = now;
+    };
+  });
+
+  window.Anim162 = { calm, draw, burst, errs };
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== pick.js ==== */
+try {
+/* GymDay 1.62 (15): pick several in History and in a day's exercises (the day's food has its own, in food.js).
+   Getting in is a "Select" button in the list's header, never a press and hold (that is drag and quick actions). While ticking
+   (body.sel-mode): every row shows a check box, a tap ticks it, the header shows All and None, the bottom bar is replaced by an
+   action bar (Done, "N selected", the actions), the phone's Back or the page's ‹ leaves ticking first, and leaving the page ends it.
+   History: Export (the spreadsheet of the ticked workouts) and Delete. A day's exercises: Move, Copy (to another day or a new one)
+   and Remove. Every delete or move gives ONE Undo for the whole lot ("3 workouts deleted · Undo").
+   The pages draw their own rows with Pick.rowAttrs(list, key) / Pick.header(list, ...) / Pick.bar(list). */
+(function () {
+  'use strict';
+  const A = window.App, S = window.Store;
+  if (!A || !S) return;
+  const { $, esc, ACT } = A;
+  const ST = { hist: null, day: null };          // each: { ids: Set of keys (a workout's id, an exercise's id), dayId, mode, keys }
+  const any = () => !!(ST.hist || ST.day);
+  const NOUN = { hist: ['workout', 'workouts'], day: ['exercise', 'exercises'] };
+  const plural = (n, l) => `${n} ${NOUN[l][n === 1 ? 0 : 1]}`;
+  const undoToast = (m, fn) => (window.Motion && window.Motion.undoToast ? window.Motion.undoToast(m, fn) : window.toast(m));
+  const sheetOpen = () => { const s = document.getElementById('sheet'); return !!s && !s.classList.contains('hidden'); };
+
+  function on(list, id) {
+    const st = ST[list]; if (!st) return false;
+    const t = A.top();
+    if (list === 'hist') return t.name === 'history';
+    return t.name === 'day' && (!id || (t.params && t.params.id === id) || st.dayId === id);
+  }
+  // for the templates: the extra bits of a row while ticking (null when not)
+  function rowAttrs(list, key) {
+    if (!on(list)) return null;
+    const tk = ST[list].ids.has(String(key));
+    return { cls: ' kc-selrow' + (tk ? ' on' : ''), attrs: ` data-act="pkTog" data-l="${list}" data-k="${esc(String(key))}" role="checkbox" aria-checked="${tk}" aria-selected="${tk}"`, tick: `<span class="kc-tick" aria-hidden="true">${tk ? '✓' : ''}</span>` };
+  }
+  // the header row: "Select" (when there is something to pick), or "Tap … to tick them" with All and None while ticking
+  function header(list, id, count) {
+    if (on(list, id)) return `<div class="kc-selh row"><span class="grow small" style="font-weight:600">Tap ${NOUN[list][1]} to tick them</span><button class="btn sm ghost" data-act="pkAll" data-l="${list}">All</button><button class="btn sm ghost" data-act="pkNone" data-l="${list}">None</button></div>`;
+    if (count < 2) return '';
+    return `<div class="kc-selh row"><span class="grow"></span><button class="btn sm ghost" data-act="pkStart" data-l="${list}" data-id="${esc(id || '')}" aria-label="Select ${NOUN[list][1]} to ${list === 'hist' ? 'export or delete' : 'move, copy or remove'} together">Select</button></div>`;
+  }
+  const ACTIONS = {
+    hist: [['pkHistExport', 'Export', ''], ['pkHistDel', 'Delete', ' danger']],
+    day: [['pkDayMove', 'Move', ''], ['pkDayCopy', 'Copy', ''], ['pkDayRemove', 'Remove', ' danger']],
+  };
+  function bar(list, id) {
+    if (!on(list, id)) return '';
+    const n = ST[list].ids.size;
+    return `<div class="kc-selbar" data-l="${list}" role="toolbar" aria-label="${n} selected"><button class="btn sm primary" data-act="pkDone" data-l="${list}">Done</button><b class="grow" aria-live="polite">${n} selected</b>${ACTIONS[list].map(a => `<button class="btn sm${a[2]}" data-act="${a[0]}" data-need="1"${A.tok || ''} ${n ? '' : 'disabled'}>${a[1]}</button>`).join('')}</div>`;          // 1.62 (audit 2): the deletes are guarded actions (app.js GUARD)
+  }
+
+  // ---- what is ticked AND on the screen now (a search can hide ticked workouts: they are left alone)
+  const rowSel = list => (list === 'hist' ? '#histList .hist-item.kc-selrow' : '#dayList .day-row.kc-selrow');
+  const rows = list => Array.from(document.querySelectorAll(rowSel(list)));
+  function picked(list) { const st = ST[list]; return st ? rows(list).map(r => r.dataset.k).filter(k => st.ids.has(k)) : []; }
+  function sync(list) {
+    const st = ST[list]; if (!st) return;
+    const n = picked(list).length, b = document.querySelector(`.kc-selbar[data-l="${list}"]`); if (!b) return;
+    b.setAttribute('aria-label', n + ' selected');
+    const t = b.querySelector('b'); if (t) t.textContent = n + ' selected';
+    b.querySelectorAll('[data-need]').forEach(x => { x.disabled = !n; });
+  }
+  function paint(row, tk) {
+    row.classList.toggle('on', tk); row.setAttribute('aria-checked', String(tk)); row.setAttribute('aria-selected', String(tk));
+    const t = row.querySelector('.kc-tick'); if (t) t.textContent = tk ? '✓' : '';
+  }
+  const end = list => { ST[list] = null; };
+
+  ACT.pkStart = el => { const l = el.dataset.l; if (!NOUN[l]) return; ST[l] = { ids: new Set(), dayId: el.dataset.id || '' }; A.rerender(); };
+  ACT.pkTog = el => {
+    const l = el.dataset.l, st = ST[l], k = el.dataset.k; if (!st || !k) return;
+    const tk = !st.ids.has(k); if (tk) st.ids.add(k); else st.ids.delete(k);
+    paint(el, tk); sync(l);
+  };
+  ACT.pkAll = el => { const l = el.dataset.l, st = ST[l]; if (!st) return; rows(l).forEach(r => { st.ids.add(r.dataset.k); paint(r, true); }); sync(l); };
+  ACT.pkNone = el => { const l = el.dataset.l, st = ST[l]; if (!st) return; rows(l).forEach(r => { st.ids.delete(r.dataset.k); paint(r, false); }); sync(l); };
+  ACT.pkDone = el => { end(el.dataset.l); A.rerender(); };
+
+  // ---- History: Export and Delete
+  ACT.pkHistExport = () => {
+    const ids = picked('hist'); if (!ids.length) return;
+    if (ACT.sheetExportOnly) ACT.sheetExportOnly(ids); else ACT.sheetExport();
+  };
+  ACT.pkHistDel = () => {
+    const ids = new Set(picked('hist')); if (!ids.size) return;
+    const D = S.data, gone = D.sessions.filter(s => ids.has(s.id)); if (!gone.length) return;
+    D.sessions = D.sessions.filter(s => !ids.has(s.id)); end('hist'); S.save(true); A.rerender();
+    undoToast(`${plural(gone.length, 'hist')} deleted`, () => {
+      const D2 = S.data, have = new Set(D2.sessions.map(s => s.id));
+      gone.forEach(s => { if (!have.has(s.id)) D2.sessions.push(s); }); D2.sessions.sort((a, b) => a.start - b.start); S.save(true); A.rerender();
+    });
+  };
+
+  // ---- a day's exercises: Remove, and Move or Copy to another day (or a new one)
+  const exName = k => { const x = S.getEx(k); return x ? x.name : 'Exercise'; };
+  ACT.pkDayRemove = () => {
+    const st = ST.day, d = st && S.getDay(st.dayId), keys = picked('day'); if (!d || !keys.length) return;
+    const idx = keys.map(k => d.items.findIndex(it => it.ex === k)).filter(i => i >= 0).sort((a, b) => a - b);
+    const out = idx.map(i => [i, d.items[i]]); d.items = d.items.filter((_, i) => !idx.includes(i));
+    end('day'); S.save(true); A.rerender();
+    undoToast(`${plural(out.length, 'day')} removed`, () => {
+      const d2 = S.getDay(d.id); if (!d2) return;
+      out.forEach(([i, it]) => { if (!d2.items.some(x => x.ex === it.ex)) d2.items.splice(Math.min(i, d2.items.length), 0, it); });
+      S.save(true); if (A.top().name === 'day') A.rerender();
+    });
+  };
+  function chooseDay(mode) {
+    const st = ST.day, keys = picked('day'); if (!st || !keys.length) return;
+    st.mode = mode; st.keys = keys;
+    const days = (S.data.days || []).filter(d => d.id !== st.dayId);
+    A.openSheet(`<h2>${mode === 'move' ? 'Move' : 'Copy'} ${keys.length === 1 ? esc(exName(keys[0])) : plural(keys.length, 'day')}</h2><p class="small muted">Choose the day they go to.</p>
+      ${days.length ? `<div class="card" style="background:var(--bg3)">${days.map(d => `<div class="list-item tap" data-act="pkDayTo" data-to="${esc(d.id)}"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(d.name)}</div><div class="xs muted">${d.items.length} exercise${d.items.length === 1 ? '' : 's'}</div></div><div class="accent">›</div></div>`).join('')}</div>` : '<p class="small muted">You have no other day yet. Make one below.</p>'}
+      <div class="mt12">${A.fl({ id: 'pkNewName', label: 'Or a new day', ph: 'e.g. Push day', attrs: 'maxlength="40" enterkeyhint="done" autocomplete="off"' })}</div>
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="pkDayNew">Make it</button></div>`);
+  }
+  ACT.pkDayMove = () => chooseDay('move');
+  ACT.pkDayCopy = () => chooseDay('copy');
+  function doDay(toId, name) {
+    const st = ST.day, src = st && S.getDay(st.dayId); if (!src) return;
+    const mode = st.mode, keys = st.keys || [];
+    let dst = toId ? S.getDay(toId) : null, made = null;
+    if (toId && !dst) return;
+    if (!dst) dst = made = S.addDay((name || '').trim().slice(0, 80) || 'New day', []);
+    const idx = keys.map(k => src.items.findIndex(it => it.ex === k)).filter(i => i >= 0).sort((a, b) => a - b);
+    const items = idx.map(i => src.items[i]), added = [];
+    items.forEach(it => { if (!dst.items.some(x => x.ex === it.ex)) { const c = JSON.parse(JSON.stringify(it)); dst.items.push(c); added.push(c); } });
+    const skipped = items.length - added.length, out = mode === 'move' ? idx.map(i => [i, src.items[i]]) : [];
+    if (mode === 'move') src.items = src.items.filter((_, i) => !idx.includes(i));
+    end('day'); A.closeSheet(); S.save(true); A.rerender();
+    undoToast(`${mode === 'move' ? 'Moved' : 'Copied'} ${plural(items.length, 'day')} to ${dst.name}${skipped ? ` · ${skipped} already there` : ''}`, () => {
+      const d2 = S.getDay(dst.id); if (d2) d2.items = d2.items.filter(x => !added.includes(x));
+      if (made && d2 && !d2.items.length) S.deleteDay(d2.id);
+      const s2 = S.getDay(src.id); if (s2) out.forEach(([i, it]) => { if (!s2.items.some(x => x.ex === it.ex)) s2.items.splice(Math.min(i, s2.items.length), 0, it); });
+      S.save(true); if (['day', 'days'].includes(A.top().name)) A.rerender();
+    });
+  }
+  ACT.pkDayTo = el => doDay(el.dataset.to, '');
+  ACT.pkDayNew = () => { const i = $('#pkNewName'); doDay('', i ? i.value : ''); };
+
+  // ---- leaving: Back (the phone's or the page's ‹) leaves ticking first; leaving the page or the day ends it
+  const hook0 = A.backHook;
+  A.backHook = () => { if (any() && !sheetOpen()) { ST.hist = null; ST.day = null; A.rerender(); return true; } return hook0 ? hook0() : false; };
+  const after0 = A.afterRender;
+  A.afterRender = name => {
+    if (after0) after0(name);
+    const t = A.top();
+    if (ST.hist && (name !== 'history' || t.name !== 'history')) ST.hist = null;
+    if (ST.day && (name !== 'day' || t.name !== 'day' || (t.params && t.params.id !== ST.day.dayId))) ST.day = null;
+    document.body.classList.toggle('sel-mode', any() || !!(window.Food && window.Food.picking && window.Food.picking()));
+    if (ST.hist) sync('hist'); if (ST.day) sync('day');
+  };
+
+  // History's List / Calendar switch: the calendar has nothing to tick
+  { const hm0 = ACT.histMode; if (hm0) ACT.histMode = el => { ST.hist = null; return hm0(el); }; }
+
+  window.Pick = { any, on, rowAttrs, header, bar, sync, picked };
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== swipe.js ==== */
+try {
+/* GymDay 1.62 (11): swipe a row left for quick actions.
+   One touch handler for the whole app; every list registers itself:
+     Swipe.add({ row: '<css selector>', actions(rowEl) -> [{ id, label, icon, danger, full, run(rowEl) }] })
+   `actions` gives at most 2; the MAIN one is the LAST (it sits at the far right). `full: true` on the main one means a long swipe
+   (past 60% of the row) runs it at once; only for actions that have an Undo. Everything a swipe offers is also reachable by tapping
+   the row (its own sheet): a swipe is only a quicker way.
+   Who owns a touch: see the design spec, section 4.1. In short: a swipe starts only after the finger has moved 10 px to the left and
+   1.5 times as far sideways as up or down, never after a hold (the finger still for 420 ms: that is a drag), never near the screen
+   edges, never in the day swipe (#diDay), the bottom bar, sideways scrollers, a focused input, select mode or while something is
+   being dragged. The laptop copy has no swipe (touch only). */
+(function () {
+  'use strict';
+  const A = window.App, S = window.Store;
+  if (!A || !S) return;
+  const REG = [];
+  const W = 72, SLOP = 10, RATIO = 1.5, EDGE = 28, HOLD = 420, HSLOP = 6, FULL = 0.6, OPEN_AT = 36;
+  const calm = () => window.__calm === false || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const buzz = ms => { try { if (S.isAndroid && window.Android && window.Android.vibrate) window.Android.vibrate(ms); } catch (e) { } };
+  const ICON = {
+    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
+    again: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
+    stop: '<circle cx="12" cy="12" r="8"/><path d="M8 8l8 8"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  };
+  const svg = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ICON.x}</svg>`;
+
+  // ---- the lists that have swipes get touch-action: pan-y, so the page still scrolls up and down and the sideways moves reach us
+  const style = document.createElement('style');
+  document.head.appendChild(style);
+  function add(r) { if (!r || !r.row || typeof r.actions !== 'function') return; REG.push(r); style.textContent = REG.map(x => `${x.row} { touch-action: pan-y; }`).join('\n'); }
+
+  let T = null;           // the touch being followed: { id, x0, y0, row, reg, on, held, moved, xs, base, off, ... }
+  let OPEN = null;        // the row that is open: { row, box, acts, reg, off, sy }
+  let swallow = 0;        // a click this soon after a swipe is not a tap
+  let peeking = false;
+
+  const bodyBusy = () => { const b = document.body; return !!(b.dataset.hold || b.classList.contains('kc-dragging') || b.classList.contains('sx-dragging') || b.classList.contains('sel-mode')); };
+  function rowAt(t) {
+    if (!t || !t.closest) return null;
+    for (const reg of REG) { let row = null; try { row = t.closest(reg.row); } catch (e) { } if (row) return { row, reg }; }
+    return null;
+  }
+  // a sideways scroller anywhere above the touch (chips, carousels, the pinned supplements): its own sideways moves win
+  function sideways(el) {
+    for (let n = el; n && n.nodeType === 1 && n !== document.body; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && n.scrollWidth > n.clientWidth + 1 && n.id !== 'chatList' && !/(^|\s)(chat-list|cm-list)(\s|$)/.test(n.className || '')) return true;
+    }
+    return false;
+  }
+  const BLOCK = '#diDay, #nav, .grip, .sx-grip, .kc-selrow, [data-noswipe], canvas, .bz, .chips, .no-swipe, .swa162';
+
+  function onStart(e) {
+    if (peeking) return;
+    if (e.touches.length !== 1) { cancel(); return; }
+    const t = e.touches[0], hit = rowAt(e.target);
+    if (OPEN && (!hit || hit.row !== OPEN.row)) close(OPEN);          // a touch anywhere else closes the open row
+    cancel();
+    if (!hit) return;
+    const x = t.clientX;
+    if (bodyBusy() || x < EDGE || x > window.innerWidth - EDGE) return;
+    if (e.target.closest && e.target.closest(BLOCK)) return;          // (also: a tap on an open row's action is a tap)
+    const ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && (ae === e.target || ae.contains(e.target))) return;       // a focused input is for typing
+    if (sideways(e.target)) return;
+    T = { id: t.identifier, x0: x, y0: t.clientY, row: hit.row, reg: hit.reg, on: false, held: false, moved: false, xs: 0, base: 0, off: 0, last: null, prev: null };
+    T.tm = setTimeout(() => { if (T && !T.moved && !T.on) T.held = true; }, HOLD);          // the finger still for 420 ms: a hold, which is a drag's start, not a swipe's
+    hit.row.addEventListener('touchmove', onMove, { passive: false });
+    hit.row.addEventListener('touchend', onEnd, { passive: true });
+    hit.row.addEventListener('touchcancel', onCancel, { passive: true });
+  }
+  function unhook(row) { if (!row) return; row.removeEventListener('touchmove', onMove); row.removeEventListener('touchend', onEnd); row.removeEventListener('touchcancel', onCancel); }
+  function cancel() { if (!T) return; clearTimeout(T.tm); unhook(T.row); const tt = T; T = null; if (tt.on) { delete document.body.dataset.swiping; abort(tt); } }
+  function abort(tt) { const keep = !!(OPEN && OPEN.row === tt.row); settle(tt.row, tt.box, keep ? OPEN.off : 0, keep, tt.pos); }
+  const onCancel = () => cancel();
+
+  function mkBox(row, acts) {
+    const box = document.createElement('div'); box.className = 'swa162';
+    box.innerHTML = acts.map((a, i) => `<button type="button" class="swb162${a.danger ? ' danger' : ''}${i === acts.length - 1 ? ' main' : ''}" data-i="${i}" aria-label="${A.esc(a.label)}"><span class="swi162">${svg(a.icon)}</span><span class="swl162">${A.esc(a.label)}</span></button>`).join('');
+    row.appendChild(box);
+    // the row slides left under its card's edge (the card clips it), and the tiles reach to the card's right edge, not to the row's
+    const par = row.parentElement;
+    if (par) { par.classList.add('swp162'); const pr = par.getBoundingClientRect(), rr = row.getBoundingClientRect(); box.style.setProperty('--swx', Math.max(0, Math.round(pr.right - (parseFloat(getComputedStyle(par).borderRightWidth) || 0) - rr.right)) + 'px'); }
+    return box;
+  }
+  const unpar = par => { if (par && par.classList && !(OPEN && OPEN.row && OPEN.row.parentElement === par)) par.classList.remove('swp162'); };
+  function begin(tt) {
+    let acts; try { acts = tt.reg.actions(tt.row) || []; } catch (e) { acts = []; }
+    acts = acts.slice(0, 2); if (!acts.length) return false;
+    if (OPEN && OPEN.row !== tt.row) close(OPEN, true);
+    const row = tt.row;
+    if (OPEN && OPEN.row === row) { tt.box = OPEN.box; tt.acts = OPEN.acts; tt.base = OPEN.off; tt.pos = OPEN.pos; }
+    else { tt.box = mkBox(row, acts); tt.acts = acts; tt.base = 0; }
+    tt.total = W * tt.acts.length; tt.rw = row.getBoundingClientRect().width || window.innerWidth;
+    tt.full = !!tt.acts[tt.acts.length - 1].full;
+    if (getComputedStyle(row).position === 'static') { row.style.position = 'relative'; tt.pos = true; }
+    row.classList.add('swr162', 'swd162'); row.classList.remove('swt162');
+    document.body.dataset.swiping = '1'; tt.on = true;
+    return true;
+  }
+  function paint(row, box, off) { row.style.transform = off ? `translateX(${-off}px)` : ''; if (box) box.style.setProperty('--swd', off + 'px'); }
+  function drag(tt, x) {
+    let off = Math.max(0, tt.base + (tt.xs - x));
+    const cap = tt.full ? tt.rw : tt.total + 24;
+    if (off > tt.total) off = tt.total + (off - tt.total) * (tt.full ? 1 : 0.3);
+    off = Math.min(off, cap);
+    tt.off = off; paint(tt.row, tt.box, off);
+    const past = !!tt.full && off > tt.rw * FULL;
+    if (past !== !!tt.past) { tt.past = past; tt.box.classList.toggle('run', past); if (past) buzz(10); }
+  }
+  function onMove(e) {
+    if (!T) return;
+    if (!T.row.isConnected) { cancel(); return; }          // the page was drawn again under the finger (a sync, the food list loading): leave it
+    const t = Array.from(e.touches).find(x => x.identifier === T.id); if (!t) return;
+    const dx = t.clientX - T.x0, dy = t.clientY - T.y0, ax = Math.abs(dx), ay = Math.abs(dy);
+    if (!T.on) {
+      if (bodyBusy()) { cancel(); return; }
+      if ((ax > HSLOP || ay > HSLOP) && !T.moved) { T.moved = true; clearTimeout(T.tm); if (T.held) { cancel(); return; } }
+      if (ay > SLOP && ay * RATIO >= ax) { cancel(); return; }             // mostly up or down: the page scrolls
+      const left = -dx >= SLOP && ax > RATIO * ay, right = !!(OPEN && OPEN.row === T.row) && dx >= SLOP && ax > RATIO * ay;
+      if (!left && !right) return;
+      if (!begin(T)) { cancel(); return; }
+      T.xs = t.clientX;
+    }
+    if (e.cancelable) e.preventDefault();          // once a swipe has begun the page does not scroll
+    T.prev = T.last; T.last = { x: t.clientX, t: Date.now() };
+    drag(T, t.clientX);
+  }
+  function onEnd() {
+    const tt = T; if (!tt) return; clearTimeout(tt.tm); unhook(tt.row); T = null;
+    if (!tt.on) return;
+    delete document.body.dataset.swiping;
+    if (!tt.row.isConnected) return;
+    swallow = Date.now() + 400;                     // lifting the finger after a swipe is not a tap
+    const v = tt.prev && tt.last && tt.last.t > tt.prev.t ? (tt.last.x - tt.prev.x) / (tt.last.t - tt.prev.t) : 0;         // px per ms, negative = to the left
+    const off = tt.off;
+    if (tt.full && off > tt.rw * FULL) { runMain(tt); return; }
+    if (off > OPEN_AT || (v < -0.6 && off > 12)) { settle(tt.row, tt.box, tt.total, true, tt.pos); OPEN = { row: tt.row, box: tt.box, acts: tt.acts, reg: tt.reg, off: tt.total, sy: window.scrollY, pos: tt.pos }; }
+    else { settle(tt.row, tt.box, 0, false, tt.pos); if (OPEN && OPEN.row === tt.row) OPEN = null; }
+  }
+  function settle(row, box, off, keep, pos) {
+    const fin = () => {
+      row.classList.remove('swt162', 'swd162');
+      if (!keep) { if (box && box.parentNode) box.remove(); row.style.transform = ''; row.classList.remove('swr162'); if (pos) row.style.position = ''; unpar(row.parentElement); }
+    };
+    row.classList.remove('swd162');
+    if (calm()) { paint(row, box, off); fin(); return; }
+    row.classList.add('swt162'); paint(row, box, off); setTimeout(fin, 260);
+  }
+  function close(o, instant) {
+    if (!o) return; if (o === OPEN) OPEN = null;
+    if (!o.row.isConnected) return;
+    if (instant) { o.row.classList.remove('swt162', 'swd162', 'swr162'); o.row.style.transform = ''; if (o.pos) o.row.style.position = ''; if (o.box && o.box.parentNode) o.box.remove(); unpar(o.row.parentElement); return; }
+    settle(o.row, o.box, 0, false, o.pos);
+  }
+  function runMain(tt) {
+    const a = tt.acts[tt.acts.length - 1], row = tt.row;
+    const go = () => {
+      if (OPEN && OPEN.row === row) OPEN = null;
+      try { a.run(row); } catch (e) { }
+      if (row.isConnected) settle(row, tt.box, 0, false, tt.pos);          // the action did not redraw the list (a sheet opened, say): the row comes back
+    };
+    if (calm()) { go(); return; }
+    row.classList.remove('swd162'); row.classList.add('swt162'); paint(row, tt.box, tt.rw); setTimeout(go, 200);
+  }
+
+  // ---- taps: an action runs; a tap on the open row's body only closes it; the click that ends a swipe is thrown away
+  document.addEventListener('click', e => {
+    const tgt = e.target; if (!tgt || !tgt.closest) return;
+    const b = tgt.closest('.swb162');
+    if (b) {
+      e.preventDefault(); e.stopPropagation();
+      const o = OPEN && OPEN.row.contains(b) ? OPEN : null; if (!o) return;
+      const a = o.acts[+b.dataset.i]; OPEN = null;
+      try { if (a) a.run(o.row); } catch (err) { }
+      if (o.row.isConnected) settle(o.row, o.box, 0, false, o.pos);
+      return;
+    }
+    if (OPEN && OPEN.row.contains(tgt)) { e.preventDefault(); e.stopPropagation(); close(OPEN); return; }
+    if (Date.now() < swallow && rowAt(tgt)) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  // an open row closes on a scroll of more than 8 px, when a sheet opens, and when its page is drawn again
+  window.addEventListener('scroll', () => { if (OPEN && Math.abs(window.scrollY - OPEN.sy) > 8) close(OPEN); }, { passive: true });
+  const sh = document.getElementById('sheet');
+  if (sh && window.MutationObserver) new MutationObserver(() => { if (OPEN && !sh.classList.contains('hidden') && !OPEN.row.closest('#sheet')) close(OPEN, true); }).observe(sh, { attributes: true, attributeFilter: ['class'] });
+  document.addEventListener('touchstart', onStart, { passive: true });
+  const after0 = A.afterRender;
+  A.afterRender = name => { if (after0) after0(name); if (OPEN && !OPEN.row.isConnected) OPEN = null; if (!OPEN) document.querySelectorAll('.swp162').forEach(x => x.classList.remove('swp162')); setTimeout(hint, 1300); };
+
+  // ---- the first time: the first row peeks 44 px and comes back (Reduce motion: a line of text instead). Once per install.
+  function hint() {
+    const m = S.meta || {};
+    if (window.__tips === false || (navigator.webdriver && window.__swipeHint !== true) || (m.tips || {}).swipe || peeking || OPEN || T) return;          // (a test page only sees it when asked: window.__swipeHint)
+    if (document.visibilityState === 'hidden' || (document.getElementById('sheet') && !document.getElementById('sheet').classList.contains('hidden')) || bodyBusy()) return;
+    const view = document.getElementById('view'); if (!view) return;
+    let found = null;
+    for (const reg of REG) {
+      for (const row of view.querySelectorAll(reg.row)) {
+        const r = row.getBoundingClientRect();
+        if (r.width < 120 || r.bottom < 60 || r.top > window.innerHeight - 90) continue;
+        let acts = []; try { acts = reg.actions(row) || []; } catch (e) { }
+        if (acts.length) { found = { row, acts: acts.slice(0, 2) }; break; }
+      }
+      if (found) break;
+    }
+    if (!found) return;
+    m.tips = Object.assign({}, m.tips, { swipe: 1 }); if (S.saveMeta) S.saveMeta();
+    if (calm()) { window.toast('Swipe a row left for quick actions'); return; }
+    peeking = true; const { row, acts } = found, box = mkBox(row, acts);
+    let pos = false; if (getComputedStyle(row).position === 'static') { row.style.position = 'relative'; pos = true; }
+    row.classList.add('swr162', 'swt162'); row.style.pointerEvents = 'none';
+    requestAnimationFrame(() => { paint(row, box, 44); setTimeout(() => { paint(row, box, 0); setTimeout(() => { row.style.pointerEvents = ''; if (box.parentNode) box.remove(); row.classList.remove('swr162', 'swt162'); row.style.transform = ''; if (pos) row.style.position = ''; unpar(row.parentElement); peeking = false; }, 300); }, 750); });
+  }
+
+  // =====================================================================================================================================
+  // the lists (section 4.3 of the design spec). Each action is the one the row already has in its own sheet, with its own Undo.
+  // =====================================================================================================================================
+  const ACT = A.ACT, esc = A.esc;
+  const textOf = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  async function copyText(t) {
+    let ok = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { }
+    if (!ok) { try { const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (e) { } }
+    window.toast(ok ? 'Copied' : "Couldn't copy that");
+  }
+  const food = () => window.Food;
+
+  // 1. food rows: Copy to… | Delete
+  add({
+    row: '#kcFood .kc-meal .list-item[data-act="kcInfo"]',
+    actions: row => { const id = row.dataset.id, F = food(); if (!id || !F || !F.swipeDel) return []; return [{ id: 'copy', label: 'Copy to…', icon: 'copy', run: r => F.swipeCopy(r.dataset.id) }, { id: 'del', label: 'Delete', icon: 'trash', danger: true, full: true, run: r => F.swipeDel(r.dataset.id) }]; },
+  });
+  // 2. sets in a workout: Copy | Delete (a set can be deleted unless it is the only one; Copy is the "copy these numbers to the other sets" of the row)
+  add({
+    row: '#view .sx .sets .set-row',
+    actions: row => {
+      const n = row.querySelector('button.n[data-si]'); if (!n) return [];
+      const si = n.dataset.si, ri = n.dataset.ri, cs = A.curSession && A.curSession(), it = cs && cs.items[+si], src = it && it.sets[+ri]; if (!src) return [];
+      const kind = x => (x && (x.kind === 'w' || x.kind === 'd') ? x.kind : '');
+      const has = v => v != null && v !== '';
+      const out = [];
+      if ((has(src.w) || has(src.r)) && it.sets.some((x, r) => r !== +ri && !x.done && kind(x) === kind(src))) out.push({ id: 'copy', label: 'Copy', icon: 'copy', run: () => ACT.setsAll({ dataset: { i: si, ri } }) });
+      if (it.sets.length > 1) out.push({ id: 'del', label: 'Delete', icon: 'trash', danger: true, full: true, run: () => ACT.setDelAt({ dataset: { si, ri } }) });
+      return out;
+    },
+  });
+  // 3. the exercises of a day (the day's page): Remove
+  add({
+    row: '#dayList .day-row',
+    actions: row => { const b = row.querySelector('[data-act="dayRemove"]'); if (!b) return []; return [{ id: 'rm', label: 'Remove', icon: 'x', danger: true, full: true, run: () => ACT.dayRemove({ dataset: { id: b.dataset.id, i: b.dataset.i } }) }]; },
+  });
+  // 4. History: Again (when the day is still there) | Delete
+  add({
+    row: '#view .hist-item[data-act="openSession"]',
+    actions: row => {
+      const id = row.dataset.id, s = (S.data.sessions || []).find(x => x.id === id); if (!s) return [];
+      const out = [], d = s.dayId && S.getDay && S.getDay(s.dayId);
+      if (d) out.push({ id: 'again', label: 'Again', icon: 'again', run: () => ACT.startDay({ dataset: { id: d.id } }) });
+      out.push({ id: 'del', label: 'Delete', icon: 'trash', danger: true, full: true, run: () => ACT.sessionDelQuick({ dataset: { id } }) });
+      return out;
+    },
+  });
+  // 5. supplements (My supplements): Edit | Remove
+  add({
+    row: '#view .list-item[data-act="spEdit"]',
+    actions: row => { const id = row.dataset.id; if (!id) return []; return [{ id: 'edit', label: 'Edit', icon: 'edit', run: () => ACT.spEdit({ dataset: { id } }) }, { id: 'rm', label: 'Remove', icon: 'x', danger: true, full: true, run: () => ACT.spSwipeDel({ dataset: { id } }) }]; },
+  });
+  // 6. weigh-ins: Delete
+  add({
+    row: '#view .wi162',
+    actions: row => { const b = row.querySelector('[data-act="bodyDel"]'); if (!b) return []; return [{ id: 'del', label: 'Delete', icon: 'trash', danger: true, full: true, run: () => ACT.bodyDel({ dataset: { id: b.dataset.id } }) }]; },
+  });
+  // 7. measurements: Delete
+  add({
+    row: '#view .ms162',
+    actions: row => { const b = row.querySelector('[data-act="measDel"]'); if (!b) return []; return [{ id: 'del', label: 'Delete', icon: 'trash', danger: true, full: true, run: () => ACT.measDel({ dataset: { id: b.dataset.id } }) }]; },
+  });
+  // 8. your own chat messages: Copy | Delete (the server is told when the Undo ends)
+  add({
+    row: '#chatList .msg.me:not(.pending)',
+    actions: row => {
+      const b = row.querySelector('[data-act="chatDel"]'), t = row.querySelector('.txt'); if (!b) return [];
+      return [{ id: 'copy', label: 'Copy', icon: 'copy', run: () => copyText(textOf(t && t.textContent)) }, { id: 'del', label: 'Delete', icon: 'trash', danger: true, full: true, run: () => ACT.chatDel({ dataset: { id: b.dataset.id, m: b.dataset.m } }) }];
+    },
+  });
+  // 9. your own comments (on a club mate's workout, or on a posted meal): Copy | Delete
+  add({
+    row: '#cmList .cm:not(.pending), #cfCmList .cm:not(.pending)',
+    actions: row => {
+      const w = row.querySelector('[data-act="commentDel"]'), m = row.querySelector('[data-act="cfCmDel"]'), b = w || m, t = row.querySelector('.cm-b'); if (!b) return [];
+      return [{ id: 'copy', label: 'Copy', icon: 'copy', run: () => copyText(textOf(t && t.textContent)) }, { id: 'del', label: 'Delete', icon: 'trash', danger: true, full: true, run: () => ACT[w ? 'commentDel' : 'cfCmDel']({ dataset: { c: b.dataset.c } }) }];
+    },
+  });
+  // 10. links you have shared (the sheet): Copy link | Stop (the server is told when the Undo ends)
+  add({
+    row: '#sheet .sl162',
+    actions: row => {
+      const b = row.querySelector('[data-act="sdStop"]'); if (!b) return []; const C = window.Cloud;
+      return [{ id: 'copy', label: 'Copy link', icon: 'copy', run: () => { try { copyText(C.daysLink(b.dataset.code)); } catch (e) { window.toast("Couldn't copy that"); } } }, { id: 'stop', label: 'Stop', icon: 'stop', danger: true, full: true, run: () => ACT.sdStop(b) }];
+    },
+  });
+
+  window.Swipe = { add, W, close: () => { if (OPEN) close(OPEN); }, isOpen: () => !!OPEN, rows: () => REG.length, hint };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }

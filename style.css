@@ -2121,7 +2121,7 @@ html[data-theme="light"] .di-zn-s { opacity: .13; } html[data-theme="light"] .di
 body.no-nav .top133 { bottom: calc(18px + var(--sab)); }
 .sheet .panel { max-height: min(88vh, calc(var(--vvh, 100vh) * .94)); }
 .sheet .panel .stick133 { position: sticky; bottom: calc(-18px - var(--sab)); z-index: 2; margin: 0 -16px; padding: 12px 16px calc(14px + var(--sab)); background: var(--bg2); box-shadow: 0 -10px 18px -6px var(--bg2); }
-.sheet .panel:has(> .stick133) { scroll-padding-bottom: 96px; }      /* what is scrolled into view stays above the Save row */
+.sheet .panel:has(> .stick133) { scroll-padding-bottom: max(96px, calc(var(--stick-h, 82px) + 16px)); }      /* what is scrolled into view stays above the Save row */
 .draft133 { margin: -4px 0 10px; padding: 8px 10px; border-radius: 10px; background: var(--accent-bg); color: var(--text); }
 .fade133 { opacity: 0; transition: opacity .25s ease-out; }
 .fade133.in { opacity: 1; }
@@ -2390,7 +2390,7 @@ html[data-theme="light"] .chip.on2 { color: var(--accent); }
 .kc-row .kc-kw .kc-num { width: calc(60px + 40px * var(--fs)); padding-right: calc(8px + 28px * var(--fs)); }
 .kc-unit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: calc(12px * var(--fs)); color: var(--muted); pointer-events: none; }
 .kc-foot { margin-top: 8px; }
-.sheet .panel:has(> .stick133.kc-foot) { scroll-padding-bottom: 150px; }
+.sheet .panel:has(> .stick133.kc-foot) { scroll-padding-bottom: max(150px, calc(var(--stick-h, 82px) + 16px)); }
 .kci-move .chip[data-act="kcMoveDay"] { border-style: dashed; }
 .di-dci[data-k="train"] .di-dcl { white-space: normal; }
 .kc-lmeta .kc-lst { min-width: min(9.5em, 100%); }      /* 1.39: with big text or a narrow phone, "Food list: …" takes its own line, not a 4-line sliver */
@@ -2406,6 +2406,7 @@ html[data-theme="light"] .chip.on2 { color: var(--accent); }
 .mr-name { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 4px 0; font: inherit; font-size: calc(15px * var(--fs)); font-weight: 650; color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
 .mr-kcal { background: none; border: 0; padding: 4px 0 4px 8px; font: inherit; font-size: calc(13px * var(--fs)); color: var(--muted); cursor: pointer; white-space: nowrap; }
 .mr-kcal b { font-size: calc(16px * var(--fs)); color: var(--text); }
+.mr-name, .mr-kcal { min-height: 32px; }                                   /* 1.62: the name and the calories of a food are buttons: tall enough to tap at normal text size */
 .mr-amt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .mr-step { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg3); color: var(--text); font-size: calc(20px * var(--fs)); font-weight: 600; line-height: 1; cursor: pointer; }
 .mr-n { min-width: 92px; min-height: 44px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font: inherit; font-size: calc(14px * var(--fs)); font-weight: 600; cursor: pointer; }
@@ -2427,6 +2428,12 @@ html[data-theme="light"] .mr-tag.mr-guess { background: #FCEFD9; color: #8A4B00;
 .mr-opts .chip { min-height: 40px; }
 .mr-opts .mr-ns { border-style: dashed; }          /* 1.47.1 (16): full contrast (faded, it was 3.3 to 1 in the light theme) */
 .mr-fix { margin-top: 14px; }
+/* 1.62: the Fix box has the whole width now (its Fix button is the bottom one); a fix already made stays as a line with a tick */
+.mr-fix textarea.grow-box { width: 100%; margin-top: 6px; }
+.mr-fixd162 { align-items: flex-start; gap: 8px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line); }
+.mr-fixd162 .grow { overflow-wrap: anywhere; }
+.mr-tk162 { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--green); color: var(--accent-ink); font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; }
+html[data-theme="light"] .mr-tk162 { color: #fff; background: #12805C; }
 .hl-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--dim); vertical-align: middle; }
 .hl-dot.hl-g { background: var(--green); }
 .hl-dot.hl-a { background: #F5A53D; border-radius: 2px; transform: rotate(45deg) scale(.86); }
@@ -2576,9 +2583,20 @@ html[data-theme="light"] .chip.on .sub { opacity: 1; }
 .cf-item-n span { font-size: calc(11px * var(--fs)); color: var(--muted); white-space: nowrap; }
 /* a meal put up for the club */
 .cf-post > .row { gap: 10px; }
-.cf-pic { margin-top: 10px; border-radius: 14px; overflow: hidden; background: var(--bg3); max-height: 320px; display: flex; align-items: center; justify-content: center; }
-.cf-pic img { width: 100%; max-height: 320px; object-fit: cover; display: block; }
-.cf-pic.wait { min-height: 120px; }
+/* 1.62: the photo of a meal club mates put up has one shape from the start (4 : 3), grey and shimmering until it arrives, so the
+   posts under it never jump when it does; a tall photo is cropped here and shows whole when tapped */
+.cf-pic { margin-top: 10px; border-radius: 14px; overflow: hidden; background: var(--bg3); aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; }
+.cf-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cf-pic.wait { background: linear-gradient(90deg, var(--bg3) 25%, var(--line) 50%, var(--bg3) 75%); background-size: 200% 100%; animation: skel 1.3s linear infinite; }
+@supports not (aspect-ratio: 1) { .cf-pic { height: 240px; } }
+@media (prefers-reduced-motion: reduce) { .cf-pic.wait { animation: none; } }
+/* 1.62: waiting for an AI read: words, then grey shapes (A.aiWait) */
+.aiw { margin: 10px 0; }
+.aiw-t { font-size: calc(13.5px * var(--fs)); color: var(--muted); }
+.aiw .skel133 { margin-top: 6px; }
+.msg.pending, .cm.pending { opacity: .6; }
+.skel-sub { display: inline-block; width: 92px; height: 12px; border-radius: 6px; vertical-align: -1px; background: linear-gradient(90deg, var(--bg3) 25%, var(--line) 50%, var(--bg3) 75%); background-size: 200% 100%; animation: skel 1.3s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .skel-sub { animation: none; } }
 .cf-big { width: 100%; border-radius: 14px; display: block; margin-top: 8px; }
 .cf-note { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cf-items { margin-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
