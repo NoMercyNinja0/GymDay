@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The Recovery widget: the body with each muscle as recovered as it is, what is ready and what needs time. Wide, the most tired muscles beside it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/y_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/wg_bg_rec">
+    <LinearLayout android:id="@+id/y_one" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_horizontal|top" android:paddingTop="8dp">
+        <ImageView android:id="@+id/y_fig" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="@integer/wg_if_light" android:importantForAccessibility="no" android:scaleType="fitStart" />
+        <ImageView android:id="@+id/y_figd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="@integer/wg_if_dark" android:importantForAccessibility="no" android:scaleType="fitStart" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/y_words" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="vertical"
+        android:paddingStart="15dp" android:paddingEnd="12dp" android:paddingTop="26dp" android:paddingBottom="14dp" android:background="@drawable/wg_shade">
+        <ImageView android:id="@+id/y_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:tint="@color/wg_ink" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/y_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/wg_tired" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="4dp" />
+    </LinearLayout>
+</FrameLayout>

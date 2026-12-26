@@ -21,9 +21,14 @@
   // ---------------- people blocked: { id: name }, on this phone and (server v1.8) in the account
   const blocked = () => (M.blocked && typeof M.blocked === 'object' ? M.blocked : (M.blocked = {}));
   const isBlocked = id => !!(id && blocked()[id]);
+  const uid = () => { const u = C && C.user && C.user(); return u ? u.id : ''; };
+  // 1.62 (A8): a block or an unblock that the account has not taken yet waits in M.blockQ ({ id, name, on, acct }); the list from the
+  // account is merged with what waits instead of replacing it
+  const blockQ = () => (Array.isArray(M.blockQ) ? M.blockQ : (M.blockQ = []));
   function setBlocked(list) {
     if (!Array.isArray(list)) return;
     const o = {}; list.forEach(b => { if (b && b.user_id) o[b.user_id] = String(b.name || 'Someone'); });
+    const me = uid(); blockQ().forEach(q => { if (!q || !q.id || (q.acct && q.acct !== me)) return; if (q.on) o[q.id] = String(q.name || o[q.id] || 'Someone'); else delete o[q.id]; });
     M.blocked = o; S.saveMeta();
   }
   const missing = e => !!(e && (e.code === 'PGRST202' || /Could not find the function/i.test(e.message || '')));
@@ -35,7 +40,12 @@
     const msgs = r => { if (r && Array.isArray(r.messages)) r.messages = r.messages.filter(m => !isBlocked(m.user_id)).map(m => Object.assign(m, { body: clean(m.body) })); return r; };
     const list = l => (Array.isArray(l) ? l.filter(c => !isBlocked(c.user_id)).map(c => Object.assign(c, { body: clean(c.body) })) : l);
     const news = l => (Array.isArray(l) ? l.filter(n => !isBlocked(n.user_id)).map(n => (n.body ? Object.assign(n, { body: clean(n.body) }) : n)) : l);
-    const club = d => { if (d && Array.isArray(d.feed)) d.feed = d.feed.filter(f => !isBlocked(f.owner_id)); return d; };
+    // 1.62 (A6): a blocked person's plans ("Going to the gym", and who is coming along) are left out too, and a plan's note is masked like any words
+    const club = d => {
+      if (d && Array.isArray(d.feed)) d.feed = d.feed.filter(f => !isBlocked(f.owner_id));
+      if (d && Array.isArray(d.plans)) d.plans = d.plans.filter(p => !isBlocked(p.user_id)).map(p => { if (p.note) p.note = clean(p.note); if (Array.isArray(p.going)) p.going = p.going.filter(g => !isBlocked(g.user_id)); return p; });
+      return d;
+    };
     const wrap = (name, after, before) => {
       const f = K[name]; if (typeof f !== 'function') return;
       K[name] = (...a) => { if (before) a = before(a); return Promise.resolve(f(...a)).then(after); };
@@ -43,12 +53,31 @@
     wrap('chat', msgs); wrap('chatSend', msgs, a => [a[0], clean(a[1])]); wrap('chatDelete', msgs);
     wrap('comments', list); wrap('comment', list, a => [a[0], a[1], clean(a[2])]); wrap('deleteComment', list);
     wrap('news', news); wrap('get', club);
+    // 1.48: food in clubs. A blocked person's meals, days and challenge rows are left out; what this phone writes is masked.
+    const food = d => {
+      if (!d) return d;
+      for (const k of ['people', 'board']) if (Array.isArray(d[k])) d[k] = d[k].filter(x => !isBlocked(x.user_id));
+      if (Array.isArray(d.posts)) d.posts = d.posts.filter(x => !isBlocked(x.owner_id)).map(x => (x.note ? Object.assign(x, { note: clean(x.note) }) : x));
+      if (Array.isArray(d.challenges)) d.challenges.forEach(ch => { if (Array.isArray(ch.people)) ch.people = ch.people.filter(x => !isBlocked(x.user_id)); if (ch.title) ch.title = clean(ch.title); });
+      return d;
+    };
+    // 1.71: posts. A blocked person's workouts, and their word under someone else's, are left out; the words of a post are masked both ways
+    const item = f => { if (f && f.last && isBlocked(f.last.user_id)) f.last = null; if (f && f.last) f.last.body = clean(f.last.body); if (f && f.post && f.post.words) f.post.words = clean(f.post.words); return f; };
+    wrap('posts', r => { if (r && Array.isArray(r.items)) r.items = r.items.filter(f => f && !isBlocked(f.owner_id)).map(item); return r; }); wrap('postGet', f => (f && isBlocked(f.owner_id) ? null : item(f))); wrap('postSave', item, a => [a[0], clean(a[1]), a[2], a[3]]);
+    wrap('food', food); wrap('mealComments', list); wrap('mealComment', list, a => [a[0], clean(a[1])]); wrap('mealCommentDelete', list);
+    wrap('mealPost', undefined, a => [a[0], a[1], a[2], clean(a[3] || ''), a[4]]); wrap('foodChallengeNew', undefined, a => [a[0], clean(a[1] || ''), a[2], a[3], a[4]]);
   }
+
+  // 1.62 (A6): days someone sent to you, and the "training now" line, leave out a blocked person as well
+  if (C && C.days && typeof C.days.inbox === 'function') { const f = C.days.inbox; C.days.inbox = (...a) => Promise.resolve(f(...a)).then(l => (Array.isArray(l) ? l.filter(x => !isBlocked(x && x.from)) : l)); }
+  if (C && typeof C.liveNow === 'function') { const f = C.liveNow; C.liveNow = (...a) => Promise.resolve(f(...a)).then(l => (Array.isArray(l) ? l.filter(x => !isBlocked(x && x.user_id)) : l)); }
 
   // ---------------- reporting
   const REASONS = {
     message: ['Bullying or harassment', 'Hate or offensive words', 'Sexual or violent', 'Spam', 'Something else'],
     comment: ['Bullying or harassment', 'Hate or offensive words', 'Sexual or violent', 'Spam', 'Something else'],
+    meal: ['Offensive photo or words', 'Sexual or violent', 'Harmful about food or bodies', 'Spam', 'Something else'],
+    post: ['Offensive photo or words', 'Sexual or violent', 'Someone in it did not agree', 'Spam', 'Something else'],          // 1.71
     user: ['Bullying or harassment', 'Offensive name or picture', 'Pretending to be someone', 'Spam', 'Something else'],
     club: ['Offensive name, logo or description', 'Spam', 'Something else'],
     ai: ['Wrong or made up', 'Offensive or harmful', 'Something else'],
@@ -56,14 +85,14 @@
   let rep = null;
   function repSheet() {
     const k = rep.k, opts = REASONS[k] || REASONS.user;
-    const title = k === 'ai' ? 'Report this AI answer' : k === 'club' ? 'Report this club' : k === 'user' ? `Report ${esc(rep.name || 'this person')}` : k === 'comment' ? 'Report this comment' : 'Report this message';
-    const canBlock = (k === 'message' || k === 'comment' || k === 'user') && rep.user && !isBlocked(rep.user);
+    const title = k === 'ai' ? 'Report this AI answer' : k === 'club' ? 'Report this club' : k === 'user' ? `Report ${esc(rep.name || 'this person')}` : k === 'comment' ? 'Report this comment' : k === 'meal' ? 'Report this meal' : k === 'post' ? 'Report this post' : 'Report this message';
+    const canBlock = (k === 'message' || k === 'comment' || k === 'user' || k === 'meal' || k === 'post') && rep.user && !isBlocked(rep.user);
     A.openSheet(`<h2>${title}</h2>${rep.body && k !== 'ai' ? `<div class="card small muted" style="margin:8px 0 4px">“${esc(rep.body.slice(0, 200))}”</div>` : ''}
       <p class="small muted">${k === 'ai' ? 'What is wrong with what the AI said?' : 'What is wrong?'}</p>
       ${opts.map(o => `<div class="opt ${rep.pick === o ? 'on' : ''}" data-act="ugcPick" data-v="${esc(o)}" role="radio" aria-checked="${rep.pick === o}"><div class="rd"></div><div class="grow title">${esc(o)}</div></div>`).join('')}
-      <div class="field mt12"><label class="lbl" for="ugcNote">More detail (if you like)</label><textarea class="input" id="ugcNote" maxlength="500" rows="2">${esc(rep.note || '')}</textarea></div>
+      <div class="mt12">${A.fl({ id: 'ugcNote', label: 'More detail (optional)', kind: 'area', value: rep.note || '', attrs: 'maxlength="500" rows="2"' })}</div>
       ${canBlock ? `<label class="row tap mt8" style="gap:10px"><input type="checkbox" id="ugcAlsoBlock" ${rep.also ? 'checked' : ''}><span class="small">Also block ${esc(rep.name || 'them')}</span></label>` : ''}
-      <p class="xs dim mt8">${k === 'ai' ? 'It goes to the person who looks after GymDay, with what the AI said, to make the AI better.' : 'It goes to the person who looks after GymDay, who can take it down and remove people who break the club rules. Nobody else is told who reported.'}</p>
+      <p class="xs dim mt8">${k === 'ai' ? 'It goes to the person who looks after GymDay, with what the AI said, to make the AI better.' : k === 'post' ? 'It goes to the person who looks after GymDay, who can see the post and take it down, and remove people who break the club rules. Nobody else is told who reported.' : 'It goes to the person who looks after GymDay, who can take it down and remove people who break the club rules. Nobody else is told who reported.'}</p>
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" id="ugcSend" data-act="ugcSend" ${rep.pick ? '' : 'disabled'}>Send report</button></div>`);
   }
   ACT.ugcReport = el => {
@@ -84,7 +113,7 @@
     let queued = false;
     try { await sendOne(r); }
     catch (e) {
-      if (missing(e) || e.offline || /fetch|network|offline/i.test(e.message || '')) { queued = true; M.reportQ = (Array.isArray(M.reportQ) ? M.reportQ : []).concat([r]).slice(-30); S.saveMeta(); }
+      if (missing(e) || e.offline || /fetch|network|offline/i.test(e.message || '')) { queued = true; M.reportQ = (Array.isArray(M.reportQ) ? M.reportQ : []).concat([Object.assign({}, r, { acct: uid() })]).slice(-30); S.saveMeta(); }
       else { if (btn) { btn.disabled = false; btn.textContent = 'Send report'; } toast(e.message || 'Could not send the report'); return; }
     }
     rep = null; A.closeSheet();
@@ -93,27 +122,40 @@
   };
   async function flushReports() {
     const q = Array.isArray(M.reportQ) ? M.reportQ.slice() : []; if (!q.length || !signedIn()) return;
-    const left = [];
-    for (const r of q) { try { await sendOne(r); } catch (e) { left.push(r); } }
+    const left = [], me = uid();          // 1.62 (A7): a report waiting from another account is not sent as this one (it is dropped)
+    for (const r of q) { if (!r || r.acct !== me) continue; try { await sendOne(r); } catch (e) { left.push(r); } }
     M.reportQ = left; S.saveMeta();
   }
 
   // ---------------- blocking
-  async function block(id, name) {
-    blocked()[id] = String(name || 'Someone'); S.saveMeta();
-    try { setBlocked(await C.clubs.block(id, true)); } catch (e) { /* kept on this phone; the account gets it once the server has v1.8 */ }
-    A.rerender();
+  // the person is hidden from you at once; the words "Blocked" come only once the account has it ('ok'); 'queued' = the call could not be
+  // made now and will be, 'local' = the server has no blocking yet (before v1.8): it works on this phone only
+  async function setBlock(id, name, on) {
+    if (on) blocked()[id] = String(name || 'Someone'); else delete blocked()[id];
+    const q = blockQ(); for (let i = q.length - 1; i >= 0; i--) if (q[i] && q[i].id === id) q.splice(i, 1);
+    S.saveMeta();
+    let res = 'ok';
+    try { setBlocked(await C.clubs.block(id, on)); }
+    catch (e) { if (missing(e) || !signedIn()) res = 'local'; else { blockQ().push({ id, name: String(name || ''), on, acct: uid() }); M.blockQ = blockQ().slice(-60); S.saveMeta(); res = 'queued'; } }
+    A.rerender(); return res;
+  }
+  const block = (id, name) => setBlock(id, name, true);
+  async function flushBlocks() {
+    const q = blockQ().slice(); if (!q.length || !signedIn()) return null;
+    const me = uid(), left = []; let fresh = null;
+    for (const x of q) { if (!x || !x.id || (x.acct && x.acct !== me)) continue; try { const r = await C.clubs.block(x.id, !!x.on); if (Array.isArray(r)) fresh = r; } catch (e) { if (!missing(e)) left.push(x); } }
+    M.blockQ = left; S.saveMeta();
+    return fresh;          // 1.62: the account's list as the last of them left it (newer than anything the opening call brought)
   }
   ACT.ugcBlock = el => {
     const d = el.dataset;
     A.openSheet(`<h2>Block ${esc(d.n || 'this person')}?</h2><p class="muted">You won't see their messages, comments or workouts in your clubs. They are not told. You can unblock them in Settings → Account.</p>
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="ugcBlockYes" data-u="${esc(d.u)}" data-n="${esc(d.n || '')}">Block</button></div>`);
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="ugcBlockYes"${A.tok} data-u="${esc(d.u)}" data-n="${esc(d.n || '')}">Block</button></div>`);
   };
-  ACT.ugcBlockYes = async el => { A.closeSheet(); await block(el.dataset.u, el.dataset.n); toast('Blocked'); };
+  ACT.ugcBlockYes = async el => { A.closeSheet(); const r = await block(el.dataset.u, el.dataset.n); toast(r === 'queued' ? 'Hidden on this phone. It goes to your account when you are back online.' : 'Blocked'); };
   ACT.ugcUnblock = async el => {
-    const id = el.dataset.u; delete blocked()[id]; S.saveMeta();
-    try { setBlocked(await C.clubs.block(id, false)); } catch (e) { }
-    toast('Unblocked. Their messages show again the next time the club loads.');
+    const id = el.dataset.u, r = await setBlock(id, '', false);
+    toast(r === 'queued' ? 'Unblocked on this phone. Your account is told when you are back online.' : 'Unblocked. Their messages show again the next time the club loads.');
     if (!$('#sheet').classList.contains('hidden') && $('#ugcBlocked')) ACT.ugcBlockedList(); else A.rerender();
   };
   ACT.ugcBlockedList = () => {
@@ -125,59 +167,84 @@
   // ---------------- the club rules, agreed to once before joining, starting or opening a club
   const RULES = `<ol class="small" style="padding-left:20px;line-height:1.55;margin:10px 0">
       <li>Be kind. No bullying, threats or hate.</li><li>No sexual or violent content, and nothing illegal.</li>
-      <li>Use your own name, and pictures of yourself or your gym.</li><li>Report anything that breaks these rules: “report” on a message, ⚑ on a comment, or Report on a person's page.</li></ol>
+      <li>Use your own name, and pictures of yourself or your gym.</li><li>Report anything that breaks these rules: “report” on a message, ⚑ on a comment, ⋯ on a post, or Report on a person's page.</li></ol>
     <p class="xs dim">Reports go to the person who looks after GymDay, who can take things down and take people out of clubs. Anyone who keeps breaking these rules can lose their account.</p>`;
+  // 1.62: the rules are part of the Terms of service now, so everyone is asked once more: M.rulesVer says which rules were agreed to
+  const RULES_VER = 2;
+  const termsLine = act => `<p class="xs dim mt8">These rules are part of GymDay’s <span class="accent" role="button" tabindex="0" data-act="${act}">Terms of service</span>.</p>`;
   let after = null;
-  const rulesOk = () => !!M.rulesOk;
+  const rulesOk = () => !!M.rulesOk && M.rulesVer === RULES_VER;
   function rules(then) {
     after = then;
-    A.openSheet(`<h2>Club rules</h2><p class="muted">Clubs are for training together. To use them, agree to these:</p>${RULES}
-      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Not now</button><button class="btn primary grow" data-act="ugcRulesOk">I agree</button></div>`);
+    A.openSheet(`<h2>Club rules</h2><p class="muted">Clubs are for training together. To use them, agree to these:</p>${RULES}${termsLine('termsWeb')}
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Not now</button><button class="btn primary grow" data-act="ugcRulesOk"${A.tok}>I agree</button></div>`);
   }
-  ACT.ugcRulesOk = () => { M.rulesOk = Date.now(); S.saveMeta(); A.closeSheet(); const t = after; after = null; if (t) setTimeout(t, 60); };
-  ACT.ugcRules = () => A.openSheet(`<h2>Club rules</h2>${RULES}<p class="xs dim mt8"><span class="accent" role="button" data-act="privacyOpen">Privacy policy</span></p><button class="btn block mt16" data-act="closeSheet">Done</button>`);
+  ACT.ugcRulesOk = () => { M.rulesOk = Date.now(); M.rulesVer = RULES_VER; S.saveMeta(); A.closeSheet(); const t = after; after = null; if (t) setTimeout(t, 60); };
+  ACT.ugcRules = () => A.openSheet(`<h2>Club rules</h2>${RULES}${termsLine('termsOpen')}<p class="xs dim mt8"><span class="accent" role="button" tabindex="0" data-act="privacyOpen">Privacy policy</span></p><button class="btn block mt16" data-act="closeSheet">Done</button>`);
   ['clubNew', 'clubJoin', 'joinLinkGo', 'clubOpen'].forEach(k => {
     const f = ACT[k]; if (typeof f !== 'function') return;
     ACT[k] = el => (rulesOk() || !signedIn() ? f(el) : rules(() => f(el)));         // signed out, the button goes to sign-in first, as before
   });
 
   // ---------------- the person who looks after GymDay: the open reports
-  let reps = null, repsErr = '', repsAt = 0, repsBusy = false;
+  let reps = null, repsErr = '', repsAt = 0, repsBusy = false, repsNew = false, repsMore = false;      // repsNew: the server has v1.16 (oldest first, in pages, "Remove picture")
   const isAdmin = () => { try { const p = C && C.profile && C.profile(); return !!(p && p.admin); } catch (e) { return false; } };
-  function loadReps() {
+  function loadReps(more) {
     if (repsBusy) return; repsBusy = true; repsAt = Date.now();
     const done = () => { repsBusy = false; if (A.top && A.top().name === 'reports') A.rerender(); };
-    C.clubs.reports().then(l => { reps = Array.isArray(l) ? l : []; repsErr = ''; done(); })
-      .catch(e => { repsErr = missing(e) ? 'The GymDay server needs its v1.8 update first (gymday-update-v1.8.sql).' : e.message; done(); });
+    const after = more && repsNew && reps && reps.length ? reps[reps.length - 1].at : null;
+    C.clubs.reportsPage(after).then(r => {
+      if (r === null) return C.clubs.reports().then(l => { reps = Array.isArray(l) ? l : []; repsNew = false; repsMore = false; repsErr = ''; });      // a server before v1.16
+      const items = Array.isArray(r && r.items) ? r.items : [];
+      reps = more && reps ? reps.concat(items) : items; repsNew = true; repsMore = !!(r && r.more); repsErr = '';
+    }).catch(e => { repsErr = missing(e) ? 'The GymDay server needs its v1.8 update first (gymday-update-v1.8.sql).' : e.message; }).then(done);
   }
-  const KIND = { message: 'Chat message', comment: 'Comment', user: 'Person', club: 'Club', ai: 'AI answer' };
+  const KIND = { message: 'Chat message', comment: 'Comment', user: 'Person', club: 'Club', ai: 'AI answer', meal: 'Shared meal', post: 'Workout post' };
   VIEWS.reports = {
     refresh() { loadReps(); },
     html() {
-      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Reports</h1><div class="sub">What people reported, oldest at the bottom</div></div></div>`;
+      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Reports</h1><div class="sub">${repsNew ? 'What people reported, oldest first' : 'What people reported, oldest at the bottom'}</div></div></div>`;
       if (repsErr) return h + `<div class="card"><p class="small muted">${esc(repsErr)}</p><button class="btn sm mt12" data-act="repAgain">Try again</button></div>`;
-      if (!reps) return h + `<div class="card"><p class="small muted">Loading…</p></div>`;
+      if (!reps) return h + `<div class="card">${A.skel(3)}</div>`;
       if (!reps.length) return h + `<div class="card"><p class="small muted">Nothing to look at. 🎉</p></div>`;
       return h + reps.map(r => {
         const t = new Date(r.at), i = `data-r="${esc(r.id)}"`;
-        const canDel = (r.kind === 'message' || r.kind === 'comment') && r.item_id && !r.gone, canRemove = !!(r.club_id && r.user_id);
+        const canDel = (r.kind === 'message' || r.kind === 'comment' || r.kind === 'meal' || r.kind === 'post') && r.item_id && !r.gone, canRemove = !!(r.club_id && r.user_id), canPic = repsNew && (r.kind === 'user' || r.kind === 'club') && !r.gone;
         return `<div class="card"><div class="xs muted">${esc(KIND[r.kind] || r.kind)} · ${A.fmtDate(t.getTime())}, ${A.fmtClock(t.getTime())} · from ${esc(r.by || 'someone')}</div>
           <div class="title mt4">${esc(r.reason)}</div>
           ${r.user ? `<div class="small">About: <b>${esc(r.user)}</b>${r.club ? ` in ${esc(r.club)}` : ''}</div>` : r.club ? `<div class="small">Club: <b>${esc(r.club)}</b></div>` : ''}
           ${r.body ? `<div class="small muted mt8" style="white-space:pre-wrap">“${esc(r.body)}”${r.gone ? ' <span class="xs dim">(already taken down)</span>' : ''}</div>` : ''}
+          ${r.kind === 'post' && Array.isArray(r.photos) && r.photos.length ? `<div class="po-rep">${r.photos.slice(0, 3).map((x, n) => (/^[0-9a-f-]{36}$/i.test(String(x && x.id)) ? `<div class="po-p"><img data-p="${x.id}" alt="Reported photo ${n + 1}"></div>` : '')).join('')}</div>` : ''}
           ${r.note ? `<div class="xs mt8">Their note: ${esc(r.note)}</div>` : ''}
-          <div class="row mt12" style="flex-wrap:wrap;gap:8px">${canDel ? `<button class="btn sm" data-act="repDo" data-a="delete" ${i}>Take it down</button>` : ''}${canRemove ? `<button class="btn sm" data-act="repDo" data-a="remove" ${i}>Remove from club</button>` : ''}${canDel && canRemove ? `<button class="btn sm danger" data-act="repDo" data-a="both" ${i}>Both</button>` : ''}<button class="btn sm ghost" data-act="repDo" data-a="none" ${i}>Nothing wrong</button></div></div>`;
-      }).join('');
+          <div class="row mt12" style="flex-wrap:wrap;gap:8px">${canDel ? `<button class="btn sm" data-act="repDo"${A.tok} data-a="delete" ${i}>Take it down</button>` : ''}${canRemove ? `<button class="btn sm" data-act="repDo"${A.tok} data-a="remove" ${i}>Remove from club</button>` : ''}${canDel && canRemove ? `<button class="btn sm danger" data-act="repDo"${A.tok} data-a="both" ${i}>Both</button>` : ''}${canPic ? `<button class="btn sm" data-act="repPic" ${i}>Remove picture</button>` : ''}<button class="btn sm ghost" data-act="repDo"${A.tok} data-a="none" ${i}>Nothing wrong</button></div></div>`;
+      }).join('') + (repsMore ? `<button class="btn block mt8" id="repMoreBtn" data-act="repMore">Show more</button>` : '');
     },
-    mount() { if ((!reps && !repsErr) || Date.now() - repsAt > 60000) loadReps(); }        // each draw mounts again: load at most once a minute (1.35.2: a failed load waits for Try again, it no longer loops)
+    mount() { if (window.Posts171) window.Posts171.watch(); if ((!reps && !repsErr) || (Date.now() - repsAt > 60000 && !(repsNew && reps && reps.length > 20))) loadReps(); }        // each draw mounts again: load at most once a minute (1.35.2: a failed load waits for Try again, it no longer loops)
   };
-  ACT.repDo = async el => { el.disabled = true; try { reps = await C.clubs.reportDone(el.dataset.r, el.dataset.a); toast('Done'); A.rerender(); } catch (e) { el.disabled = false; toast(e.message); } };
+  ACT.repDo = async el => {
+    el.disabled = true;
+    try { const l = await C.clubs.reportDone(el.dataset.r, el.dataset.a); if (repsNew) { reps = null; repsAt = 0; repsMore = false; } else reps = l; toast('Done'); A.rerender(); }      // with v1.16 the list comes again, a page at a time
+    catch (e) { el.disabled = false; toast(e.message); }
+  };
+  ACT.repMore = () => loadReps(true);
+  // 1.62 (A11, server v1.16): take down the picture of a reported person, or the logo of a reported club
+  ACT.repPic = el => {
+    const r = (reps || []).find(x => String(x.id) === el.dataset.r); if (!r) return;
+    const who = r.kind === 'club' ? (r.club || 'this club') : (r.user || 'this person');
+    A.openSheet(`<h2>Remove the ${r.kind === 'club' ? 'logo' : 'picture'} of ${esc(who)}?</h2><p class="muted">The picture goes at once, for everyone. ${r.kind === 'club' ? 'The club' : 'They'} can choose a new one. This report is closed.</p>
+      <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="repPicYes"${A.tok} data-r="${esc(r.id)}">Remove</button></div>`);
+  };
+  ACT.repPicYes = async el => {
+    el.disabled = true;
+    try { await C.clubs.reportPicture(el.dataset.r); A.closeSheet(); reps = null; repsAt = 0; repsMore = false; toast('Picture removed'); A.rerender(); }
+    catch (e) { el.disabled = false; toast(e.message || "Couldn't do that. Try again."); }
+  };
   ACT.repOpen = () => A.go('reports');
   ACT.repAgain = () => { repsErr = ''; reps = null; repsAt = 0; A.rerender(); };
 
   // ---------------- pieces the other screens put in
   window.Safety = {
-    clean, isBlocked, blocked, rulesOk,
+    clean, isBlocked, blocked, rulesOk, rules,
     /** ⚑ on a chat message or comment that is not your own */
     msgLink: (kind, m, clubId) => `<span class="ugc-rep" role="button" data-act="ugcReport" data-k="${kind}" data-m="${esc(m.id)}" data-id="${esc(clubId || '')}" data-u="${esc(m.user_id)}" data-n="${esc(m.name || '')}" data-b="${esc(String(m.body || '').slice(0, 300))}">report</span>`,
     /** Report and Block on a club mate's page */
@@ -192,6 +259,7 @@
       rows.push(`<div class="row tap" data-act="ugcBlockedList">${K ? K.tile('user') : ''}<div class="grow">Blocked people<div class="xs dim">${n ? n + (n === 1 ? ' person' : ' people') : 'Nobody'}</div></div><span class="chev">›</span></div>`);
       rows.push(`<div class="row tap" data-act="ugcRules">${K ? K.tile('info') : ''}<div class="grow">Club rules</div><span class="chev">›</span></div>`);
       if (isAdmin()) rows.push(`<div class="row tap" data-act="repOpen">${K ? K.tile('warn') : ''}<div class="grow">Reports<div class="xs dim">What people reported in clubs and about AI answers</div></div><span class="chev">›</span></div>`);
+      if (isAdmin()) rows.push(`<div class="row tap" data-act="noticeAdminOpen">${K ? K.tile('bell') : ''}<div class="grow">Notice to everyone<div class="xs dim">A message at the top of everyone's Today, for example if something goes wrong</div></div><span class="chev">›</span></div>`);
       return `<div class="card set-card"><h3>Safety</h3>${rows.join('')}</div>`;
     },
     /** "Report this AI answer" under an AI result; body = what the AI said, in short */
@@ -199,7 +267,7 @@
   };
 
   // once signed in: the blocked list from the account, and any report still waiting
-  function sync() { if (!signedIn()) return; C.clubs.blocks().then(setBlocked).catch(() => { }); flushReports(); }
+  async function sync() { if (!signedIn()) return; let fresh = null; try { fresh = await flushBlocks(); } catch (e) { } if (fresh) setBlocked(fresh); else C.clubs.blocks().then(setBlocked).catch(() => { }); flushReports(); }
   setTimeout(sync, 5000);
   if (C && C.on) C.on(ev => { if (ev === 'auth') setTimeout(sync, 800); });
 })();

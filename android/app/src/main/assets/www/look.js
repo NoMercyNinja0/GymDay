@@ -3,6 +3,7 @@
    1.21: and the text size (Store.meta.textSize: 'phone' = the phone's own font size, or S / M / L / XL); style.css scales
    every font by --fs, big numbers and titles by --fsl (half as much), and data-fs="big" lets a few crowded rows rearrange. */
 (function () {
+  document.documentElement.classList.toggle('v1651', window.__v1651 !== false);          // 1.65.1: the cleanup's styles (app165.css) hang on this; __v1651 = false gives 1.65.0's look
   const S = window.Store, M = S.meta;
   const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
   const mode = () => (['dark', 'light', 'auto'].includes(M.theme) ? M.theme : 'dark');
@@ -11,8 +12,12 @@
     const light = isLight();
     document.documentElement.dataset.theme = light ? 'light' : 'dark';
     const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.setAttribute('content', light ? '#F2F6FC' : '#05080F');
+    try { localStorage.setItem('gymday-light', light ? '1' : '0'); } catch (e) { }          // 1.66: read by first166.js the next time the page opens
     try { if (S.isAndroid && window.Android.themeBars) window.Android.themeBars(light); } catch (e) { }      // status bar and the phone's own buttons
+    // 1.60: the home-screen widgets follow GymDay's setting: light, dark, or (auto) the phone's own, switching by themselves
+    try { if (window.Android && window.Android.widgetTheme && mode() !== sentTheme) { sentTheme = mode(); window.Android.widgetTheme(sentTheme); } } catch (e) { }
   }
+  let sentTheme = '';
   if (mq) { if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply); }
   apply();
   // ---------------- the look (1.22): Glass (frosted see-through cards, soft glow, bigger numbers), or the look before it ----------------
@@ -21,6 +26,14 @@
   const lookMode = () => (M.look === 'classic' ? 'classic' : 'glass');
   function applyLook() { document.documentElement.dataset.look = lookMode(); }
   applyLook();
+  // ---------------- the bottom bar (1.63: always the Pill) ----------------
+  // 1.62 had four bars to pick from (Store.meta.navStyle: lens, pill, hop, notch). Now the Pill is the only one: the open tab shows its
+  // name in a pill, and a finger sliding along the bar widens the pill to the name of the tab under it (motion.js). A choice saved by
+  // 1.62 is forgotten on start. html[data-bar="pill"] stays, because the pill's rules (anim162.css) hang on it.
+  const barMode = () => (window.N166 && window.N166.on() ? 'five' : 'pill');          // 1.66: five tabs, each with its name always shown (nav166.js)
+  function applyBar() { document.documentElement.dataset.bar = barMode(); if (window.NavBar162) window.NavBar162.restyle(); }
+  if (M && 'navStyle' in M) { delete M.navStyle; try { S.saveMeta(); } catch (e) { } }
+  applyBar();
   // ---------------- text size (1.21) ----------------
   const SIZES = [['phone', 'Same as phone'], ['S', 'Small'], ['M', 'Normal'], ['L', 'Large'], ['XL', 'Extra large']];
   const SCALE = { S: 0.9, M: 1, L: 1.15, XL: 1.3 };
@@ -48,14 +61,18 @@
       <div class="row">${K.tile('sparkles')}<div class="grow">Style<div class="xs dim">${lookMode() === 'glass' ? 'Frosted cards, soft glow, bigger numbers' : 'The look GymDay had before 1.22'}</div></div>${K.seg('look', lookMode(), LOOKS.map(([v, t]) => [v, t.replace(/\s*\(new\)/, '')]), 'Style', { wide: true })}</div>
       <div class="row">${K.tile('text')}<div class="grow">Text size<div class="xs dim">${z === 'phone' ? `Auto follows your phone's font size${ph !== 100 ? ` (${ph}% now)` : ''}` : 'Bigger or smaller text everywhere in GymDay'}</div></div>
       <select class="input" data-bind="textSize" aria-label="Text size">${SIZES.map(([v, t]) => `<option value="${v}" ${z === v ? 'selected' : ''}>${v === 'phone' ? 'Auto' : t}</option>`).join('')}</select></div>
-      ${window.BodyFig ? `<div class="row">${K.tile('user')}<div class="grow">Body figure<div class="xs dim">The body on muscle maps, recovery and soreness</div></div>${K.seg('figure', window.BodyFig.sex(), [['m', 'Male'], ['f', 'Female']], 'Body figure')}</div>` : ''}</div>`;
+      ${window.BodyFig ? `<div class="row">${K.tile('user')}<div class="grow">Body figure<div class="xs dim">On muscle maps, recovery and soreness</div></div>${K.seg('figure', window.BodyFig.sex(), [['m', 'Male'], ['f', 'Female']], 'Body figure')}</div>` : ''}</div>`;
   }
   document.addEventListener('change', e => {
     const t = e.target; if (!t || !t.dataset) return;
-    if (t.dataset.bind === 'theme') { M.theme = t.value; S.saveMeta(); apply(); }
+    if (t.dataset.bind === 'theme') {
+      // 1.62 (7): when the page really changes from dark to light or back, the new colours spread out from where it was tapped (anim162.js)
+      const v = t.value, willLight = v === 'light' || (v === 'auto' && !!mq && mq.matches), go = () => { M.theme = v; S.saveMeta(); apply(); };
+      if (window.Reveal162 && willLight !== isLight()) window.Reveal162.run(go, t, willLight); else go();
+    }
     else if (t.dataset.bind === 'look') { M.look = t.value === 'classic' ? 'classic' : 'glass'; S.saveMeta(); applyLook(); if (window.App && window.App.rerender) window.App.rerender(); }
     else if (t.dataset.bind === 'textSize') { M.textSize = t.value; S.saveMeta(); applySize(); if (window.App && window.App.rerender) window.App.rerender(); }
     else if (t.dataset.bind === 'figure') { S.data.settings.figure = t.value === 'f' ? 'f' : 'm'; S.save(true); if (window.App && window.App.rerender) window.App.rerender(); }      // 1.35
   });
-  window.Look = { apply, mode, isLight, settingsCard, applySize, fsNow, sizeMode, lookMode, applyLook };
+  window.Look = { apply, mode, isLight, settingsCard, applySize, fsNow, sizeMode, lookMode, applyLook, barMode, applyBar };
 })();

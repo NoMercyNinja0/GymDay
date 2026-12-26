@@ -32,6 +32,7 @@
 
   function fix(root) {
     if (!root || !root.querySelectorAll) return;
+    const seen = [];          // 1.71.2: names to hold against the words on the screen, all read together after the loop: reading them one by one between the changes made the phone lay the page out again for each (it was most of the time a menu took to open)
     // tappable things that aren't buttons
     root.querySelectorAll('[data-act]').forEach(el => {
       const tag = el.tagName.toUpperCase();
@@ -47,10 +48,11 @@
         if ((!t || SYM.test(t)) && w) el.setAttribute('aria-label', typeof w === 'function' ? w(el) : w);
       } else if (!NATIVE.test(tag) || tag === 'BUTTON') {
         // a name must hold the words you can see (TalkBack users and voice control say what they see)
-        const lab = flat(el.getAttribute('aria-label')), vis = flat(el.innerText || el.textContent);
-        if (lab && vis.length > 2 && /[\p{L}\p{N}]{2}/u.test(vis) && !lab.toLowerCase().includes(vis.toLowerCase()) && vis.length < 80) el.setAttribute('aria-label', vis + ', ' + lab);
+        const lab = flat(el.getAttribute('aria-label')), txt = lab ? flat(el.textContent) : '';
+        if (lab && txt.length > 2 && !lab.toLowerCase().includes(txt.toLowerCase())) seen.push([el, lab]);
       }
     });
+    if (seen.length) seen.map(([el, lab]) => [el, lab, flat(el.innerText || el.textContent)]).forEach(([el, lab, vis]) => { if (vis.length > 2 && /[\p{L}\p{N}]{2}/u.test(vis) && !lab.toLowerCase().includes(vis.toLowerCase()) && vis.length < 80) el.setAttribute('aria-label', vis + ', ' + lab); });
     // switches, boxes and drop-downs: named after their row
     root.querySelectorAll('input:not([type=hidden]):not([type=file]), select, textarea').forEach(inp => {
       if (inp.type === 'checkbox' && inp.closest('.row') && !inp.hasAttribute('role') && inp.closest('.card, #extrasCard, .sheet')) inp.setAttribute('role', 'switch');
@@ -59,7 +61,10 @@
       const title = row ? rowTitle(row) : '';
       const prev = inp.previousElementSibling;
       const lbl = prev && /^(LABEL|SPAN|DIV)$/.test(prev.tagName) && prev.classList.contains('lbl') ? flat(prev.textContent) : '';
-      const name = title || lbl || flat(inp.getAttribute('placeholder'));
+      // 1.47.1 (5): a row of two or three boxes, each under its own label (weight, height, age): each box is named by its own
+      // label (all of them were named after the first)
+      const many = !!row && row.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]), select, textarea').length > 1;
+      const name = (many && lbl) || title || lbl || flat(inp.getAttribute('placeholder'));
       if (name) inp.setAttribute('aria-label', name);
       const small = row && row.querySelector('.grow .xs, .grow .dim');
       if (small && !inp.hasAttribute('aria-describedby')) inp.setAttribute('aria-describedby', idOf(small));
@@ -72,6 +77,8 @@
     root.querySelectorAll('.nav-btn svg, .chev, .kci-chev, .handle').forEach(x => x.setAttribute('aria-hidden', 'true'));
     // chips that pick one of a few say which one is picked
     root.querySelectorAll('button.chip').forEach(ch => {
+      // 1.47.1 (14): a tab or a radio button says selected or checked; "pressed" as well was two states at once
+      if (ch.hasAttribute('aria-selected') || ch.hasAttribute('aria-checked') || /^(tab|radio|option|checkbox|switch|menuitemradio)$/.test(ch.getAttribute('role') || '')) { ch.removeAttribute('aria-pressed'); return; }
       const box = ch.parentElement; if (!box) return;
       const sib = [...box.children].filter(x => x.matches('button.chip'));
       if (sib.length > 1 && sib.some(x => x.classList.contains('on'))) ch.setAttribute('aria-pressed', ch.classList.contains('on') ? 'true' : 'false');
@@ -86,13 +93,13 @@
 
   // ---------------- the screen, the sheet and the bottom bar: fixed whenever they are drawn ----------------
   const view = document.getElementById('view'), sheet = document.getElementById('sheet'), toast = document.getElementById('toast'), nav = document.getElementById('nav');
-  let queued = false;
-  const later = recs => {
-    if (queued || (recs && !recs.some(r => [...r.addedNodes].some(n => n.nodeType === 1)))) return;      // a number counting up or a clock ticking: nothing new to name
-    queued = true; Promise.resolve().then(() => { queued = false; fix(view); if (!sheet.classList.contains('hidden')) fix(sheet); fixNav(); });
+  const queued = new Set();          // 1.71.2: only what was drawn is looked at again: a menu that opens doesn't have the whole page under it named once more
+  const later = root => recs => {
+    if (queued.has(root) || (recs && !recs.some(r => [...r.addedNodes].some(n => n.nodeType === 1)))) return;      // a number counting up or a clock ticking: nothing new to name
+    queued.add(root); Promise.resolve().then(() => { queued.delete(root); if (root !== sheet || !sheet.classList.contains('hidden')) fix(root); if (root === view) fixNav(); });
   };
-  new MutationObserver(later).observe(view, { childList: true, subtree: true });
-  new MutationObserver(later).observe(sheet, { childList: true, subtree: true });
+  new MutationObserver(later(view)).observe(view, { childList: true, subtree: true });
+  new MutationObserver(later(sheet)).observe(sheet, { childList: true, subtree: true });
   if (nav) { fix(nav); new MutationObserver(fixNav).observe(nav, { attributes: true, subtree: true, attributeFilter: ['class'] }); }
   fix(view); fixNav();
 
@@ -107,7 +114,6 @@
       const panel = sheet.querySelector('.panel'), h = panel.querySelector('h2, h1, h3');
       sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true');
       if (h) sheet.setAttribute('aria-labelledby', idOf(h)); else sheet.removeAttribute('aria-labelledby');
-      fix(sheet);
       if (!open) {
         open = true;
         const a = document.activeElement; back = a && a !== document.body && !sheet.contains(a) ? a : null;
@@ -128,7 +134,7 @@
   document.addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
     const el = e.target; if (!el || !el.getAttribute || NATIVE.test(el.tagName.toUpperCase())) return;
-    if (el.getAttribute('role') !== 'button') return;
+    const role = el.getAttribute('role'); if (role !== 'button' && role !== 'link' && !(role === 'checkbox' && el.matches('.r9-row'))) return;          // 1.62: a link made of words (the Terms line on the sign-in screen)
     e.preventDefault(); el.click();
   });
 

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The GymDay widget: a ring (readiness, food, protein, the week) and the one next thing, with what to log in one tap. Tall, the week under it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/g_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:background="@drawable/wg_bg_dawn">
+    <LinearLayout android:id="@+id/g_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"
+        android:baselineAligned="false" android:paddingStart="6dp" android:paddingEnd="10dp">
+        <ImageView android:id="@+id/g_ring" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="@integer/wg_if_light" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/g_ringd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="@integer/wg_if_dark" android:importantForAccessibility="no" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="5dp" android:orientation="vertical">
+            <TextView android:id="@+id/g_k0" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/wg_dawn" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" /><TextView android:id="@+id/g_k1" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/wg_day" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:visibility="gone" /><TextView android:id="@+id/g_k2" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/wg_eve" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:visibility="gone" /><TextView android:id="@+id/g_k3" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/wg_food" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:visibility="gone" />
+            <ImageView android:id="@+id/g_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:tint="@color/wg_ink" android:importantForAccessibility="no" android:layout_marginTop="5dp" />
+            <TextView android:id="@+id/g_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/wg_sub" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="4dp" />
+            <LinearLayout android:id="@+id/g_chips" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal" android:gravity="center_vertical">
+                <LinearLayout android:id="@+id/g_add" android:layout_width="wrap_content" android:layout_height="48dp" android:orientation="horizontal" android:gravity="center_vertical"
+                android:paddingStart="11dp" android:paddingEnd="14dp" android:background="@drawable/wg_chip48">
+                <ImageView android:id="@+id/g_addi" android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_wg_plus" android:tint="@color/wg_acc" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/g_addt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Add food" android:textColor="@color/wg_chipink" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="7dp" />
+            </LinearLayout>
+                <FrameLayout android:id="@+id/g_cam" android:layout_width="48dp" android:layout_height="48dp" android:background="@drawable/wg_round48" android:contentDescription="Meal photo" android:layout_marginStart="2dp">
+                <ImageView android:id="@+id/g_cami" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_wg_camera" android:tint="@color/wg_chipink" android:importantForAccessibility="no" android:layout_gravity="center" />
+            </FrameLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/g_week" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:paddingStart="18dp" android:paddingEnd="18dp"
+        android:orientation="vertical" android:visibility="gone">
+        <ImageView android:id="@+id/g_wk" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="@integer/wg_if_light" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/g_wkd" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="@integer/wg_if_dark" android:importantForAccessibility="no" />
+    </LinearLayout>
+</LinearLayout>

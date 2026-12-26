@@ -32,8 +32,11 @@
   const recOn = () => st().recovery !== false;
   const wOn = () => !window.Watch || window.Watch.on();          // 1.33: off = no watch (watch.js)
   const foodOn = () => { const C = window.Calories; return !!(C && C.on && C.on()); };
+  const gymOn = () => !window.Use || window.Use.gym();          // 1.48: with Food only (use.js), no workouts and no readiness in Insights or a day
   const ageNow = () => { const C = window.Calories; return C && C.ageNow ? C.ageNow() : 0; };
   const needH = () => { const P = window.Progress; return P && P.sleepNeed ? P.sleepNeed(ageNow()) : 7; };
+  // 1.36 (2): Progress.enoughSleep, the one rule for a night that is enough (up to 15 minutes short)
+  const slOk = (min, needH) => { const P = window.Progress; return P && P.enoughSleep ? P.enoughSleep(min, needH) : min >= needH * 60 - 15; };
   // your usual: the middle value of the 14 days before (at least 3 of them), the way Recovery works out a usual heart rate
   function usual(get, t0) {
     const v = []; for (let i = 1; i <= 14; i++) { const x = get(plus(t0, -i)); if (x > 0) v.push(x); }
@@ -52,7 +55,7 @@
       if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue;
       const done = (it.sets || []).filter(x => x.done); if (!done.length) continue;
       const timed = ex.track === 'time';
-      sets += done.length; if (!timed) vol += done.reduce((a, x) => a + num(x.w) * num(x.r), 0);
+      sets += done.length; if (!timed) vol += done.reduce((a, x) => a + S.volOf(ex, x, s.start), 0);
       if (!lite) rows.push({ ex, n: done.length, text: A.setsSummary(done, ex), d: deltaOf(ex, done, s) });
     }
     const mins = S.gymMs(s) / 60000, b = C && C.burnOf ? C.burnOf(s) : null, o = { s, sets, vol, mins, kcal: b ? Math.round(b.kcal) : 0, rows, prs: (s.prs || []).length };
@@ -105,14 +108,15 @@
       if (n.rest || n.hrv || n.spo2 || n.br) o.heart = { rest: n.rest || 0, hrv: n.hrv || 0, spo2: n.spo2 || 0, br: n.br || 0, uRest: !lite && P.usualOf ? P.usualOf('rest', t0) : 0, uHrv: !lite && P.usualOf ? P.usualOf('hrv', t0) : 0 };
     }
     // workouts and activities
-    o.ws = D.sessions.filter(s => s.start >= t0 && s.start < t1).sort((a, b) => a.start - b.start).map(s => wFacts(s, lite));
+    o.ws = gymOn() ? D.sessions.filter(s => s.start >= t0 && s.start < t1).sort((a, b) => a.start - b.start).map(s => wFacts(s, lite)) : [];
     const SP = window.Sports;
     o.sp = (D.sports || []).filter(x => x.t >= t0 && x.t < t1).sort((a, b) => a.t - b.t).map(x => { const b = C && C.actBurn ? C.actBurn(x) : null; return { x, name: SP && SP.nameOf ? SP.nameOf(x) : 'Activity', mins: b ? b.mins : num(x.mins), kcal: b ? Math.round(b.kcal) : 0 }; });
     o.trainMin = o.ws.reduce((a, w) => a + w.mins, 0) + o.sp.reduce((a, y) => a + y.mins, 0);
     // food
     if (d && foodOn() && d.food.length) {
       const tg = F && F.targets ? F.targets(t0) : null;
-      o.food = { eaten: d.eaten, protein: d.protein, carbs: d.carbs, fat: d.fat, fibre: d.fibre, n: d.food.length, target: tg && tg.kcal > 0 ? tg.kcal : 0, pT: tg && tg.p > 0 ? tg.p : 0, cT: tg && tg.c > 0 ? tg.c : 0, fT: tg && tg.f > 0 ? tg.f : 0 };
+      o.food = { eaten: d.eaten, protein: d.protein, carbs: d.carbs, fat: d.fat, fibre: d.fibre, n: d.food.length, target: tg && tg.kcal > 0 ? tg.kcal : 0, pT: tg && tg.p > 0 ? tg.p : 0, cT: tg && tg.c > 0 ? tg.c : 0, fT: tg && tg.f > 0 ? tg.f : 0,
+        cR: tg && F.rangeOf ? F.rangeOf('c', tg) : null, fR: tg && F.rangeOf ? F.rangeOf('f', tg) : null };          // 1.37 (5): carbs and fat as ranges
       if (!lite && F && F.MEALS && F.mealOf) {
         const by = {}; d.food.forEach(f => { const k = F.mealOf(f); by[k] = (by[k] || 0) + (f.kcal || 0); });
         o.food.meals = F.MEALS.map(m => ({ k: m[0], name: m[1], kcal: by[m[0]] || 0 })).filter(m => m.kcal > 0);
@@ -122,14 +126,14 @@
     const act = d ? d.act : (C && C.actOf ? C.actOf(t0) : null), steps = (act && act.steps) || 0;
     const moved = !!(d && foodOn() && (d.watch || d.ws.length || d.sp.length));
     if (steps || moved) {
-      o.move = { steps, burnt: d && foodOn() ? d.burnt : 0, watch: d ? d.watch : '', base: d ? d.base : null, avg: (act && act.avg) || 0, max: (act && act.max) || 0, min: (act && act.min) || 0, app: (act && act.app) || '' };
+      o.move = { steps, burnt: d && foodOn() ? d.burnt : 0, watch: d ? d.watch : '', base: d ? d.base : null, moved: !!(d && ((d.ws || []).length || (d.sp || []).length)), avg: (act && act.avg) || 0, max: (act && act.max) || 0, min: (act && act.min) || 0, app: (act && act.app) || '' };
       if (d && d.base != null && !d.watch) { o.move.wAdd = d.ws.reduce((a, x) => a + (x.add || 0), 0); o.move.sAdd = d.sp.reduce((a, y) => a + (y.add || 0), 0); }
       if (!lite && steps) o.move.uSteps = usual(stepsOn, t0);
     }
     if (d && foodOn()) o.burnt = d.burnt;
     // readiness: today's is Today's own number; an earlier day's is that morning's (9 am, or just before its first workout).
     // Worked out only when asked for (it is the costly part, and Today's card rarely shows it)
-    if (R && R.readiness && recOn() && !o.future) {
+    if (R && R.readiness && recOn() && !o.future && gymOn()) {
       let r;
       Object.defineProperty(o, 'ready', { enumerable: true, configurable: true, get() {
         if (r === undefined) {
@@ -151,6 +155,7 @@
   // The day in words
   // =====================================================================================================
   const kgTxt = v => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
+  const wu = () => (window.__v1651 === false ? 'kg' : A.unit());          // 1.65.1: weigh-ins are in the unit set (1.55); it said kg for pounds
   const volTxt = v => `${A.fmtBig(v)} ${A.unit()}`;
   function words(f) {
     const out = [], sofar = f.isToday ? ' so far' : '';
@@ -161,7 +166,7 @@
       out.push(['🏋', t + (w.prs ? '' : '.')]);
     }
     if (f.sp.length) out.push(['🏃', f.sp.map(y => `${esc(y.name)}, ${hm(y.mins)}`).join(' · ') + '.']);
-    if (!f.ws.length && !f.sp.length && f.any) out.push(['🛋', f.isToday ? 'No workout yet today.' : 'No workout: a rest day.']);
+    if (gymOn() && !f.ws.length && !f.sp.length && f.any) out.push(['🛋', f.isToday ? 'No workout yet today.' : 'No workout: a rest day.']);
     if (f.sleep) {
       const short = f.sleep.need * 60 - f.sleep.min;
       out.push(['😴', `Slept <b>${hm(f.sleep.min)}</b>${short > 15 ? `, ${hm(short)} less than the ${f.sleep.need} h you need` : `: enough (you need ${f.sleep.need} h)`}.`]);
@@ -179,7 +184,7 @@
     if (f.ready) out.push(['⚡', `Readiness${f.isToday ? '' : ' that morning'} <b>${f.ready.score}</b>: ${esc(f.ready.advice.toLowerCase())}.`]);
     if (f.weight) {
       const p = f.weight.prev, dl = p ? Math.round((f.weight.kg - p.kg) * 10) / 10 : 0;
-      out.push(['⚖', `Weighed <b>${kgTxt(f.weight.kg)} kg</b>${p ? (dl === 0 ? `, the same as ${A.whenText(p.t)}` : `, ${kgTxt(Math.abs(dl))} kg ${dl > 0 ? 'more' : 'less'} than ${A.whenText(p.t)}`) : ''}.`]);
+      out.push(['⚖', `Weighed <b>${kgTxt(f.weight.kg)} ${wu()}</b>${p ? (dl === 0 ? `, the same as ${A.whenText(p.t)}` : `, ${kgTxt(Math.abs(dl))} ${wu()} ${dl > 0 ? 'more' : 'less'} than ${A.whenText(p.t)}`) : ''}.`]);
     }
     return out;
   }
@@ -198,7 +203,7 @@
     const need = needH(), nights = days.filter(f => f.sleep), fd = days.filter(f => f.food), withP = fd.filter(f => f.food.pT), stp = days.filter(f => f.move && f.move.steps), wt = days.filter(f => f.weight);
     const avg = (l, get) => (l.length ? l.reduce((a, f) => a + get(f), 0) / l.length : 0);
     return { need, ws: days.reduce((a, f) => a + f.ws.length, 0), sp: days.reduce((a, f) => a + f.sp.length, 0), mins: days.reduce((a, f) => a + f.trainMin, 0),
-      nights: nights.length, enough: nights.filter(f => need * 60 - f.sleep.min <= 15).length, sleep: avg(nights, f => f.sleep.min),
+      nights: nights.length, enough: nights.filter(f => slOk(f.sleep.min, need)).length, sleep: avg(nights, f => f.sleep.min),
       fd: fd.length, kcal: avg(fd, f => f.food.eaten), withP: withP.length, hitP: withP.filter(f => f.food.protein >= f.food.pT).length,
       stp: stp.length, steps: avg(stp, f => f.move.steps), best: stp.length ? stp.reduce((a, f) => (f.move.steps > a.move.steps ? f : a)) : null, wt };
   }
@@ -208,7 +213,7 @@
     if (r.nights) out.push(['😴', `Slept <b>${hm(r.sleep)}</b> a night on average: ${r.enough === r.nights ? (r.nights === 1 ? 'enough' : `enough on all ${r.nights} nights`) : `${r.enough} of ${r.nights} night${r.nights === 1 ? '' : 's'} reached the ${r.need} h you need`}.`]);
     if (r.fd) out.push(['🍽', `Ate about <b>${n0(r.kcal)} kcal</b> a day on the ${plural(r.fd, 'day')} logged${r.withP ? `; protein target reached on ${r.hitP} of ${r.withP}` : ''}.`]);
     if (r.stp) out.push(['👟', `About <b>${n0(r.steps)} steps</b> a day${r.stp > 1 ? `; the most ${r.best.isToday ? 'today' : A.whenText(r.best.t0)}: ${n0(r.best.move.steps)}` : ''}.`]);
-    if (r.wt.length > 1) { const a = r.wt[0], b = r.wt[r.wt.length - 1], dl = Math.round((b.weight.kg - a.weight.kg) * 10) / 10; out.push(['⚖', `Body weight <b>${kgTxt(b.weight.kg)} kg</b>, ${dl === 0 ? 'the same as' : `${kgTxt(Math.abs(dl))} kg ${dl > 0 ? 'more' : 'less'} than`} ${A.whenText(a.t0)}.`]); }
+    if (r.wt.length > 1) { const a = r.wt[0], b = r.wt[r.wt.length - 1], dl = Math.round((b.weight.kg - a.weight.kg) * 10) / 10; out.push(['⚖', `Body weight <b>${kgTxt(b.weight.kg)} ${wu()}</b>, ${dl === 0 ? 'the same as' : `${kgTxt(Math.abs(dl))} kg ${dl > 0 ? 'more' : 'less'} than`} ${A.whenText(a.t0)}.`]); }
     return out;
   }
   function rangeLine(days) {
@@ -221,7 +226,7 @@
   // =====================================================================================================
   // k, name, bar | line, the day's value (null = nothing), how a value reads, the target line, extra words after the average
   const LANES = [
-    { k: 'sleep', name: 'Sleep', kind: 'bar', get: f => (f.sleep ? f.sleep.min / 60 : null), fmt: v => hm(v * 60), goal: () => needH(), goalTxt: g => `need ${g} h`, low: (v, g) => (g - v) * 60 > 15 },
+    { k: 'sleep', name: 'Sleep', kind: 'bar', get: f => (f.sleep ? f.sleep.min / 60 : null), fmt: v => hm(v * 60), goal: () => needH(), goalTxt: g => `need ${g} h`, low: (v, g) => !slOk(v * 60, g) },
     { k: 'train', name: 'Training', kind: 'bar', get: f => (f.trainMin > 0 ? f.trainMin : null), fmt: v => hm(v), total: true },
     { k: 'eaten', name: 'Eaten', kind: 'bar', get: f => (f.food ? f.food.eaten : null), fmt: v => `${n0(v)} kcal`, goal: days => lastOf(days, f => f.food && f.food.target), goalTxt: g => `target ${n0(g)}`, soFar: true },
     { k: 'protein', name: 'Protein', kind: 'bar', get: f => (f.food ? f.food.protein : null), fmt: v => `${n0(v)} g`, goal: days => lastOf(days, f => f.food && f.food.pT), goalTxt: g => `target ${n0(g)} g`, soFar: true },
@@ -230,7 +235,7 @@
     { k: 'ready', name: 'Readiness', kind: 'line', get: f => (f.ready ? f.ready.score : null), fmt: v => String(Math.round(v)), lo: 0, hi: 100 },
     { k: 'rest', name: 'Resting heart rate', kind: 'line', get: f => (f.heart && f.heart.rest ? f.heart.rest : null), fmt: v => `${Math.round(v)} bpm` },
     { k: 'hrv', name: 'HRV', kind: 'line', get: f => (f.heart && f.heart.hrv ? f.heart.hrv : null), fmt: v => `${Math.round(v)} ms` },
-    { k: 'weight', name: 'Body weight', kind: 'line', join: true, get: f => (f.weight ? f.weight.kg : null), fmt: v => `${kgTxt(v)} kg` },      // weigh-ins are days apart: the line joins them
+    { k: 'weight', name: 'Body weight', kind: 'line', join: true, get: f => (f.weight ? f.weight.kg : null), fmt: v => `${kgTxt(v)} ${wu()}` },      // weigh-ins are days apart: the line joins them
   ];
   const laneBy = k => LANES.find(x => x.k === k);
   function lastOf(days, get) { for (let i = days.length - 1; i >= 0; i--) { const v = get(days[i]); if (v > 0) return v; } return 0; }
@@ -290,7 +295,8 @@
     if (L.k === 'sleep') {
       if (!recOn()) return null;
       const age = ageNow(), need = needH(), top = age >= 65 ? 8 : need + 2, red = need - 2;
-      return { s: [need, top], w: [red, need - EPS], d: [-INF, red - EPS], sTxt: `${need} to ${top} h`, wTxt: `${red} to ${need} h`, dTxt: `under ${red} h` };
+      const ok = need - 0.25;                     // 1.36 (2): up to 15 minutes short is still enough, as everywhere else
+      return { s: [ok, top], w: [red, ok - EPS], d: [-INF, red - EPS], sTxt: `${need} to ${top} h`, wTxt: `${red} to ${need} h`, dTxt: `under ${red} h` };
     }
     if (L.k === 'eaten') {
       const min = F && F.kcalMin ? F.kcalMin(t) : 0, lo = Math.max(goal * 0.9, min), hi = goal * 1.1;
@@ -309,8 +315,12 @@
     if (L.k === 'ready') return { s: [60, INF], w: [40, 60 - EPS], d: [-INF, 40 - EPS], sTxt: '60 or more', wTxt: '40 to 59', dTxt: 'under 40' };
     if (L.k === 'rest' || L.k === 'hrv') {
       const u = P && P.usualOf ? P.usualOf(L.k, t) : 0; if (!(u > 0)) return null;
-      if (L.k === 'rest') return { s: [-INF, u + 4 - EPS], w: [u + 4, u + 7 - EPS], d: [u + 7, INF], sTxt: `up to ${Math.ceil(u + 4) - 1} bpm`, wTxt: `${Math.ceil(u + 4)} to ${Math.ceil(u + 7) - 1} bpm`, dTxt: `${Math.ceil(u + 7)} bpm or more`, u };
-      return { s: [u * 0.8 + EPS, INF], w: [u * 0.7 + EPS, u * 0.8], d: [-INF, u * 0.7], sTxt: `${Math.floor(u * 0.8) + 1} ms or more`, wTxt: `${Math.floor(u * 0.7) + 1} to ${Math.floor(u * 0.8)} ms`, dTxt: `${Math.floor(u * 0.7)} ms or less`, u };
+      // 1.36 (3): these two are against your own usual, not a health range (67 bpm is an ordinary resting heart rate), so they are
+      // named for that and have no danger zone: "Usual for you" and "Higher than usual" / "Lower than usual"
+      if (L.k === 'rest') return { s: [-INF, u + 4 - EPS], w: [u + 4, INF], d: null, sName: 'Usual for you', wName: 'Higher than usual',
+        sTxt: `up to ${Math.ceil(u + 4) - 1} bpm`, wTxt: `${Math.ceil(u + 4)} bpm or more`, dTxt: '', u };
+      return { s: [u * 0.8 + EPS, INF], w: [-INF, u * 0.8], d: null, sName: 'Usual for you', wName: 'Lower than usual',
+        sTxt: `${Math.floor(u * 0.8) + 1} ms or more`, wTxt: `${Math.floor(u * 0.8)} ms or less`, dTxt: '', u };
     }
     return null;
   }
@@ -339,7 +349,7 @@
     const L = laneBy(k); if (!L) return '';
     const vals = days.map(f => L.get(f)); if (!vals.some(v => v != null)) return '';
     const n = days.length, pts = ` data-pts="${esc(JSON.stringify(days.map((f, i) => [+cxOf(i, n).toFixed(1), null, f.isToday ? 'Today' : A.fmtDate(f.t0), vals[i] == null ? 'nothing added' : L.fmt(vals[i]), f.t0])))}"`;
-    return `<div class="di-lane rc-lane${h >= 120 ? ' rc-big' : ''}" data-k="${k}">${laneSvg(L, vals, days, -1, h || 60, laneLabel(L, vals, days), true, pts)}${axisRow(days, -1, h >= 120)}</div>`;
+    return `<div class="di-lane rc-lane${h >= 120 ? ' rc-big' : ''}" data-k="${k}">${laneSvg(L, vals, days, -1, h || 60, laneLabel(L, vals, days), true, pts, h >= 120 ? 'night' : '')}${axisRow(days, -1, h >= 120)}${zoneLegend(L, days)}</div>`;
   }
   const zin = (r, v) => !!r && v >= r[0] && v <= r[1];
   // 'd' in the danger zone, 'w' needs improvement (1.35), 's' in the safe zone, '' in none. Today's food is not judged: the day isn't over
@@ -371,10 +381,84 @@
     return scaleOf(L, [mn, mx], 0);
   }
 
+  // =====================================================================================================
+  // 1.66.1 · the clean charts
+  // =====================================================================================================
+  // The same line with dots, the same breaks, the same three numbers on the side and the same zones (his choices of 21 and 22 Nov),
+  // drawn quietly: a zone is a soft wash with nothing written in it, its range stands under the chart beside its mark (✓ ! ⚠), and
+  // the names of the zones are said once on a card. Every line has one colour; a dot takes the colour of its zone. Marks keep their
+  // size in pixels whatever the chart's width (a 2 px line, a dot of 9 px with a ring of the card's colour), and the numbers at the
+  // ends of the scale never sit on the chart's edge. window.__ch1661 = false: the charts from before.
+  const CH = () => window.__ch1661 !== false && !!(window.N166 && window.N166.on());
+  let clipN = 0;
+  // pixels in one unit of a chart: the card's width less its paddings and the numbers on the side
+  const textK = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs')) || 1;
+  function pxUnit(axis, big) {
+    return Math.max(0.45, (Math.min(window.innerWidth || 393, 600) - 66 - (axis ? (big ? 44 : 42) * textK() : 0)) / W);      // (66: the page's and the card's paddings and the card's border)
+  }
+  // the days under a chart, in letters of the text's own size on every phone: drawn inside the chart's units they shrank with
+  // its width (about 10 px on most phones, 8 on a small one)
+  function axisSvg2(days, sel, big) {
+    const n = days.length, ux = pxUnit(true, big), px = 12 * Math.min(textK(), 1.3), fz = px / ux, H = (px * 1.45 + 3) / ux;
+    const t = days.map((f, i) => {
+      const d = new Date(f.t0), show = n <= 7 || i === n - 1 || (n - 1 - i) % 5 === 0;
+      return show ? `<text class="di-ax c2${i === sel ? ' on' : ''}${f.isToday ? ' now' : ''}" data-i="${i}" x="${cxOf(i, n).toFixed(1)}" y="${((px * 1.08 + 3) / ux).toFixed(1)}" text-anchor="middle" style="font-size:${fz.toFixed(2)}px">${n <= 7 ? WD[d.getDay()][0] : d.getDate()}</text>` : '';
+    }).join('');
+    return `<svg class="di-axis c2" viewBox="0 0 ${W} ${H.toFixed(1)}" aria-hidden="true" focusable="false">${t}</svg>`;
+  }
+  /** The ranges of a chart's zones, each beside its mark: "✓ 8 to 10 h   ! 6 to 8 h   ⚠ under 6 h"; names: with each zone's name. */
+  function zoneLegend(L, days, names) {
+    if (!CH()) return '';
+    const z = zonesOf(L, days, L.goal ? (L.goal(days) || 0) : 0); if (!z) return '';
+    const own = !!(z.sName || z.wName);          // resting heart rate and HRV: against your own usual, so each is named
+    const it = (c, ic, name, txt) => (txt ? `<span class="di-zc di-zc-${c}"><i>${ic}</i>${names || own ? `<b>${esc(name)}</b> ` : ''}${esc(txt)}</span>` : '');
+    return `<div class="di-zleg${names || own ? ' nm' : ''}" aria-hidden="true">${z.s ? it('s', '✓', z.sName || 'Safe zone', z.sTxt) : ''}${z.w ? it('w', '!', z.wName || 'Needs improvement', z.wTxt) : ''}${z.d ? it('d', '⚠', 'Danger zone', z.dTxt) : ''}</div>`;
+  }
+  // the names of the three zones, once on a card whose charts say only the ranges
+  const zoneKey = () => `<div class="di-zleg di-zkey" aria-hidden="true"><span class="di-zc di-zc-s"><i>✓</i>Safe zone</span><span class="di-zc di-zc-w"><i>!</i>Needs improvement</span><span class="di-zc di-zc-d"><i>⚠</i>Danger zone</span></div>`;
+  // How high a clean chart is, in px, by where it stands. Insights 150 (was 88), a day's week and its 30 days of weight 120
+  // (were 70 and 77), Your nights 185 (was 147). window.__ch1663 = false: the heights from before.
+  const TALL = { ins: 150, wk: 120, night: 185 };
+  function laneSvg2(L, vals, days, sel, h, label, axis, extra, kind) {
+    const n = vals.length, slot = slotOf(n), have = vals.filter(v => v != null), ux = pxUnit(axis, kind === 'night');
+    // the chart keeps its height on every phone (it used to shrink with the phone's width: 64 px on a small one)
+    h = Math.round((window.__ch1663 !== false && TALL[kind] ? TALL[kind] : h * 0.92) / ux * 10) / 10;
+    const r = (n <= 7 ? 4.5 : n <= 14 ? 3.6 : 2.7) / ux, ring = (n > 14 ? 1.2 : 2) / ux, lw = 2 / ux;
+    const T = Math.max(5, r + ring + 2 / ux), B = T;
+    const goal = L.goal ? (L.goal(days) || 0) : 0, z = have.length ? zonesOf(L, days, goal) : null;
+    const sc = !have.length ? { lo: 0, hi: 1, step: 0.5 } : axis && z ? scaleZoned(L, have, goal, z) : scaleOf(L, have, goal);
+    const y = v => T + (h - T - B) * (1 - (v - sc.lo) / Math.max(1e-9, sc.hi - sc.lo));
+    const ticks = [sc.lo, sc.lo + sc.step, sc.hi], f1 = v => v.toFixed(1), f2 = v => v.toFixed(2);
+    let g = '';
+    // the zones: soft washes from edge to edge behind everything, inside the chart's rounded corners
+    if (axis && z) {
+      const id = 'diz' + (++clipN); let b = '';
+      const band = (rg, c) => { if (!rg) return; const lo = Math.max(rg[0], sc.lo), hi = Math.min(rg[1], sc.hi); if (!(hi > lo)) return; const y1 = rg[1] >= sc.hi ? 0 : y(hi), y2 = rg[0] <= sc.lo ? h : y(lo); b += `<rect class="di-zn di-zn-${c}" x="0" width="${W}" y="${f1(y1)}" height="${f1(y2 - y1)}"/>`; };
+      band(z.s, 's'); band(z.w, 'w'); band(z.d, 'd');
+      if (b) g += `<clipPath id="${id}"><rect x="0" y="0" width="${W}" height="${h}" rx="${f1(8 / ux)}"/></clipPath><g clip-path="url(#${id})">${b}</g>`;
+    }
+    g += `<rect class="di-sel" x="0" y="0" width="${f2(slot)}" height="${h}" rx="${f1(Math.min(slot / 2, 7 / ux))}" style="transform:translateX(${f2(PAD + slot * Math.max(0, sel))}px)"${sel < 0 ? ' visibility="hidden"' : ''}/>`;
+    if (axis) ticks.forEach(t => { g += `<line class="di-grid" x1="0" x2="${W}" y1="${f1(y(t))}" y2="${f1(y(t))}"/>`; });
+    if (goal && goal <= sc.hi && goal >= sc.lo) g += `<line class="di-goal" x1="0" x2="${W}" y1="${f1(y(goal))}" y2="${f1(y(goal))}" style="stroke-dasharray:${f1(6 / ux)} ${f1(4 / ux)}"/>`;
+    let run = [];
+    const flush = () => { if (run.length > 1) g += `<path class="di-ln di-ln-${L.k}" pathLength="1" d="M${run.map(p => f1(p[0]) + ' ' + f1(p[1])).join(' L')}"/>`; run = []; };
+    vals.forEach((v, i) => { if (v == null) { if (!L.join) flush(); } else run.push([cxOf(i, n), y(v)]); });
+    flush();
+    vals.forEach((v, i) => {
+      // a day with nothing logged: a small dot on the chart's floor, under the lowest line (on that line it read as the lowest number)
+      if (v == null) { g += `<circle class="di-none" cx="${f1(cxOf(i, n))}" cy="${f1(h - 2.5 / ux)}" r="${f2(1.5 / ux)}"/>`; return; }
+      const zs = zstat(L, z, days[i], v);
+      g += `<circle class="di-dt di-dt-${L.k}${L.low && goal && L.low(v, goal) ? ' lo' : ''}${zs === 'd' ? ' dz' : zs === 'w' ? ' wz' : zs === 's' ? ' sz' : ''}" cx="${f1(cxOf(i, n))}" cy="${f1(y(v))}" r="${f2(r)}"/>`;
+    });
+    const svg = `<svg class="di-svg c2" viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}" focusable="false" data-hr="${f2(7.5 / ux)}" style="--lw:${f2(lw)};--rg:${f2(ring)};--gw:${f2(1.5 / ux)}"${extra || ''}>${g}</svg>`;
+    return `<div class="di-plot c2${z ? ' zoned' : ''}"><div class="di-y" aria-hidden="true">${ticks.map(t => `<span style="top:${f2(y(t) / h * 100)}%">${esc(tick(L, t))}</span>`).join('')}</div>${svg}</div>`;
+  }
+
   /** One lane's picture: a line through the days that have a number, broken where a day has none (a small dot marks it).
       vals: a number or null for each day; sel: the picked day (-1 for none); h: the height in the chart's own units;
       axis: three numbers on the left and faint lines across (Insights and a day's page; not the small charts on Today). */
-  function laneSvg(L, vals, days, sel, h, label, axis, extra) {
+  function laneSvg(L, vals, days, sel, h, label, axis, extra, kind) {
+    if (axis && CH()) return laneSvg2(L, vals, days, sel, h, label, axis, extra, kind);      // (the small ones without numbers stay as they were)
     const n = vals.length, slot = slotOf(n), have = vals.filter(v => v != null), T = 5, B = 5;
     const goal = L.goal ? (L.goal(days) || 0) : 0, z = have.length ? zonesOf(L, days, goal) : null;
     const sc = !have.length ? { lo: 0, hi: 1, step: 0.5 } : axis && z ? scaleZoned(L, have, goal, z) : scaleOf(L, have, goal);
@@ -413,7 +497,7 @@
         if (best.k > 8) return;                 // the line would run through the name wherever it went: better no name than one struck through
         zl += `<span class="di-zl di-zl-${c}${best.right ? ' r' : ''}" data-s="${name}" style="top:${(best.cy / h * 100).toFixed(2)}%"><i>${ic}</i>${name} · ${esc(txt)}</span>`;
       };
-      band(z.s, 's', 'Safe zone', z.sTxt, '✓'); band(z.w, 'w', 'Needs improvement', z.wTxt, '!'); band(z.d, 'd', 'Danger zone', z.dTxt, '⚠');
+      band(z.s, 's', z.sName || 'Safe zone', z.sTxt, '✓'); band(z.w, 'w', z.wName || 'Needs improvement', z.wTxt, '!'); band(z.d, 'd', 'Danger zone', z.dTxt, '⚠');
     }
     if (axis) ticks.forEach(t => { g += `<line class="di-grid" x1="${PAD}" x2="${W - PAD}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/>`; });
     if (goal && goal <= sc.hi) g += `<line class="di-goal" x1="${PAD}" x2="${W - PAD}" y1="${y(goal).toFixed(1)}" y2="${y(goal).toFixed(1)}"/>`;
@@ -436,12 +520,13 @@
   const axisRow = (days, sel, big) => `<div class="di-axw">${axisSvg(days, sel, big)}</div>`;
   // the letters or dates under the lanes (1.35.1: big ones under the Recovery page's big charts)
   function axisSvg(days, sel, big) {
+    if (CH()) return axisSvg2(days, sel, big);
     const n = days.length;
     const t = days.map((f, i) => {
       const d = new Date(f.t0), show = n <= 7 || i === n - 1 || (n - 1 - i) % 5 === 0;
-      return show ? `<text class="di-ax${big ? ' big' : ''}${i === sel ? ' on' : ''}${f.isToday ? ' now' : ''}" data-i="${i}" x="${cxOf(i, n).toFixed(1)}" y="${big ? 15 : 11}" text-anchor="middle">${n <= 7 ? WD[d.getDay()][0] : d.getDate()}</text>` : '';
+      return show ? `<text class="di-ax${big ? ' big' : ''}${i === sel ? ' on' : ''}${f.isToday ? ' now' : ''}" data-i="${i}" x="${cxOf(i, n).toFixed(1)}" y="${big ? 15 : 13}" text-anchor="middle">${n <= 7 ? WD[d.getDay()][0] : d.getDate()}</text>` : '';
     }).join('');
-    return `<svg class="di-axis" viewBox="0 0 ${W} ${big ? 19 : 14}" aria-hidden="true" focusable="false">${t}</svg>`;
+    return `<svg class="di-axis" viewBox="0 0 ${W} ${big ? 19 : 16}" aria-hidden="true" focusable="false">${t}</svg>`;
   }
   const avgOf = a => { const b = a.filter(v => v != null); return b.length ? b.reduce((x, y) => x + y, 0) / b.length : 0; };
   function laneSub(L, vals, days, plain) {
@@ -458,10 +543,10 @@
   // beside a day's number: ✓ in the safe zone, ! needs improvement, ⚠ in the danger zone (never colour alone)
   const zmark = (k, zs) => `<span class="di-zs${zs ? ' di-zs-' + zs : ''}" id="diZ-${k}" role="img" aria-label="${ZNAME[zs] || ''}"${zs ? '' : ' hidden'}>${ZIC[zs] || ''}</span>`;
   // the lanes that have something to show, in order; `max` stops at that many (Today's card shows three)
-  function lanesOf(days, max) {
+  function lanesOf(days, max, only) {          // only: this one measure (1.72)
     const out = [];
     for (const L of LANES) {
-      if (max && out.length >= max) break;
+      if (only && L.k !== only) continue; if (max && out.length >= max) break;
       const vals = days.map(f => L.get(f));
       if (vals.some(v => v != null) && (!L.when || L.when(days))) out.push({ L, vals, z: zonesOf(L, days, L.goal ? (L.goal(days) || 0) : 0) });
     }
@@ -485,10 +570,11 @@
       let lab = L.name, val = v == null ? '–' : L.fmt(v), off = v == null;
       if (L.k === 'train') {
         const names = f.ws.map(w => w.s.dayName || 'Workout').concat(f.sp.map(y => y.name));
-        lab = v == null ? 'Workout' : `Workout · ${hm(v)}`; val = names.length ? names.join(' + ') : f.isToday ? 'None yet' : 'Rest day'; off = !names.length;
+        const wl = gymOn() ? 'Workout' : 'Activity';          // 1.48: Food only counts activities here
+        lab = v == null ? wl : `${wl} · ${hm(v).replace(/ /g, '\u00a0')}`; val = names.length ? names.join(' + ') : !gymOn() ? 'None' : f.isToday ? 'None yet' : 'Rest day'; off = !names.length;      // 1.39: the label wraps before the time, not cut
       } else if (L.soFar && f.isToday && v != null) lab += ' so far';
       if (L.k === 'rest') lab = 'Resting heart';
-      return `<span class="di-dci${off ? ' off' : ''}" data-k="${L.k}"><span class="di-dce" aria-hidden="true">${DICON[L.k] || '•'}</span><span class="di-dct"><span class="di-dcl">${esc(lab)}</span>`
+      return `<span class="di-dci${off ? ' off' : ''}" data-k="${L.k}"><span class="di-dce" aria-hidden="true">${L.k === 'train' && !gymOn() ? '🏃' : DICON[L.k] || '•'}</span><span class="di-dct"><span class="di-dcl">${esc(lab)}</span>`
         + `<span class="di-dcv">${esc(val)}${zs ? ` <span class="di-zs di-zs-${zs}" role="img" aria-label="${ZNAME[zs]}">${ZIC[zs]}</span>` : ''}</span></span></span>`;
     }).join('');
     const nm = f.isToday ? 'Today' : dayLong(f.t0);
@@ -528,10 +614,29 @@
     });
   }
   ACT.diOpenCard = el => { const i = +el.dataset.i; if (cur && cur.days[i]) openDay(cur.days[i].t0); };
+  // 1.66.1 (the main charts first, the other six behind a tap). Sleep, training, food and
+  // readiness stand first; "Show more charts" opens the others in place and "Show fewer charts" folds them again. Which it was is
+  // kept on this phone (meta.diAll). Coming from Recovery's nights (Open in Insights) every chart is shown for that visit, as the
+  // heart's charts are among the others. With fewer than two of the main four, the first four there are stand first; one chart is
+  // never hidden alone. window.__ch1662 = false: all the charts in a row, as before.
+  const MAIN = ['sleep', 'train', 'eaten', 'ready'];
+  let allOnce = false;
+  function foldOf(lanes) {
+    if (!CH() || window.__ch1662 === false) return { first: lanes, rest: [], open: true };
+    let first = lanes.filter(x => MAIN.includes(x.L.k)); if (first.length < 2) first = lanes.slice(0, 4);
+    const rest = lanes.filter(x => !first.includes(x));
+    return rest.length < 2 ? { first: lanes, rest: [], open: true } : { first, rest, open: !!(M.diAll || allOnce) };
+  }
+  ACT.diMoreCharts = () => {
+    const open = !(M.diAll || allOnce); M.diAll = open ? 1 : 0; allOnce = false; if (S.saveMeta) S.saveMeta();
+    A.rerender();
+    if (!open) { const b = $('#diMoreBtn'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'center' }); }      // folded from the end of the list: the button stays under the finger's eye
+  };
   VIEWS.insights = {
     html() {
       const n = rangeN(), days = daysBack(n), lanes = lanesOf(days), sel = cur && cur.n === n && cur.sel < n ? cur.sel : n - 1;
       cur = { n, days, lanes, sel };
+      const fold = foldOf(lanes), shown = fold.open ? fold.first.concat(fold.rest) : fold.first;
       let h = `<div class="top"><button class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>Insights</h1><div class="sub">Your days side by side</div></div></div>
         <div class="row di-range"><span class="k2 grow">The last</span><div class="di-chips">${[7, 30].map(k => `<button class="chip ${n === k ? 'on' : ''}" data-act="diRange" data-n="${k}" aria-pressed="${n === k}">${k} days</button>`).join('')}</div>${window.Report ? `<button class="chip" data-act="reportOpen" aria-label="One-page report as a PDF">📄 PDF</button>` : ''}</div>`;
       if (!lanes.length) {
@@ -541,19 +646,28 @@
       const s = selText(days[sel]), rw = rangeWords(days);
       const shortH = rw.length ? `<div class="card di-card di-short" id="diRangeShort"><div class="k2">These ${n} days in short</div>${rw.map(x => `<div class="di-w"><span class="di-wi" aria-hidden="true">${x[0]}</span><div class="small grow">${x[1]}</div></div>`).join('')}</div>` : '';            // 1.35: the days in short, shown below the charts
       h += `<div class="di-bar" id="diBar"><button class="btn icon" data-act="diStep" data-d="-1" aria-label="The day before" ${sel <= 0 ? 'disabled' : ''}>‹</button>
-          <div class="grow di-bar-t" aria-live="polite"><b id="diSelName">${esc(s.name)}</b><span class="xs muted ellipsis" id="diSelSub">${esc(s.sub)}</span></div>
+          <div class="grow di-bar-t" aria-live="polite"><b id="diSelName">${esc(s.name)}</b><span class="xs muted clamp2" id="diSelSub">${esc(s.sub)}</span></div>
           <button class="btn icon" data-act="diStep" data-d="1" aria-label="The day after" ${sel >= n - 1 ? 'disabled' : ''}>›</button>
           <button class="btn sm primary" data-act="diOpenSel" id="diOpenSel">Open day ›</button></div>
         <div class="di-dcs" id="diCards" role="region" aria-label="Days, one card each: swipe for the day before or after">${days.map((f, i) => dayCard(f, i, lanes, sel)).join('')}</div>${dotsHtml(n, sel)}
-        <div class="card di-lanes${anim && !calm() ? ' di-anim' : ''}" id="diLanes" data-n="${n}">`;
-      for (const { L, vals, z } of lanes) {
+        <div class="card di-lanes${anim && !calm() ? ' di-anim' : ''}" id="diLanes" data-n="${n}">${CH() && shown.some(x => x.z && !x.z.sName) ? zoneKey() : ''}`;
+      const moreBtn = () => { const k = fold.rest.length, names = fold.rest.map(x => x.L.name); const list = names.map((t, i) => (i ? t.replace(/^[A-Z](?![A-Z])/, c => c.toLowerCase()) : t)).join(', ');
+        return `<button type="button" class="di-morebtn" id="diMoreBtn" data-act="diMoreCharts" aria-expanded="${fold.open}"><span class="grow"><b>${fold.open ? 'Show fewer charts' : `Show ${k} more charts`}</b>${fold.open ? '' : `<span class="di-mbs">${esc(list)}</span>`}</span>${window.N166 ? window.N166.ic('chevD', 22) : ''}</button>`; };
+      for (const { L, vals, z } of shown) {
         const v = vals[sel];
-        h += `<div class="di-lane" data-k="${L.k}"><div class="row di-lh"><div class="grow" style="min-width:0"><button class="di-go small" data-act="diPage" data-k="${L.k}" aria-label="${L.name}: open its page">${L.name}<span aria-hidden="true"> ›</span></button><span class="xs muted di-ls"> ${esc(laneSub(L, vals, days))}</span></div>${z ? zmark(L.k, zstat(L, z, days[sel], v)) : ''}<span class="di-v${v == null ? ' off' : ''}" id="diV-${L.k}">${v == null ? '–' : esc(L.fmt(v))}</span></div>
+        if (CH()) {          // 1.66.1: the name and the picked day's number on one line, the rest under it, the zones' ranges under the chart
+          h += `<div class="di-lane c2" data-k="${L.k}"><div class="di-lh2"><button class="di-go" data-act="diPage" data-k="${L.k}" aria-label="${L.name}: open its page">${L.name}<span aria-hidden="true"> ›</span></button><span class="di-vz">${z ? zmark(L.k, zstat(L, z, days[sel], v)) : ''}<span class="di-v${v == null ? ' off' : ''}" id="diV-${L.k}">${v == null ? '–' : esc(L.fmt(v))}</span></span></div>
+            <div class="di-ls2">${laneSub(L, vals, days).split(' · ').map(b => `<span class="nw">${esc(b)}</span>`).join(' · ')}</div>
+            ${laneSvg(L, vals, days, sel, 96, laneLabel(L, vals, days), true, '', 'ins')}${axisRow(days, sel)}${z ? zoneLegend(L, days) : ''}</div>`;
+          continue;
+        }
+        h += `<div class="di-lane" data-k="${L.k}"><div class="row di-lh"><div class="grow" style="min-width:0"><button class="di-go small" data-act="diPage" data-k="${L.k}" aria-label="${L.name}: open its page">${L.name}<span aria-hidden="true"> ›</span></button><span class="xs muted di-ls"> ${laneSub(L, vals, days).split(' · ').map(b => `<span class="nw">${esc(b)}</span>`).join(' · ')}</span></div>${z ? zmark(L.k, zstat(L, z, days[sel], v)) : ''}<span class="di-v${v == null ? ' off' : ''}" id="diV-${L.k}">${v == null ? '–' : esc(L.fmt(v))}</span></div>
           ${laneSvg(L, vals, days, sel, 96, laneLabel(L, vals, days), true)}</div>`;
       }
-      h += `${axisRow(days, sel)}</div>
-        <p class="xs dim di-hint">Swipe the day card, or slide a finger across the charts, to go from day to day. A dashed line is your target; where the line breaks, a small dot marks a day with nothing logged.${lanes.some(x => x.z) ? ` Green is the safe zone, amber needs improvement, red the danger zone. <button class="linkish" data-act="diZones">What the zones mean</button>` : ''} General fitness information, not medical advice.</p>
-        ${shortH}<div class="row di-more"><span class="xs muted">More:</span>${window.Patterns ? `<button class="chip" data-act="patOpen">Patterns</button>` : ''}<button class="chip" data-act="openRecap">This month</button><button class="chip" data-act="openYear">Year</button>${recOn() ? `<button class="chip" data-act="openRecovery">Recovery</button>` : ''}</div>`;
+      // (1.66.1: with the clean charts each chart has its days under it, so there is no one row of them at the card's end)
+      h += `${fold.rest.length ? moreBtn() : ''}${CH() ? '' : axisRow(days, sel)}</div>
+        ${window.__v1651 !== false ? `<details class="di-how"><summary class="xs">How to read these charts</summary><p class="xs dim di-hint">Swipe the day card, or slide a finger across the charts, to go from day to day. A dashed line is your target; where the line breaks, a small dot marks a day with nothing logged.${lanes.some(x => x.z) ? ` ${CH() ? 'A dot is green in the safe zone, amber where it needs improvement and red in the danger zone; the green and red bands show where those two zones are.' : 'Green is the safe zone, amber needs improvement, red the danger zone.'} Resting heart rate and HRV are compared with your own usual, not with a health range. <button class="linkish" data-act="diZones">What the zones mean</button>` : ''}</p></details><p class="xs dim di-hint">General fitness information, not medical advice.</p>` : `<p class="xs dim di-hint">Swipe the day card, or slide a finger across the charts, to go from day to day. A dashed line is your target; where the line breaks, a small dot marks a day with nothing logged.${lanes.some(x => x.z) ? ` Green is the safe zone, amber needs improvement, red the danger zone. Resting heart rate and HRV are compared with your own usual, not with a health range. <button class="linkish" data-act="diZones">What the zones mean</button>` : ''} General fitness information, not medical advice.</p>`}
+        ${shortH}<div class="row di-more"><span class="xs muted">More:</span>${window.Patterns ? `<button class="chip" data-act="patOpen">Patterns</button>` : ''}<button class="chip" data-act="openRecap">This month</button>${window.WeekRecap && window.__v163 !== false && ACT.weekRecapOpen ? '<button class="chip" data-act="weekRecapOpen">Week recap</button>' : ''}<button class="chip" data-act="openYear">Year</button>${recOn() ? `<button class="chip" data-act="openRecovery">Recovery</button>` : ''}</div>`;
       anim = false;
       return h;
     },
@@ -590,13 +704,13 @@
     box.addEventListener('pointerup', e => { if (!p || e.pointerId !== p.id) return; const tap = !p.slide && Math.abs(e.clientX - p.x) < 10 && Math.abs(e.clientY - p.y) < 10; p = null; if (tap) pick(at(e.clientX)); });
     box.addEventListener('pointercancel', () => { p = null; });
   }
-  ACT.diOpen = () => { anim = true; cur = null; A.go('insights'); };
+  ACT.diOpen = () => { anim = true; cur = null; allOnce = false; A.go('insights'); };
   // 1.35.1: Insights on one day, over 7 or 30 days (the Recovery page's nights: Open in Insights)
   function openAt(t, n) {
     n = n === 30 ? 30 : 7;
     if (rangeN() !== n) { M.diN = n; if (S.saveMeta) S.saveMeta(); }
     const back = Math.round((day0(Date.now()) - day0(t || Date.now())) / 86400000);
-    anim = true; cur = { n, sel: Math.max(0, Math.min(n - 1, n - 1 - back)) }; A.go('insights');
+    anim = true; cur = { n, sel: Math.max(0, Math.min(n - 1, n - 1 - back)) }; allOnce = true; A.go('insights');
   }
   // 1.33: what the two zones mean on each chart that has them, in plain words, and where the numbers come from
   const ZWHY = {
@@ -604,7 +718,7 @@
     eaten: 'Green is within a tenth of your calorie target. Amber is under that, down to what your body burns at rest. Red is under the resting burn. Eating over your target is never marked.',
     protein: 'Green is your protein target or more. Amber is under it, down to the average a body needs even without training (ICMR-NIN). Red is under that.',
     ready: 'Green: train as planned or go heavy. Amber: train lighter. Red: Ready says rest.',
-    rest: 'Against your own usual (the middle of the last 14 days). Amber is 4 to 6 beats above it. Red is 7 or more, which can mean you are tired, stressed or getting ill.',
+    rest: 'Against your own usual (the middle of the last 14 days). Amber is 4 to 6 beats above it. Red is 7 or more, which can be a sign that you are tired. If it stays high or you feel unwell, see a doctor.',
     hrv: 'Against your own usual. Amber is 70 to 80% of it. Red is 70% or less, which can mean your body is still recovering.',
   };
   function zonesSheet(days) {
@@ -617,7 +731,7 @@
     return `<h2>Safe, needs improvement, danger</h2><p class="small muted">The charts that have a healthy range show three zones. Green is the safe zone, amber needs improvement, and red, the danger zone, is only for what is really low.</p>
       <div class="di-zrows">${rows}</div>
       <p class="xs dim mt12">One day in amber or red is no cause for alarm: it is several in a row that matter. Today's food is never marked, because the day isn't over. Body weight, steps and training have no zones: no one range is healthy for everybody.</p>
-      <p class="xs dim">Sleep: National Sleep Foundation (2015) and the American Academy of Sleep Medicine. Protein: ICMR-NIN, Nutrient Requirements for Indians (2020). The other lines are the ones GymDay's Recovery, Readiness and calorie target already use. GymDay gives general fitness information, not medical advice: if a number worries you, ask a doctor.</p>
+      <p class="xs dim">Sleep: the hours for each age from the National Sleep Foundation (2015) and the American Academy of Sleep Medicine, as the US CDC lists them. Protein: ICMR-NIN, Nutrient Requirements for Indians (2020). The other lines are the ones GymDay's Recovery, Readiness and calorie target already use. GymDay gives general fitness information, not medical advice: if a number worries you, ask a doctor.</p>${srcRows('sleep', 'ninN', 'fao', 'hrm', 'hrr')}
       <button class="btn primary block mt16" data-act="closeSheet">Got it</button>`;
   }
   ACT.diZones = () => A.openSheet(zonesSheet(cur && cur.days ? cur.days : daysBack(7)));
@@ -641,19 +755,22 @@
   const head = (ic, title, sub, right) => `<div class="row di-ch"><span class="di-ic" aria-hidden="true">${ic}</span><div class="grow" style="min-width:0"><h3>${title}</h3>${sub ? `<div class="xs muted">${sub}</div>` : ''}</div>${right || ''}</div>`;
   const go = (act, text, data) => `<button class="btn sm di-go" data-act="${act}"${data || ''}>${text} ›</button>`;
 
+  // 1.66.1: one colour rule (nav166.js): the class that says where a number stands (m-go, m-ok, m-warn, m-bad), or nothing with the rule off
+  const TN = () => (window.N166 && window.N166.rule && window.N166.rule() ? window.N166.tone : null);
+  const mc = t => (t ? ' m-' + t : '');
   function ringsRow(f) {
-    const out = [];
+    const out = [], T = TN();
     const tile = (to, cls, p, mid, k, v) => out.push(`<button class="di-rt" data-act="diGo" data-to="${to}"><span class="di-rr">${ring(p, 58, 7, cls)}<span class="di-rm">${mid}</span></span><span class="di-rk">${k}</span><span class="xs muted di-rv">${v}</span></button>`);
-    if (f.sleep) tile('diSleep', 'tr-sleep', f.sleep.min / (f.sleep.need * 60), pct(f.sleep.min, f.sleep.need * 60) + '%', 'Sleep', hm(f.sleep.min));
-    if (f.food && f.food.target) tile('diFood', 'tr-kcal', f.food.eaten / f.food.target, pct(f.food.eaten, f.food.target) + '%', 'Eaten', `${n0(f.food.eaten)} kcal`);
-    if (f.food && f.food.pT) tile('diFood', 'tr-p', f.food.protein / f.food.pT, pct(f.food.protein, f.food.pT) + '%', 'Protein', `${n0(f.food.protein)} g`);
-    if (f.ready) tile('diReady', 'tr-ready rd-' + f.ready.tone, f.ready.score / 100, String(f.ready.score), 'Readiness', esc(f.ready.advice.toLowerCase()));
+    if (f.sleep) tile('diSleep', 'tr-sleep' + (T ? mc(T.sleep(f.sleep.min, f.sleep.need)) : ''), f.sleep.min / (f.sleep.need * 60), pct(f.sleep.min, f.sleep.need * 60) + '%', 'Sleep', hm(f.sleep.min));
+    if (f.food && f.food.target) tile('diFood', 'tr-kcal' + (T ? mc(T.kcal(f.food.eaten, f.food.target)) : ''), f.food.eaten / f.food.target, pct(f.food.eaten, f.food.target) + '%', 'Eaten', `${n0(f.food.eaten)} kcal`);
+    if (f.food && f.food.pT) tile('diFood', 'tr-p' + (T ? mc(T.reach(f.food.protein, f.food.pT)) : ''), f.food.protein / f.food.pT, pct(f.food.protein, f.food.pT) + '%', 'Protein', `${n0(f.food.protein)} g`);
+    if (f.ready) tile('diReady', 'tr-ready rd-' + f.ready.tone + (T ? mc(T.ready(f.ready.tone)) : ''), f.ready.score / 100, String(f.ready.score), 'Readiness', esc(f.ready.advice.toLowerCase()));
     return out.length > 1 ? `<div class="di-rings di-rings-${out.length}">${out.join('')}</div>` : '';
   }
   function workoutCard(w, i) {
-    const s = w.s, top = w.parts && w.parts.length ? w.parts[0].n : 0, fmtSets = v => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+    const s = w.s, top = w.parts && w.parts.length ? w.parts[0].n : 0, fmtSets = v => (v > 0 && v < 0.5 ? '<1' : String(Math.round(v)));          // 1.36 (18)
     let h = `<div class="card di-card" id="diW${i}">${head('🏋', esc(s.dayName || 'Workout'), `started ${A.fmtClock(s.start)}${w.hr ? ` · average ♥ ${w.hr}` : ''}`, go('openSession', 'Open', ` data-id="${esc(s.id)}"`))}
-      <div class="di-sts">${stat(A.fmtDur(S.gymMs(s)), 'gym time')}${stat(w.sets, w.sets === 1 ? 'set' : 'sets')}${w.vol > 0 ? stat(A.fmtBig(w.vol), A.unit() + ' lifted') : ''}${w.kcal ? stat(n0(w.kcal), 'kcal') : ''}</div>`;
+      <div class="di-sts">${S.gymMs(s) > 0 || window.__v1651 === false ? stat(A.fmtDur(S.gymMs(s)), 'gym time') : ''}${stat(w.sets, w.sets === 1 ? 'set' : 'sets')}${w.vol > 0 ? stat(A.fmtBig(w.vol), A.unit() + ' lifted') : ''}${w.kcal ? stat(n0(w.kcal), 'kcal') : ''}</div>`;
     if (w.prev && w.prev.vol > 0 && w.vol > 0) {
       const p = Math.round((w.vol - w.prev.vol) / w.prev.vol * 100), m = Math.max(w.vol, w.prev.vol);
       h += `<div class="di-cmp"><div class="row"><span class="xs muted grow">Weight lifted, against ${esc(A.whenText(w.prev.t).replace(/^on /, ''))}</span><b class="small ${p > 0 ? 'di-up' : p < 0 ? 'di-dn' : ''}">${p > 0 ? '▲ ' : p < 0 ? '▼ ' : ''}${p === 0 ? 'the same' : Math.abs(p) + '%'}</b></div>
@@ -661,7 +778,7 @@
     }
     if (s.prs && s.prs.length) h += `<div class="di-prs">${s.prs.map(p => { const ex = S.getEx(p.ex); return `<span class="pill accent">🏆 ${esc(ex ? ex.name : 'Exercise')} · ${esc(String(p.text || ''))}</span>`; }).join('')}</div>`;
     if (w.parts && w.parts.length) {
-      h += `<div class="k2 mt12">Sets for each body part</div><div class="di-parts">${w.parts.map(p => `<span class="small">${esc(p.g)}</span>${hbar(p.n, top, 'di-part', `${p.g}: ${fmtSets(p.n)} set${p.n === 1 ? '' : 's'}`)}<b class="small di-n">${fmtSets(p.n)}</b>`).join('')}</div>`;
+      h += `<div class="k2 mt12">Sets for each body part</div><div class="di-parts">${w.parts.map(p => `<span class="small">${esc(p.g)}</span>${hbar(p.n, top, 'di-part', `${p.g}: ${fmtSets(p.n)} set${/^<?1$/.test(fmtSets(p.n)) ? '' : 's'}`)}<b class="small di-n">${fmtSets(p.n)}</b>`).join('')}</div>`;
     }
     if (w.rows.length) {
       h += `<div class="k2 mt12">Exercises, against the time before</div><div class="di-exs">${w.rows.map(r => {
@@ -684,7 +801,8 @@
   function weekBars(t0, L, h) {
     const days = []; for (let i = 6; i >= 0; i--) days.push(facts(plus(t0, -i), true));
     const vals = days.map(f => L.get(f)); if (vals.filter(v => v != null).length < 2) return '';
-    return `<div class="di-wk"><div class="xs muted">The week to this day · ${esc(laneSub(L, vals, days, true))}</div>${laneSvg(L, vals, days, 6, h || 76, laneLabel(L, vals, days), true)}${axisRow(days, 6)}</div>`;
+    const G2 = window.Graph172; if (G2 && G2.on()) return G2.week(L.k, t0, laneSub(L, vals, days, true).replace(/^average/, 'Average'));          // 1.72: one line that opens the graph, drawn like Insights
+    return `<div class="di-wk"><div class="xs muted">The week to this day · ${esc(laneSub(L, vals, days, true))}</div>${laneSvg(L, vals, days, 6, h || 76, laneLabel(L, vals, days), true, '', 'wk')}${axisRow(days, 6)}${zoneLegend(L, days, true)}</div>`;
   }
   function sleepCard(f) {
     const sl = f.sleep, P = window.Progress, hb = f.heart;
@@ -692,7 +810,7 @@
     if (sl) {
       const short = sl.need * 60 - sl.min;
       h += `<div class="row di-big"><div class="grow"><span class="di-num">${hm(sl.min)}</span>${sl.score ? ` <span class="pill">score ${sl.score}</span>` : ''}</div><span class="xs ${short > 15 ? 'di-warn' : 'di-ok'}">${short > 15 ? hm(short) + ' short' : 'enough ✓'}</span></div>
-        ${hbar(sl.min, sl.need * 60, 'di-sl' + (short > 15 ? ' lo' : ''), `${hm(sl.min)} of the ${sl.need} hours you need`)}<div class="xs muted mt4">of the ${sl.need} h you need</div>
+        ${hbar(sl.min, sl.need * 60, 'di-sl' + (short > 15 ? ' lo' : '') + (TN() ? mc(TN().sleep(sl.min, sl.need)) : ''), `${hm(sl.min)} of the ${sl.need} hours you need`)}<div class="xs muted mt4">of the ${sl.need} h you need</div>
         ${P && P.stageBar ? P.stageBar(sl) : ''}${nightLine(sl)}`;
     }
     if (hb) {
@@ -705,11 +823,14 @@
   }
   function foodCard(f) {
     const fd = f.food, left = fd.target ? fd.target - fd.eaten : 0;
-    const mac = (k, v, t, cls) => `<span class="small">${k}</span>${hbar(v, t || Math.max(v, 1), cls, `${k}: ${n0(v)} g${t ? ' of ' + n0(t) : ''}`)}<span class="xs di-n"><b>${n0(v)}</b>${t ? ` / ${n0(t)}` : ''} g</span>`;
+    const T = TN();
+    const mac = (k, v, t, cls0, R) => { const cls = cls0 + (T ? mc(R ? T.range(v, R.lo, R.hi) : T.reach(v, t)) : ''); return macRow(k, v, t, cls, R); };
+    const macRow = (k, v, t, cls, R) => (R ? `<span class="small">${k}</span>${hbar(v, R.hi, cls, `${k}: ${n0(v)} g, keep within ${n0(R.lo)} to ${n0(R.hi)}`).replace('</div></div>', `</div><i class="kc-lo" style="left:${(R.lo / R.hi * 100).toFixed(1)}%"></i></div>`)}<span class="xs di-n"><b>${n0(v)}</b> / ${n0(R.lo)}–${n0(R.hi)} g</span>`
+      : `<span class="small">${k}</span>${hbar(v, t || Math.max(v, 1), cls, `${k}: ${n0(v)} g${t ? ' of ' + n0(t) : ''}`)}<span class="xs di-n"><b>${n0(v)}</b>${t ? ` / ${n0(t)}` : ''} g</span>`);
     let h = `<div class="card di-card" id="diFood">${head('🍽', 'Food', plural(fd.n, 'thing') + ' logged', go('diFoodOpen', 'Open', ` data-t="${f.t0}"`))}
-      <div class="di-food"><div class="di-fr">${ring(fd.target ? fd.eaten / fd.target : 0, 96, 10, 'tr-kcal')}<div class="di-fc"><div class="di-fn">${n0(fd.eaten)}</div><div class="xs muted">kcal</div></div></div>
+      <div class="di-food"><div class="di-fr">${ring(fd.target ? fd.eaten / fd.target : 0, 96, 10, 'tr-kcal' + (T ? mc(T.kcal(fd.eaten, fd.target)) : ''))}<div class="di-fc"><div class="di-fn">${n0(fd.eaten)}</div><div class="xs muted">kcal</div></div></div>
         <div class="grow" style="min-width:0"><div class="small">${fd.target ? (left >= 0 ? (f.isToday ? `<b>${n0(left)}</b> kcal left of ${n0(fd.target)}` : `<b>${n0(left)}</b> kcal under your ${n0(fd.target)} target`) : `<b>${n0(-left)}</b> kcal over your ${n0(fd.target)} target`) : 'No daily target set'}</div>
-          <div class="di-macs mt8">${mac('Protein', fd.protein, fd.pT, 'di-p')}${mac('Carbs', fd.carbs, fd.cT, 'di-c')}${mac('Fat', fd.fat, fd.fT, 'di-f')}</div></div></div>`;
+          <div class="di-macs mt8">${mac('Protein', fd.protein, fd.pT, 'di-p')}${mac('Carbs', fd.carbs, fd.cT, 'di-c', fd.cR)}${mac('Fat', fd.fat, fd.fT, 'di-f', fd.fR)}</div></div></div>`;
     if (fd.meals && fd.meals.length) {
       const tot = fd.meals.reduce((a, m) => a + m.kcal, 0);
       h += `<div class="k2 mt12">By meal</div><div class="di-meals" role="img" aria-label="${esc(fd.meals.map(m => `${m.name} ${n0(m.kcal)} kcal`).join(', '))}">${fd.meals.map(m => `<i class="di-m-${m.k}" style="width:${(m.kcal / tot * 100).toFixed(1)}%"></i>`).join('')}</div>
@@ -722,10 +843,10 @@
     let h = `<div class="card di-card" id="diMove">${head('👟', 'Movement', mv.app ? esc(mv.app) : mv.watch ? 'from your watch' : mv.steps || mv.burnt ? 'steps and what you burnt' : 'activities', '')}`;
     if (mv.steps) {
       const u = mv.uSteps || 0, m = Math.max(mv.steps, u, 1);
-      h += `<div class="row di-big"><div class="grow"><span class="di-num">${n0(mv.steps)}</span> <span class="small muted">steps</span></div>${u ? `<span class="xs muted">your usual ${n0(u)}</span>` : ''}</div>${hbar(mv.steps, m, 'di-steps', `${n0(mv.steps)} steps`)}`;
+      h += `<div class="row di-big"><div class="grow"><span class="di-num">${n0(mv.steps)}</span> <span class="small muted">steps</span></div>${u ? `<span class="xs muted">your usual ${n0(u)}</span>` : ''}</div>${hbar(mv.steps, m, 'di-steps' + (TN() ? mc(TN().reach(mv.steps, u)) : ''), `${n0(mv.steps)} steps`)}`;
     }
     if (mv.burnt > 0) {
-      h += `<div class="row di-big${mv.steps ? ' mt12' : ''}"><div class="grow"><span class="di-num">${n0(mv.burnt)}</span> <span class="small muted">kcal burnt</span></div><span class="xs muted">${mv.watch ? 'from your watch' : mv.base != null ? 'everyday + training' : 'training'}</span></div>`;
+      h += `<div class="row di-big${mv.steps ? ' mt12' : ''}"><div class="grow"><span class="di-num">${n0(mv.burnt)}</span> <span class="small muted">kcal burnt</span></div><span class="xs muted">${mv.watch ? 'from your watch' : mv.base != null ? (mv.moved ? 'everyday + training' : 'everyday burn') : 'training'}</span></div>`;
       if (mv.base != null && !mv.watch && (mv.wAdd > 0 || mv.sAdd > 0)) {
         const parts = [['base', 'Everyday', mv.base], ['w', 'Workouts', mv.wAdd], ['s', 'Activities', mv.sAdd]].filter(x => x[2] > 0), tot = parts.reduce((a, x) => a + x[2], 0);
         h += `<div class="di-meals" role="img" aria-label="${esc(parts.map(x => `${x[1]} ${n0(x[2])} kcal`).join(', '))}">${parts.map(x => `<i class="di-k-${x[0]}" style="width:${(x[2] / tot * 100).toFixed(1)}%"></i>`).join('')}</div>
@@ -739,17 +860,17 @@
   function readyCard(f) {
     const r = f.ready, share = p => Math.round(p.w / r.wsum * 100);
     return `<div class="card di-card" id="diReady">${head('⚡', 'Readiness', f.isToday ? 'this morning' : 'that morning', f.isToday ? go('readyOpen', 'How') : '')}
-      <div class="row di-rdy"><span class="di-rr">${ring(r.score / 100, 72, 8, 'tr-ready rd-' + r.tone)}<span class="di-rm big">${r.score}</span></span><div class="grow"><div class="rd-adv rd-${r.tone}">${esc(r.advice)}</div><div class="xs muted">${esc(r.say)}</div></div></div>
-      <div class="di-prows mt12">${r.parts.filter(p => p.sc != null).map(p => `<div class="di-prow"><div class="row"><span class="small grow">${esc(p.name)}</span><b class="small di-n">${p.sc}</b></div>${hbar(p.sc, 100, 'di-part', `${p.name}: ${p.sc} out of 100`)}</div>`).join('')}</div>
+      <div class="row di-rdy"><span class="di-rr">${ring(r.score / 100, 72, 8, 'tr-ready rd-' + r.tone + (TN() ? mc(TN().ready(r.tone)) : ''))}<span class="di-rm big">${r.score}</span></span><div class="grow"><div class="rd-adv rd-${r.tone}">${esc(r.advice)}</div><div class="xs muted">${esc(r.say)}</div></div></div>
+      <div class="di-prows mt12">${r.parts.filter(p => p.sc != null).map(p => `<div class="di-prow"><div class="row"><span class="small grow">${esc(p.name)}</span><b class="small di-n">${p.sc}</b></div>${hbar(p.sc, 100, 'di-part' + (TN() ? mc(TN().score(p.sc)) : ''), `${p.name}: ${p.sc} out of 100`)}</div>`).join('')}</div>
       <div class="xs dim mt8">${r.known} of ${r.parts.length} parts counted${r.parts.some(p => p.sc == null) ? ': ' + r.parts.filter(p => p.sc == null).map(p => esc(p.name.toLowerCase())).join(', ') + ' had no numbers' : ''}. An estimate from what you logged, not a measurement.</div></div>`;
   }
   function weightCard(f) {
     const w = f.weight, p = w.prev, dl = p ? Math.round((w.kg - p.kg) * 10) / 10 : 0;
     const days = []; for (let i = 29; i >= 0; i--) days.push(facts(plus(f.t0, -i), true));
     const L = laneBy('weight'), vals = days.map(x => L.get(x));
-    return `<div class="card di-card" id="diWeight">${head('⚖', 'Body weight', p ? `${dl === 0 ? 'the same as' : `${kgTxt(Math.abs(dl))} kg ${dl > 0 ? 'more' : 'less'} than`} ${esc(A.whenText(p.t))}` : 'your first weigh-in', go('openBody', 'Open'))}
-      <div class="row di-big"><div class="grow"><span class="di-num">${kgTxt(w.kg)}</span> <span class="small muted">kg</span></div></div>
-      ${vals.filter(v => v != null).length > 1 ? `<div class="di-wk"><div class="xs muted">The 30 days to this day · ${esc(laneSub(L, vals, days, true))}</div>${laneSvg(L, vals, days, 29, 84, laneLabel(L, vals, days), true)}</div>` : ''}</div>`;
+    return `<div class="card di-card" id="diWeight">${head('⚖', 'Body weight', p ? `${dl === 0 ? 'the same as' : `${kgTxt(Math.abs(dl))} ${wu()} ${dl > 0 ? 'more' : 'less'} than`} ${esc(A.whenText(p.t))}` : 'your first weigh-in', go('openBody', 'Open'))}
+      <div class="row di-big"><div class="grow"><span class="di-num">${kgTxt(w.kg)}</span> <span class="small muted">${wu()}</span></div></div>
+      ${window.Graph172 && window.Graph172.on() ? window.Graph172.weigh(f.t0) : vals.filter(v => v != null).length > 1 ? `<div class="di-wk"><div class="xs muted">The 30 days to this day · ${esc(laneSub(L, vals, days, true))}</div>${laneSvg(L, vals, days, 29, 84, laneLabel(L, vals, days), true, '', 'wk')}${CH() ? axisRow(days, 29) : ''}</div>` : ''}</div>`;      // (1.66.1: with its dates under it, like every clean chart)
   }
   // what the day has nothing for, with the way to add it
   function missing(f) {
@@ -764,21 +885,21 @@
       const today = day0(Date.now()), t0 = Math.min(day0(+p.t || today), today), f = facts(t0, false), first = firstDay();
       const w = words(f), cls = slide && !calm() ? ` di-in-${slide}` : anim && !calm() ? ' di-anim' : '';
       let h = `<div class="top"><button class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>${esc(f.isToday ? 'Today' : A.fmtDate(t0))}</h1><div class="sub">${esc(/^(Today|Yesterday)$/.test(A.fmtDate(t0)) ? dayLong(t0) : agoText(t0))}</div></div>
-          ${f.isToday ? '' : `<button class="chip sm today-pill" data-act="diToday">Today ›</button>`}<button class="btn icon" data-act="diPrev" aria-label="The day before" ${t0 <= first ? 'disabled' : ''}>‹</button><button class="btn icon" data-act="diNext" aria-label="The day after" ${f.isToday ? 'disabled' : ''}>›</button></div>
+          ${A.steps({ act: ['diPrev', 'diNext'], t: ['Day before', 'Day after'], n: ['The day before', 'The day after'], off: [t0 <= first, f.isToday], mid: f.isToday ? '' : `<button class="chip sm today-pill" data-act="diToday">Today${window.N166 && window.N166.on() ? '' : ' ›'}</button>` })}
         <div class="di-day${cls}" id="diDay" data-t="${t0}">`;
       if (!f.any) {
         h += `<div class="empty"><div class="big">🗓</div><h2>Nothing logged ${f.isToday ? 'yet today' : 'on this day'}</h2><p>${f.isToday ? 'As you log a workout, food, sleep or your weight, this page fills in.' : 'Swipe left or right for another day.'}</p></div>${missing(f)}`;
       } else {
-        h += `<div class="card di-card di-short" id="diShort"><div class="k2">The day in short</div>${w.map(x => `<div class="di-w"><span class="di-wi" aria-hidden="true">${x[0]}</span><div class="small grow">${x[1]}</div>${f.isToday ? '<div class="mt12"><button class="btn primary" data-act="quickAdd">+ Add something</button></div>' : ''}</div>`).join('')}</div>${ringsRow(f)}`;
+        h += `<div class="card di-card di-short" id="diShort"><div class="k2">The day in short</div>${w.map(x => `<div class="di-w"><span class="di-wi" aria-hidden="true">${x[0]}</span><div class="small grow">${x[1]}</div></div>`).join('')}${f.isToday ? '<div class="mt12"><button class="btn primary" data-act="quickAdd">+ Add something</button></div>' : ''}</div>${ringsRow(f)}`;
         f.ws.forEach((x, i) => { h += workoutCard(x, i); });
         if (f.sleep || f.heart) h += sleepCard(f);
         if (f.food) h += foodCard(f);
-        if (f.move || f.sp.length) h += moveCard(f.move ? f : Object.assign({}, f, { move: { steps: 0, burnt: 0, watch: '', base: null, avg: 0, max: 0, min: 0, app: '' } }));
+        if (f.sp.length || (f.move && (f.move.steps || f.move.burnt > 0 || f.move.avg || f.move.max || window.__steps172 === false))) h += moveCard(f.move ? f : Object.assign({}, f, { move: { steps: 0, burnt: 0, watch: '', base: null, avg: 0, max: 0, min: 0, app: '' } }));
         if (f.ready) h += readyCard(f);
         if (f.weight) h += weightCard(f);
         h += missing(f);
       }
-      h += `<button class="btn block di-all" data-act="diOpen">📊 All your days side by side</button></div>`;
+      h += `<button class="btn block di-all" data-act="diOpen">📊 All your days side by side</button>${srcLine('sleep', 'heart', 'kcal', 'macro')}</div>`;
       anim = false; slide = '';
       return h;
     },
@@ -835,6 +956,7 @@
     const days = daysBack(7), lanes = lanesOf(days, 3);
     if (!lanes.length) return '';
     const lbl = f => `${f.isToday ? 'Today' : dayLong(f.t0)}: ${gist(f)}`, line = rangeLine(days);
+    if (window.Graph172 && window.Graph172.on()) return window.Graph172.home(line || '');          // 1.72: one graph, as on Insights
     return `<div class="card di-home" id="diCard"><div class="row"><div class="grow"><div class="k2">Last 7 days</div></div><button class="linkish xs" data-act="diOpen">All insights ›</button></div>
       ${line ? `<div class="xs muted di-hline">${esc(line)}</div>` : ''}
       <div class="di-hl">${lanes.map(({ L, vals }) => `<div class="di-hrow"><button class="xs muted di-hk di-go" data-act="diPage" data-k="${L.k}" aria-label="${L.name}: open its page">${L.name}</button>${laneSvg(L, vals, days, -1, 30, laneLabel(L, vals, days))}</div>`).join('')}
@@ -869,12 +991,13 @@
     }
     return out;
   }
-  const zoneMark = k => { const z = zoneNow(k); return z ? ` <span class="di-zs di-zs-${z}" role="img" aria-label="${ZNAME[z]}">${ZIC[z]}</span>` : ''; };
+  const ZHEART = { rest: { s: 'Usual for you', w: 'Higher than usual' }, hrv: { s: 'Usual for you', w: 'Lower than usual' } };      // 1.36 (3)
+  const zoneMark = k => { const z = zoneNow(k); return z ? ` <span class="di-zs di-zs-${z}" role="img" aria-label="${(ZHEART[k] && ZHEART[k][z]) || ZNAME[z]}">${ZIC[z]}</span>` : ''; };
   // 1.33 (10): a chart's name opens the page it comes from
   const GO = { sleep: 'recovery', rest: 'recovery', hrv: 'recovery', ready: 'recovery', weight: 'body', train: 'history', eaten: 'calories', protein: 'calories', steps: 'calories', burnt: 'calories' };
   ACT.diPage = el => {          // (not diGo: that one scrolls a day's page to a card)
     const v = GO[el.dataset.k]; if (!v) return;
     if (v === 'history' || v === 'calories') { if (v === 'calories' && ACT.openCalories) ACT.openCalories(); else A.setRoot(v); } else A.go(v);
   };
-  window.Daily = { facts, words, gist, lanesOf, daysBack, LANES, homeCard, openDay, firstDay, usual, rangeStats, rangeWords, rangeLine, laneChart, openAt, zoneNow, zoneMark, zoneCounts, fresh: () => { zKept = null; } };
+  window.Daily = { zonesOf, zstat, slOk, needH, facts, words, gist, lanesOf, daysBack, LANES, homeCard, openDay, firstDay, usual, rangeStats, rangeWords, rangeLine, laneChart, openAt, zoneNow, zoneMark, zoneCounts, zoneKey: () => (CH() ? zoneKey() : ''), clean: CH, fresh: () => { zKept = null; } };
 })();

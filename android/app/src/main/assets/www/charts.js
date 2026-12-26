@@ -34,7 +34,7 @@
     // 1.35.1: a lane chart's point has no height of its own: the dot drawn for that day gives it
     let py = p[1];
     if (py == null && lane) { const c = [...svg.querySelectorAll('circle.di-dt')].find(c => Math.abs(+c.getAttribute('cx') - p[0]) < 0.6); if (c) py = +c.getAttribute('cy'); }
-    if (py == null) d.setAttribute('r', 0); else { d.setAttribute('r', 5); d.setAttribute('cx', p[0]); d.setAttribute('cy', py); }
+    if (py == null) d.setAttribute('r', 0); else { d.setAttribute('r', +svg.dataset.hr || 5); d.setAttribute('cx', p[0]); d.setAttribute('cy', py); }      // 1.66.1: a clean lane chart says how wide its ring is
     try { svg.dispatchEvent(new CustomEvent('chartread', { bubbles: true, detail: { i, p } })); } catch (e) { /* old WebView */ }
     // 1.35.1: a chart in a [data-read] box (the Recovery page's nights) marks the day with its band and says the value and the
     // day in the box's .rc-read line above the chart, in place of the label that floats over it
@@ -94,7 +94,10 @@
       if (ptsOf(svg).length < 2 || svg.dataset.hinted) return;
       svg.dataset.hinted = '1';
       const first = all[0] === svg;
-      if (first) svg.insertAdjacentHTML('afterend', '<p class="xs dim scrub-hint">☝ Slide a finger along a chart to read each value</p>');
+      // 1.66.1: under the chart's whole box. Put inside the box (.di-plot holds the numbers on the side, placed by the box's height)
+      // it made the box taller, so the numbers no longer stood beside their lines and the lowest one ran into the hint
+      const box = window.__ch1661 !== false && window.N166 && window.N166.on() ? svg.closest('.di-plot') : null;
+      if (first) (box || svg).insertAdjacentHTML('afterend', '<p class="xs dim scrub-hint">☝ Slide a finger along a chart to read each value</p>');
     });
   }
   const after0 = A.afterRender;

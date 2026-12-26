@@ -17,6 +17,7 @@
   const LADDER = {
     'knee-push-up': [15, 'push-up', 8], 'push-up': [15, 'decline-push-up', 8], 'decline-push-up': [15, 'archer-push-up', 5],
     'bench-dip': [15, 'dips-triceps', 6], 'inverted-row': [12, 'chin-up', 5], 'chin-up': [8, 'pull-up', 5],
+    'pike-push-up': [12, 'handstand-push-up', 3], 'pull-up': [12, 'archer-pull-up', 3],          // 1.49: the calisthenics ladder goes on
   };
   const trainerOn = () => !!D.settings.trainer;
   // ready: the best 3 working sets of the last workout each at the target ("about": one rep short of it is fine, once)
@@ -61,25 +62,38 @@
   };
 
   // ============================================================ matching names to the library (61 and 60)
-  const STOP = new Set(['the', 'a', 'an', 'with', 'on', 'and', 'of', 'to', 'for', 'in', 'x', 'each', 'side', 'sets', 'reps']);
+  const STOP = new Set(['the', 'a', 'an', 'with', 'on', 'and', 'of', 'to', 'for', 'in', 'x', 'each', 'sets', 'reps']);          // 1.48.1: "side" counts (side plank); "each side" goes in toks
   const SYN = [[/\bdbs?\b/g, 'dumbbell'], [/\bbbs?\b/g, 'barbell'], [/\bkbs?\b/g, 'kettlebell'], [/\bohp\b/g, 'overhead press'], [/\brdls?\b/g, 'romanian deadlift'],
     [/\bsldl\b/g, 'stiff leg deadlift'], [/\bpull ?ups?\b/g, 'pull up'], [/\bchin ?ups?\b/g, 'chin up'], [/\b(push|press) ?ups?\b/g, 'push up'], [/\bpull ?downs?\b/g, 'pulldown'],
     [/\bpush ?downs?\b/g, 'pushdown'], [/\b(lat|side|lateral) raises?\b/g, 'lateral raise'], [/\bfl(y|ye|yes|ys|ies)\b/g, 'fly'], [/\bext\b/g, 'extension'], [/\bskull ?crushers?\b/g, 'skull crusher'],
     [/\btris\b/g, 'triceps'], [/\bhammies\b/g, 'hamstring'], [/\bsit ?ups?\b/g, 'sit up'], [/\bdead ?lifts?\b/g, 'deadlift'], [/\bdips\b/g, 'dip'], [/\bcalves\b/g, 'calf'], [/\bbiceps? curls?\b/g, 'curl'], [/\btriceps? (pushdown|extension)/g, 'triceps $1']];
   const toks = s => {
-    let t = fold(s); for (const [re, to] of SYN) t = t.replace(re, to);
+    let t = fold(s).replace(/\b(each|per) side\b/g, ' '); for (const [re, to] of SYN) t = t.replace(re, to);
     return t.split(' ').filter(w => w && !STOP.has(w) && !/^\d+$/.test(w)).map(w => (w.length > 3 && /[^s]s$/.test(w) && !/(press|cross|abs|plus)$/.test(w) ? w.slice(0, -1) : w));
   };
   // words a library name adds that a program usually leaves out ("bench press" is the flat barbell one)
   const LOOSE = new Set(['barbell', 'flat', 'standing', 'back', 'grip', 'v', 'bar']);
   let seen = null;
+  // 1.48.1: a plain name means the usual version (a "deadlift" is the conventional one, a "lateral raise" the dumbbell one), unless the
+  // person's own workouts say they do another of the same; and a program that names the equipment never gets another one's
+  // ("dumbbell bench press" is not the barbell bench press: it becomes the person's own exercise)
+  const PLAIN = { 'deadlift': ['conventional-deadlift', 'sumo-deadlift', 'trap-bar-deadlift'], 'lateral raise': ['db-lateral-raise', 'cable-lateral-raise'],
+    'leg curl': ['lying-leg-curl', 'seated-leg-curl', 'standing-leg-curl'], 'hamstring curl': ['lying-leg-curl', 'seated-leg-curl', 'standing-leg-curl'],
+    'overhead tricep extension': ['overhead-db-ext', 'overhead-cable-ext'], 'tricep extension': ['overhead-db-ext', 'overhead-cable-ext'], 'overhead extension': ['overhead-db-ext', 'overhead-cable-ext'],
+    'curl': ['db-curl', 'ez-bar-curl', 'cable-bar-curl'], 'fly': ['db-fly', 'pec-deck', 'cable-fly-mid'], 'chest fly': ['db-fly', 'pec-deck', 'cable-fly-mid'],
+    'cable crossover': ['cable-fly-mid', 'cable-fly-high', 'cable-fly-low'], 'military press': ['barbell-ohp'], 'pulldown': ['lat-pulldown-wide', 'lat-pulldown-close', 'lat-pulldown-neutral'],
+    'dip': ['dips-triceps', 'dips-chest', 'bench-dip'], 'rope pushdown': ['triceps-pushdown'], 'tricep pushdown': ['triceps-pushdown', 'single-arm-pushdown'],
+    'barbell row': ['barbell-row', 'pendlay-row'], 'row': ['barbell-row', 'seated-cable-row', 'one-arm-db-row'], 'bent over row': ['barbell-row', 'pendlay-row'] };          // 1.49: not the new upright row
+  const EQUIP_W = { dumbbell: 'Dumbbell', barbell: 'Barbell', cable: 'Cable', machine: 'Machine', smith: 'Smith', kettlebell: 'Kettlebell' };
   const better = (k, b) => { for (let i = 0; i < k.length; i++) if (k[i] !== b[i]) return k[i] > b[i]; return false; };
   function matchEx(name, strict) {
     const q = toks(name); if (!q.length) return null;
     const qs = new Set(q), qk = q.join(' ');
     if (!seen) { seen = {}; D.sessions.forEach(s => s.items.forEach(it => { seen[it.ex] = (seen[it.ex] || 0) + 1; })); setTimeout(() => { seen = null; }, 0); }
     let best = null;
+    const eqQ = q.filter(w => EQUIP_W[w]);
     for (const e of S.allExercises()) {
+      if (eqQ.length && !String(e.id).startsWith('c-') && eqQ.some(w => e.equip !== EQUIP_W[w] && !fold(e.name + ' ' + (e.aka || []).join(' ')).split(' ').includes(w))) continue;
       let sc = 0;
       for (const nm of [e.name].concat(e.aka || [])) {
         const c = toks(nm); if (!c.length) continue;
@@ -92,6 +106,9 @@
       const k = [sc, seen[e.id] || 0, e.mine ? 1 : 0, -e.name.length];
       if (!best || better(k, best.k)) best = { e, k };
     }
+    if (best && best.k[0] >= 2) return best.e;                                    // the name itself, or one of its other names
+    const pl = PLAIN[qk] && PLAIN[qk].map(id => S.getEx(id)).filter(Boolean);
+    if (pl && pl.length) return pl.reduce((a, e) => ((seen[e.id] || 0) > (seen[a.id] || 0) ? e : a), pl[0]);
     return best ? best.e : null;
   }
   const title = s => String(s || '').trim().replace(/\s+/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase()).slice(0, 60);
@@ -135,13 +152,14 @@
       ${miss.length ? `<p class="xs dim mt8">Not in your library, so left out: ${esc(miss.join(', '))}.</p>` : ''}
       <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="closeSheet">Done</button><button class="btn primary grow" data-act="copyOpen" data-id="${esc(d.id)}">See the day</button></div>`);
   };
-  ACT.copyOpen = el => { A.closeSheet(); A.reset('days'); if (S.getDay(el.dataset.id)) A.go('day', { id: el.dataset.id }); };
+  ACT.copyOpen = el => { A.closeSheet(); A.reset(A.daysRoot()); if (S.getDay(el.dataset.id)) A.go('day', { id: el.dataset.id }); };
 
   // ============================================================ 61: a program from a photo or pasted text
   let prog = null;          // { busy, days: [{ name, on, items: [{ x, ex }] }], name, note }
+  const PGSTEP = ['Choose', 'Read', 'Check'];          // 1.62 (8): the steps joined by a line
   ACT.progImport = () => {
     prog = null;
-    A.openSheet(`<h2>Import a program</h2><p class="small muted">A gym whiteboard, a printed plan, a screenshot of a post, or the text of a program: the AI reads the days and their exercises, and GymDay finds each one in its library.</p>
+    A.openSheet(`<h2>Import a program</h2>${A.steps162 ? A.steps162('prog', 0, 3, PGSTEP) : ''}<p class="small muted">A gym whiteboard, a printed plan, a screenshot of a post, or the text of a program: the AI reads the days and their exercises, and GymDay finds each one in its library.</p>
       <div class="kc-ways mt8" style="grid-template-columns:repeat(3,1fr)"><button class="kc-way" data-act="progShot" data-cam="1"><span>📷</span>Photo</button><button class="kc-way" data-act="progShot"><span>🖼</span>Gallery</button><button class="kc-way" data-act="progPaste"><span>📋</span>Paste text</button></div>
       <p class="xs dim mt8">One AI read. Nothing changes until you look the days over and add them.</p><button class="btn block mt12" data-act="closeSheet">Cancel</button>`);
   };
@@ -150,13 +168,13 @@
     const pics = F && F.pickPhotos ? await F.pickPhotos({ max: cam ? 1 : 4, camera: cam, side: 1600 }) : [];
     if (pics && pics.length) progRead({ images: pics.map(p => p.big) });
   };
-  ACT.progPaste = () => A.openSheet(`<h2>Paste a program</h2><p class="small muted">Days, exercises, sets and reps, as they're written.</p>
+  ACT.progPaste = () => A.openSheet(`<h2>Paste a program</h2>${A.steps162 ? A.steps162('prog', 0, 3, PGSTEP) : ''}<p class="small muted">Days, exercises, sets and reps, as they're written.</p>
       <textarea class="input mt8" id="pgPaste" rows="10" maxlength="6000" style="height:auto;min-height:180px;line-height:1.4" placeholder="Day 1: Push&#10;Bench press 4×8&#10;Incline dumbbell press 3×10-12&#10;…"></textarea>
       <div class="row mt16"><button class="btn" data-act="progImport">Back</button><button class="btn primary grow" data-act="progPasteGo">Read it</button></div>`);
   ACT.progPasteGo = () => { const t = String(($('#pgPaste') || {}).value || '').trim(); if (t.length < 20) { toast('Paste the whole program first'); return; } progRead({ text: t }); };
   async function progRead(o) {
     const mine = prog = { busy: true };
-    paint(`<h2>Reading the program</h2><p class="small muted mt12" id="pgBusy"><span class="kc-spin"></span> ${o.text ? 'Reading what you pasted' : 'Reading the photo'}… about 15 seconds.</p>`, () => { if (prog === mine) prog = null; });
+    paint(`<h2>Reading the program</h2>${A.steps162 ? A.steps162('prog', 1, 3, PGSTEP) : ''}<div id="pgBusy">${A.aiWait(`${o.text ? 'Reading what you pasted' : 'Reading the photo'}… about 15 seconds.`)}</div>`, () => { if (prog === mine) prog = null; });
     let r = null, err = '';
     try {
       if (window.__programAi) r = await window.__programAi(o);                                       // tests
@@ -186,7 +204,7 @@
     const on = o.days.filter(d => d.on), nNew = new Set(on.flatMap(d => d.items.filter(i => !i.ex).map(i => fold(i.x.name)))).size;
     const rows = o.days.map((d, di) => `<div class="card pg-day ${d.on ? '' : 'off'}" style="background:var(--bg3)"><div class="row"><b class="grow">${esc(d.name)}</b><button class="btn sm" data-act="progDay" data-i="${di}">${d.on ? 'Leave out' : 'Add it'}</button></div>
       ${d.items.map(i => `<div class="xs mt4"><span class="muted">${esc(i.x.name)} · ${setsText(i.x)}</span> → ${i.ex ? `<b>${esc(i.ex.name)}</b>` : `<b>new:</b> ${esc(title(i.x.name))}`}</div>`).join('')}</div>`).join('');
-    paint(`<h2>${esc(o.name || 'Your program')}</h2><p class="small muted">${plural(o.days.length, 'day')} read. Each exercise is matched to the library; one that isn't there is added as your own.</p>
+    paint(`<h2>${esc(o.name || 'Your program')}</h2>${A.steps162 ? A.steps162('prog', 2, 3, PGSTEP) : ''}<p class="small muted">${plural(o.days.length, 'day')} read. Each exercise is matched to the library; one that isn't there is added as your own.</p>
       <div class="mt8">${rows}</div>${o.note ? `<p class="xs dim">${esc(o.note)}</p>` : ''}${window.Safety ? window.Safety.aiLink('Program read', o.days.map(d => d.name + ': ' + d.items.map(i => i.x.name).join(', ')).join(' | ')) : ''}
       <button class="btn primary block mt12" data-act="progAdd" ${on.length ? '' : 'disabled'}>${on.length ? `Add ${plural(on.length, 'day')}${nNew ? ` and ${plural(nNew, 'new exercise')}` : ''}` : 'Nothing to add'}</button>
       <button class="btn block mt8" data-act="closeSheet">Cancel</button>`, () => { if (prog === o) prog = null; });
@@ -212,7 +230,7 @@
       }
       if (items.length) { S.addDay(d.name, items); nd++; }
     }
-    prog = null; S.save(true); A.closeSheet(); A.reset('days');
+    prog = null; S.save(true); A.closeSheet(); A.reset(A.daysRoot());
     toast(`Added ${plural(nd, 'day')}${made.size ? ` and ${plural(made.size, 'new exercise')}` : ''}`);
   };
 
@@ -267,6 +285,7 @@
       <div class="bar mt8"><div style="width:${Math.round(m.prog * 100)}%"></div></div><button class="linkish xs mt8" data-act="openRecords">All milestones ›</button></div>`;
   }
   ACT.openRecords = () => A.go('records');
+  window.MilesCard = milesCard;          // 1.66: the new Records page puts it in itself
   if (VIEWS.records) {
     const r0 = VIEWS.records.html;
     VIEWS.records.html = function (p) { const h = r0.call(this, p), c = milesCard(), i = h.indexOf('<div class="card">'); return c && i >= 0 ? h.slice(0, i) + c + h.slice(i) : h; };

@@ -50,7 +50,7 @@
   let sd = null;            // { btn, row, sets, rows, si, from, to, x0, y0, sy0, y1, x, y, on, pid, t, raf, last, acc, moved, tops, hs, gap, dy }
   let sdDone = 0;           // the tap that ends a drag must not also open the set's label
   const sdCalm = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const numAt = el => (el && el.closest ? el.closest('#view .sx .sets .set-row > button.n[data-act="setKind"]') : null);
+  const numAt = el => (el && el.closest ? el.closest('#view .sx .sets .set-row > button.n[data-act="setKind"], #view .sx .sets .nset > button.n[data-act="setOpen"]') : null);
   const rowsOf = sets => [...sets.children].filter(c => c.classList && c.classList.contains('set-row'));
   // the screen the set can be carried in: under the workout's sticky top bar, above the bottom bar
   function sdTop() { const t = document.querySelector('#view .session-top'); if (t) { const r = t.getBoundingClientRect(); if (r.height > 0) return Math.max(0, r.bottom); } return 0; }
@@ -233,13 +233,14 @@
     const w = A.num(s.w), r = A.num(s.r); if (!(w > 0)) return '';
     const before = A.recordsFor(ex.id, cs.id), live = it.pr || (it.pr = {});
     const wasW = Math.max(before.w ? before.w.v : 0, live.w || 0);
-    if (before.w && w > wasW) { live.w = w; return say(`New record on ${ex.name}: ${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})`); }
+    if (before.w && w > wasW) { live.w = w; return say(`New record on ${ex.name}: ${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})`, { ex: ex.id, kind: 'Heaviest weight', text: `${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})` }); }
     if (!A.repsOn() || !A.okForE(s)) return '';
     const e = A.e1rm(w, r), wasE = Math.max(before.e ? before.e.v : 0, live.e || 0);
-    if (before.e && e > wasE + 0.01) { live.e = e; return say(`Strongest set yet on ${ex.name}: ${A.fmtW(w)} × ${r}`); }
+    if (before.e && e > wasE + 0.01) { live.e = e; return say(`Strongest set yet on ${ex.name}: ${A.fmtW(w)} × ${r}`, { ex: ex.id, kind: 'Strongest set', text: `${A.fmtW(w)} × ${r}` }); }
     return '';
   }
-  function say(msg) {
+  function say(msg, rec) {
+    if (rec && window.Anim166 && window.Anim166.record) { window.Anim166.record(rec); return msg; }          // 1.66: the bar loads up and lifts to the new weight
     window.toast('🏆 ' + msg); buzz(40);
     if (window.Motion && window.Motion.celebrate) window.Motion.celebrate();
     return msg;
@@ -250,14 +251,15 @@
     if (!s.done) { if (ask && ask.s === s) ask = null; return; }
     if (s.kind === 'f') s.eff = 0;
     // 1.35.2: asked once per exercise, under its last set (it was under every set)
-    const last = it.sets.every(x => x.done) || window.__calm === false;
+    // 1.69: with Trainer mode on it is asked under every working set again: the line "Next set" is worked out from the answer, and without the question it could only ever say "the same again"
+    const last = it.sets.every(x => x.done) || window.__calm === false || !!(window.Slim169 && window.Trainer && window.Trainer.on && window.Trainer.on());
     ask = effOn() && s.kind !== 'w' && s.eff == null && last ? { s } : (ask && ask.s === s ? ask : null);
     return recordNow(cs, it, s);
   }
   const after0 = A.afterRender; let lastView = '';
   A.afterRender = name => { if (after0) after0(name); if (name !== lastView) { lastView = name; if (name !== 'session') ask = null; } };
 
-  window.SettingsRows.push(() => (window.__calm === false ? sw('optEffort', effOn(), 'Ask how hard each set was', 'One tap after you tick a set: Easy, 2 more in me, 1 more or All out') : sw('optEffort', effOn(), 'Ask how hard an exercise was', 'One tap after its last set: Easy, 2 more in me, 1 more or All out'))
+  window.SettingsRows.push(() => (window.__calm === false ? sw('optEffort', effOn(), 'Ask how hard each set was', 'One tap after you tick a set: Easy, 2 more in me, 1 more or All out') : sw('optEffort', effOn(), 'Ask how hard an exercise was', `One tap after its last set${window.Slim169 ? ' (with Trainer mode on, after every set)' : ''}: Easy, 2 more in me, 1 more or All out`))
     + sw('optPrLive', st().prLive !== false, 'Record alert in the workout', 'Says so the moment a set beats your best')
     + sw('optSetAsk', st().setAsk !== false, 'Ask which kind of set when adding one', '+ Set asks: normal set, warm-up or drop set. Off: a normal set straight away'));
   document.addEventListener('change', e => {
@@ -290,7 +292,7 @@
     pad.addEventListener('pointerdown', e => { e.preventDefault(); });
     pad.addEventListener('click', e => { const c = e.target.closest('[data-v]'); if (c && cur) { buzz(4); put(c.dataset.v); fresh = true; paint(); return; } const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); });
   }
-  const rowOf = el => el.closest('.set-row');
+  const rowOf = el => el.closest('.set-row'), saveOf = row => row && row.querySelector('[data-act="setClose"]');          // 1.69: a ticked set that is being changed: the bright key saves it, as the button on its card does (it did nothing before)
   function show(el) {
     if (!pad) build();
     cur = el; buf = el.value || ''; fresh = true;
@@ -306,7 +308,8 @@
     pad.querySelector('.np-val').textContent = buf === '' ? '–' : buf;
     const step = cur.dataset.f === 'w' ? '' : '1';
     pad.querySelector('[data-k="dn"]').textContent = '− ' + step; pad.querySelector('[data-k="up"]').textContent = '+ ' + step;
-    pad.querySelector('[data-k="tick"]').textContent = row && row.classList.contains('done') ? 'Untick' : '✓ Tick';
+    const inHand = !!row && row.classList.contains('cur');          // 1.69: the same word as on the card of the set in hand, and only one "Done" on the screen
+    pad.querySelector('[data-k="tick"]').textContent = row && row.classList.contains('done') ? 'Untick' : saveOf(row) ? '✓ Save' : inHand ? '✓ Done' : '✓ Tick'; pad.querySelector('.np-x').textContent = inHand ? 'Close' : 'Done';
     chips();
   }
   // 1.33 (29): the numbers used lately for this exercise, one tap each: this workout's other sets, then the last workouts
@@ -337,13 +340,14 @@
     else if (k === '.') { const b = fresh ? '' : buf; fresh = false; if (!b.includes('.')) put((b || '0') + '.'); }
     else if (k === 'del') { fresh = false; put(buf.slice(0, -1)); }
     else if (k === 'up' || k === 'dn') {
-      const d = k === 'up' ? 1 : -1, row = rowOf(cur), stb = cur.dataset.f === 'w' && row ? row.querySelector(`.stb[data-d="${d}"]`) : null;
+      const d = k === 'up' ? 1 : -1, row = rowOf(cur), stb = cur.dataset.f === 'w' && row ? (row.querySelector(`.stb[data-d="${d}"]`) || { dataset: { si: cur.dataset.si, ri: cur.dataset.ri, d: String(d) } }) : null;
       if (stb) { ACT.wStep(stb); buf = cur.value; } else { const v = Math.max(0, (parseFloat(buf) || 0) + d); buf = String(v); cur.value = buf; cur.dispatchEvent(new Event('input', { bubbles: true })); }
       fresh = true; paint();
     }
     else if (k === 'next') { const all = $$('.sx.open .set-row input.num'), i = all.indexOf(cur); if (all[i + 1]) all[i + 1].focus(); else { cur.blur(); hide(); } }
     else if (k === 'tick') {
-      const row = rowOf(cur), ok = row && row.querySelector('.ok'), si = cur.dataset.si, ri = +cur.dataset.ri; if (!ok) return;
+      const row = rowOf(cur), sv = saveOf(row); if (sv) { sv.click(); return hide(); }
+      const ok = row && row.querySelector('.ok'), si = cur.dataset.si, ri = +cur.dataset.ri; if (!ok) return;
       const was = row.classList.contains('done');
       ok.click();                                                  // the block is redrawn: find the next set's first box in the new one
       const nxt = was ? null : $(`.set-row input.num[data-si="${si}"][data-ri="${ri + 1}"]`);
@@ -351,8 +355,8 @@
     }
     else if (k === 'close') { cur.blur(); hide(); }
   }
-  // Only GymDay's pad may show. v1.8 marked each box inputmode="none" before it could take the focus, but on the
-  // owner's OnePlus (Android 16) the phone's keyboard still opened under the pad. v1.8.2: while the pad is on, the
+  // Only GymDay's pad may show. v1.8 marked each box inputmode="none" before it could take the focus, but on a
+  // OnePlus (Android 16) the phone's keyboard still opened under the pad. v1.8.2: while the pad is on, the
   // boxes are also read-only, so the phone's keyboard has nothing it could type into (the pad fills them in itself),
   // and Android is asked to close its keyboard as the box takes the focus and twice more just after, in case it was
   // already open for another box or opens late. With the pad switched off the boxes are ordinary number boxes again.

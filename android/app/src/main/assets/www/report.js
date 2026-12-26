@@ -1,6 +1,7 @@
 /* GymDay 1.33 · a one-page report as a PDF (report.js): the last 7 or 30 days on one A4 page, for a coach, a doctor or
    parents. Workouts, sleep, food and protein, steps, readiness and body weight, with the safe and danger zones of the
-   Insights charts and two small bar charts. Made right here in the app: no internet, nothing sent anywhere.
+   Insights charts and two graphs (1.72: both sides named, round marks, each day's number, and the bars in the colours of the zones).
+   Made right here in the app: no internet, nothing sent anywhere.
    The PDF is written by hand in plain ASCII (the standard Helvetica fonts, characters outside ASCII as WinAnsi codes),
    so it passes through the phone's file saving and sharing as text. Settings → Backup & export, and Insights. */
 (function () {
@@ -63,9 +64,9 @@
     const Dl = window.Daily; if (!Dl || !Dl.daysBack) return null;
     const days = Dl.daysBack(n), r = Dl.rangeStats(days), Z = Dl.zoneCounts ? Dl.zoneCounts(days.map(f => f.t0)) : [];
     const C = window.Cloud, prof = C && C.signedIn && C.signedIn() && C.profile ? C.profile() : null;
-    const a = new Date(days[0].t0), b = new Date(days[days.length - 1].t0);
+    const a = new Date(days[0].t0), b = new Date(days[days.length - 1].t0), I7 = window.Ins167, nw = !!(window.Graph172 && window.Graph172.on() && I7 && Dl.lanesOf);          // nw: the graphs and the table of 1.72
     const fmt = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    const pg = page(); let y = 790; const L = 48, R = 547;
+    const pg = page(); let y = nw ? 784 : 790; const L = 48, R = 547;
     pg.rect(0, 812, 595, 30, BLUE);
     pg.text(L, 822, 'GymDay', 13, { bold: true, color: [255, 255, 255] });
     pg.text(R, 822, `Report: the last ${n} days`, 11, { align: 'right', color: [255, 255, 255] });
@@ -75,7 +76,7 @@
     // the numbers that matter, in four boxes
     const tiles = [
       ['Workouts', r.ws ? String(r.ws) : '–', r.ws ? `${hm(r.mins)} in all` : 'none logged'],
-      ['Sleep a night', r.nights ? hm(r.sleep) : '–', r.nights ? `${r.enough} of ${r.nights} night${r.nights === 1 ? '' : 's'} reached ${r.need} h` : 'not logged'],
+      ['Sleep a night', r.nights ? hm(r.sleep) : '–', r.nights ? (nw ? `enough on ${r.enough} of ${r.nights} night${r.nights === 1 ? '' : 's'}` : `${r.enough} of ${r.nights} night${r.nights === 1 ? '' : 's'} reached ${r.need} h`) : 'not logged'],
       ['Eaten a day', r.fd ? `${n0(r.kcal)} kcal` : '–', r.fd ? `on ${r.fd} day${r.fd === 1 ? '' : 's'} logged` : 'not logged'],
       ['Protein target', r.withP ? `${r.hitP} of ${r.withP}` : '–', r.withP ? 'days reached' : 'no target set'],
     ];
@@ -92,12 +93,37 @@
       days.forEach((f, i) => { if (n <= 7 || i % 5 === 0 || i === days.length - 1) { const d = new Date(f.t0); pg.text(x0 + slot * (i + 0.5), base - 10, n <= 7 ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] : String(d.getDate()), 7.5, { align: 'center', color: MUTED }); } });
       y = base - 24;
     };
+    // 1.72: the graphs of Insights, on paper
+    const ZC = { s: GREEN, w: AMBER, d: RED }, MONTHS = A.MONTHS_LONG, mo = d => MONTHS[d.getMonth()], span = `${a.getDate()}${a.getMonth() !== b.getMonth() ? ' ' + mo(a) : ''} to ${b.getDate()} ${mo(b)}`;
+    function graphs() {
+      const lanes = Dl.lanesOf(days);
+      [['sleep', 'Sleep each night', 'Hours slept', 'Night before', v => { const m = Math.round(v * 60); return n > 7 ? '' : `${Math.floor(m / 60)} h ${m % 60}`; }, v => `${Math.round(v * 100) / 100} h`, g => `You need ${g} h`],
+        ['eaten', 'Eaten each day', 'Calories eaten (kcal)', 'Day', v => (n > 7 ? '' : n0(v)), v => n0(v), g => `Target ${n0(g)} kcal`]].forEach(([k, title, yName, xName, say, tick, goalT]) => {
+        const x = lanes.find(l => l.L.k === k); if (!x) return; const { L: Ln, vals, z } = x, goal = Ln.goal ? Ln.goal(days) || 0 : 0, sc = I7.scaleOf(k, vals, goal || null, { zero: true, ints: k !== 'sleep' });
+        const H = 84, x0 = L + 42, w = R - x0, slot = w / vals.length, top = y - 30, base = top - H, Y = v => base + H * (v - sc.lo) / (sc.hi - sc.lo), AXC = [120, 134, 160];
+        pg.text(L, y, title, 13, { bold: true }); pg.text(L, y - 16, yName, 10, { color: MUTED });
+        if (goal) { const t = goalT(goal), wd = widthOf(t, 10, false); pg.text(R, y - 16, t, 10, { align: 'right', color: INK }); pg.line(R - wd - 32, y - 12.6, R - wd - 6, y - 12.6, INK, 1, true); }          // the dashed line's name, where no bar can be in its way
+        if (Ln.soFar && vals.some((v, i) => v != null && days[i].isToday)) { const wd = widthOf('Today, so far', 10, false), xr = R - (goal ? widthOf(goalT(goal), 10, false) + 50 : 0); pg.text(xr, y - 16, 'Today, so far', 10, { align: 'right', color: INK }); pg.rect(xr - wd - 13, y - 16.2, 8, 8, BLUE); }
+        sc.marks.forEach(v => { pg.line(x0, Y(v), R, Y(v), LINE, 0.5); pg.line(x0 - 4, Y(v), x0, Y(v), AXC, 0.8); pg.text(x0 - 7, Y(v) - 3.4, tick(v), 10, { align: 'right', color: MUTED }); });
+        vals.forEach((v, i) => { if (!(v > 0)) return; const s = z ? Dl.zstat(Ln, z, days[i], v) : ''; pg.rect(x0 + slot * i + slot * 0.2, base, Math.max(1.4, slot * 0.6), Y(v) - base, ZC[s] || BLUE); });
+        if (goal) pg.line(x0, Y(goal), R, Y(goal), INK, 1, true); pg.line(x0, base, x0, top + 6, AXC, 0.8); pg.line(x0, base, R, base, AXC, 0.8);
+        days.forEach((f, i) => { const d = new Date(f.t0), cx = x0 + slot * (i + 0.5); if (n <= 7) { pg.text(cx, base - 12, `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${d.getDate()}`, 10, { align: 'center', color: MUTED }); pg.text(cx, base - 25, vals[i] == null ? '–' : say(vals[i]), 10.5, { align: 'center', bold: true }); } else if ((days.length - 1 - i) % 5 === 0) pg.text(cx, base - 12, String(d.getDate()), 10, { align: 'center', color: MUTED }); });
+        const yx = base - (n <= 7 ? 38 : 25); pg.text(x0 + w / 2, yx, `${xName} (${span})`, 10, { align: 'center', color: MUTED }); y = yx - 22;
+      });
+    }
+    function table() {
+      const C1 = L + 74, C2 = L + 250, C3 = L + 392, word = { sleep: 'nights' }, head = (x, t, c) => { pg.rect(x, y - 0.5, 8, 8, c); pg.text(x + 12, y, t, 10.5, { bold: true }); };
+      pg.text(L, y, 'Each day', 10.5, { bold: true }); head(C1, 'Safe zone', GREEN); head(C2, 'Needs improvement', AMBER); head(C3, 'Danger zone', RED); y -= 6; pg.line(L, y, R, y, LINE, 0.6); y -= 13;
+      const put = (x, a, t, room) => { const wd = pg.text(x, y, a, 10, { bold: true }); if (t) pg.text(x + wd + 5, y, t, 10, { color: MUTED, max: room - wd - 5 }); };
+      Z.forEach(q => { pg.text(L, y, q.name, 10); put(C1, `${q.s} of ${q.n} ${word[q.k] || 'days'}`, q.sTxt, C2 - C1 - 8); put(C2, String(q.w || 0), q.wTxt, C3 - C2 - 8); put(C3, String(q.d || 0), q.dTxt, R - C3); y -= 14; }); y -= 10;
+    }
     const sl = days.map(f => (f.sleep ? f.sleep.min / 60 : null)), need = r.need;
-    if (sl.some(v => v != null)) chart('Sleep each night', sl, need, v => (v ? `${Math.round(v)} h` : '0'), v => (v < need - 0.25 ? RED : BLUE), `you need ${need} h`);
+    if (nw) graphs(); else if (sl.some(v => v != null)) chart('Sleep each night', sl, need, v => (v ? `${Math.round(v)} h` : '0'), v => (v < need - 0.25 ? RED : BLUE), `you need ${need} h`);
     const ea = days.map(f => (f.food ? f.food.eaten : null)), tg = days.reduce((a, f) => (f.food && f.food.target ? f.food.target : a), 0);
-    if (ea.some(v => v != null)) chart('Eaten each day', ea, tg, v => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : n0(v)), () => GREEN, tg ? `target ${n0(tg)} kcal` : '');
+    if (!nw && ea.some(v => v != null)) chart('Eaten each day', ea, tg, v => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : n0(v)), () => GREEN, tg ? `target ${n0(tg)} kcal` : '');
+    if (nw && Z.length) table();
     // safe and danger zones
-    if (Z.length) {
+    if (!nw && Z.length) {
       pg.text(L, y, 'Safe zone, needs improvement, danger zone', 12, { bold: true }); y -= 16;      // 1.35: three steps
       const word = { sleep: 'nights', eaten: 'days', protein: 'days', ready: 'days' };
       Z.forEach(z => { pg.text(L, y, z.name, 10); pg.text(L + 120, y, `safe (${z.sTxt}): ${z.s} of ${z.n} ${word[z.k]}`, 10, { color: GREEN, max: 170 }); pg.text(L + 295, y, `needs improvement: ${z.w || 0}`, 10, { color: z.w ? AMBER : MUTED, max: 110 }); pg.text(L + 410, y, z.d ? `danger (${z.dTxt}): ${z.d}` : 'danger: none', 10, { color: z.d ? RED : MUTED, max: R - L - 410 }); y -= 14; });
@@ -121,8 +147,9 @@
     else if (r.wt.length === 1) more.push(`Body weight ${A.fmtW(r.wt[0].weight.kg)} kg.`);
     if (more.length) { pg.text(L, y, 'Also', 12, { bold: true }); y -= 16; more.forEach(t => { pg.text(L, y, t, 10, { max: R - L }); y -= 14; }); }
     pg.line(L, 54, R, 54, LINE, 0.5);
-    pg.text(L, 40, 'Made with GymDay from what was logged in the app. Zones: National Sleep Foundation (2015) and ICMR-NIN 2020.', 7.5, { color: MUTED });
-    pg.text(L, 30, 'GymDay is not a doctor: ask one about anything that worries you.', 7.5, { color: MUTED });
+    if (nw) { pg.text(L, 42, 'Zones: National Sleep Foundation 2015 and US CDC (cdc.gov/sleep), ICMR-NIN 2020 (nin.res.in).', 8, { color: MUTED, max: R - L }); pg.text(L, 31, 'Made with GymDay from what was logged in the app. GymDay is not a doctor: ask one about anything that worries you.', 8, { color: MUTED, max: R - L }); }
+    else { pg.text(L, 40, 'Made with GymDay from what was logged in the app. Zones: National Sleep Foundation 2015 and US CDC (cdc.gov/sleep), ICMR-NIN 2020 (nin.res.in).', 7.5, { color: MUTED });
+    pg.text(L, 30, 'GymDay is not a doctor: ask one about anything that worries you.', 7.5, { color: MUTED }); }
     return pdfOf(pg, `GymDay report, the last ${n} days`);
   }
 

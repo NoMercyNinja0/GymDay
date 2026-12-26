@@ -39,7 +39,7 @@
       if (why) {
         const ex = S.getEx(it.ex), u = ex.track === 'time' ? 'min' : A.unit();
         A.openSheet(`<h2>Is this right?</h2><p class="odd-big">${ex.track === 'bw' ? '' : `${esc(A.fmtW(num(s.w)))} ${u}`}${A.repsOn() && ex.track !== 'time' && num(s.r) ? `${ex.track === 'bw' ? '' : ' × '}${esc(A.fmtW(num(s.r)))}${ex.track === 'bw' ? ' reps' : ''}` : ''}</p><p class="muted">${esc(ex.name)}: ${esc(why)}.</p>
-          <p class="small muted mt8">Ticking a set can move your Top set and records, so GymDay checks odd numbers first.</p>
+          <p class="small muted mt8">Ticking a set can move your heaviest and your records, so GymDay checks odd numbers first.</p>
           <div class="row mt16"><button class="btn grow" data-act="oddSetFix" data-si="${el.dataset.si}" data-ri="${el.dataset.ri}">Change it</button><button class="btn primary grow" data-act="oddSetYes" data-si="${el.dataset.si}" data-ri="${el.dataset.ri}">Yes, tick it</button></div>`);
         return;
       }
@@ -91,7 +91,8 @@
     };
   };
   guardWeight('bodyAdd', '#bodyIn'); guardWeight('kcWeighSave', '#kcWIn');
-  ACT.oddWYes = el => { okW = +el.dataset.v; const strip = el.closest('.odd'); if (strip) strip.remove(); ACT[el.dataset.n](); };
+  const WSAVE = new Set(['bodyAdd', 'kcWeighSave']);          // 1.62: only the two weight saves this question guards
+  ACT.oddWYes = el => { const n = el.dataset.n; if (!WSAVE.has(n) || typeof ACT[n] !== 'function') return; okW = +el.dataset.v; const strip = el.closest('.odd'); if (strip) strip.remove(); ACT[n](); };
   ACT.oddWFix = el => { const strip = el.closest('.odd'); if (strip) strip.remove(); const i = $(el.dataset.sel); if (i) { i.focus(); if (i.select) i.select(); } };
 
   // ---------------- an activity ----------------

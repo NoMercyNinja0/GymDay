@@ -142,7 +142,12 @@
     let row = b; while (row.parentElement && row.parentElement !== p) row = row.parentElement;
     if (row === b || row.querySelector('input, textarea, select, .kc-list, .list-item')) return;
     const kids = [...p.children].filter(c => c.offsetParent !== null && !c.classList.contains('handle'));
-    if (kids[kids.length - 1] === row) row.classList.add('stick133');
+    if (kids[kids.length - 1] === row) {
+      row.classList.add('stick133');
+      // 1.62: the room kept above the pinned row follows its real height (two lines of button text at big text are taller)
+      const set = () => p.style.setProperty('--stick-h', Math.ceil(row.getBoundingClientRect().height) + 'px');
+      set(); if (window.ResizeObserver) new ResizeObserver(set).observe(row);
+    }
   }
 
   // ---------------------------------------------------------------- (32) what you typed is kept if a sheet is closed by mistake
@@ -165,16 +170,22 @@
       const h = p.querySelector('h2'); if (h) h.insertAdjacentElement('afterend', n); else p.prepend(n); }
   }
   let dT = 0;
+  const keepNow = c => {
+    const vals = {}; let changed = false; fields(c.el).forEach(i => { vals[i.id] = i.value; if (i.value !== c.base[i.id]) changed = true; });
+    if (changed) DR()[c.sig] = { base: c.base, vals, t: Date.now() }; else delete DR()[c.sig];
+    const ks = Object.keys(DR()); if (ks.length > 12) ks.sort((a, b) => DR()[a].t - DR()[b].t).slice(0, ks.length - 12).forEach(k => delete DR()[k]);
+  };
   document.addEventListener('input', e => {
     if (!cur || !e.target.closest || !cur.el.contains(e.target) || !e.target.id || !fields(cur.el).includes(e.target)) return;
+    // 1.42 (67): kept the moment it is typed (closed straight after typing, it was lost); only saving it to the phone waits
+    if (window.__calm !== false) { keepNow(cur); clearTimeout(dT); dT = setTimeout(() => S.saveMeta(), 350); return; }
     clearTimeout(dT); dT = setTimeout(() => {
       if (!cur || !cur.el.isConnected) return;
-      const vals = {}; let changed = false; fields(cur.el).forEach(i => { vals[i.id] = i.value; if (i.value !== cur.base[i.id]) changed = true; });
-      if (changed) DR()[cur.sig] = { base: cur.base, vals, t: Date.now() }; else delete DR()[cur.sig];
-      const ks = Object.keys(DR()); if (ks.length > 12) ks.sort((a, b) => DR()[a].t - DR()[b].t).slice(0, ks.length - 12).forEach(k => delete DR()[k]);
-      S.saveMeta();
+      keepNow(cur); S.saveMeta();
     }, 350);
   }, true);
+  // 1.71.2: what was typed here is used now, without the main button (words said into the box go straight on): it doesn't come back next time
+  A.draftDone = () => { clearTimeout(dT); if (cur && DR()[cur.sig]) { delete DR()[cur.sig]; S.saveMeta(); } };
   // saving (the main button) means the draft is done; if the sheet is still there afterwards (a check failed), it is kept again
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('#sheet .btn.primary'); if (!b || !cur) return;
@@ -228,4 +239,7 @@
 
   // ---------------------------------------------------------------- (31) while waiting: grey placeholder rows that shimmer, not a blank
   A.skel = (n, cls) => `<div class="skel133${cls ? ' ' + cls : ''}" aria-busy="true" aria-label="Loading">${Array.from({ length: n || 3 }, (_, i) => `<div class="skel-row"><span class="skel-dot"></span><span class="skel-line" style="width:${[72, 54, 64, 48][i % 4]}%"></span></div>`).join('')}</div>`;
+  // 1.62: while the AI reads something (a photo, a label, a screenshot, the web): what is happening in words, with the small print
+  // under it, and grey shapes where the answer will come, instead of a spinner. `text` and `sub` are written by the app (already escaped).
+  A.aiWait = (text, sub) => window.__new166 !== false ? `<div class="aiw aiw166" role="status" aria-live="polite"><span class="orb166" aria-hidden="true"><i></i><i></i><i></i></span><div><div class="aiw-t">${text}</div>${sub ? `<div class="xs dim mt4">${sub}</div>` : ''}</div></div>` : `<div class="aiw" role="status" aria-live="polite"><div class="aiw-t">${text}</div>${sub ? `<div class="xs dim mt4">${sub}</div>` : ''}${A.skel(2)}</div>`;
 })();

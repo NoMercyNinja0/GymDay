@@ -24,18 +24,52 @@
     for (const e of D.food || []) if (e.t >= a && e.t < b && !e.sp) food.add(key(e.t));
     return { gym, food };
   }
-  function heatCard(y) {
+  // 1.66.1: the year as small months, the way
+  // a calendar is read, one thing marked at a time. A filled dot is a day trained; "Food" above it shows the days with food logged
+  // instead. The months start with the first one that has anything in it, so someone who began in November sees two months, large,
+  // not ten empty ones. A month opens its own page. window.__ch1661 = false: the squares from before.
+  const CH = () => window.__ch1661 !== false && !!(window.N166 && window.N166.on());
+  let heatMode = 'gym';
+  function heatCard2(y) {
     const { gym, food } = daySets(y); if (!gym.size && !food.size) return '';
-    const now = Date.now(), CELL = 10, STEP = 12, LEFT = 14, TOP = 14, W = LEFT + 27 * STEP, H = TOP + 7 * STEP;
+    const now = new Date(), thisY = y === now.getFullYear(), today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const mode = (heatMode === 'food' && food.size) || !gym.size ? 'food' : 'gym', set = mode === 'food' ? food : gym;
+    const first = [...gym, ...food].sort()[0], m0 = +first.slice(5, 7) - 1, m1 = thisY ? now.getMonth() : 11, months = [];
+    for (let m = m0; m <= m1; m++) months.push(m);
+    // two months stand large side by side, up to six in threes, a longer year in fours (in threes on a narrow phone or with large text,
+    // where four would leave no room for a month's name beside its count)
+    const fs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs')) || 1, tight = (window.innerWidth || 393) < 350 || fs > 1.12;
+    const cols = months.length <= 2 ? 2 : months.length <= 6 || tight ? 3 : 4, P = 10, R = 3.7;
+    const block = m => {
+      const d1 = new Date(y, m, 1), nd = new Date(y, m + 1, 0).getDate(), off = (d1.getDay() + 6) % 7; let dots = '', n = 0;
+      for (let d = 1; d <= nd; d++) {
+        const i = off + d - 1, t = new Date(y, m, d).getTime(), on = set.has(key(t)); if (on) n++;
+        dots += `<circle cx="${(i % 7) * P + P / 2}" cy="${Math.floor(i / 7) * P + P / 2}" r="${R}" class="${t > today0 ? 'cy-f' : on ? 'cy-on' : 'cy-0'}${t === today0 ? ' cy-now' : ''}"/>`;
+      }
+      const name = MON(m), what = mode === 'food' ? `food logged on ${plural(n, 'day')}` : `trained on ${plural(n, 'day')}`;
+      return `<button class="cy-m" data-act="recapAt" data-y="${y}" data-m="${m}" aria-label="${name}: ${what}. Open ${name}"><span class="cy-mn"><b>${cols > 2 ? name.slice(0, 3) : name}</b><span>${n || ''}</span></span><svg viewBox="0 0 ${7 * P} ${6 * P}" aria-hidden="true" focusable="false">${dots}</svg></button>`;
+    };
+    const both = [...gym].filter(k => food.has(k)).length, fd = new Date(+first.slice(0, 4), m0, +first.slice(8, 10));
+    const sub = months.length === 12 ? `Every day of ${y}` : `${thisY ? 'Since' : 'From'} ${fd.getDate()} ${MON(m0)}${thisY ? '' : ' ' + y}`;
+    return `<div class="card cy cy-${mode}" id="heatCard"><div class="cy-h"><div class="grow"><h3>${mode === 'food' ? 'Days with food logged' : 'Days you trained'}</h3><div class="cy-sub">${sub}</div></div>
+      ${gym.size && food.size ? `<div class="chips cy-sw">${[['gym', 'Workouts'], ['food', 'Food']].map(x => `<button class="chip ${mode === x[0] ? 'on' : ''}" data-act="yearDays" data-k="${x[0]}" aria-pressed="${mode === x[0]}">${x[1]}</button>`).join('')}</div>` : ''}</div>
+      <div class="cy-g cy-c${cols}">${months.map(block).join('')}</div>
+      <p class="small cy-say" id="heatSay"><b>${gym.size}</b> ${gym.size === 1 ? 'day' : 'days'} trained${food.size ? ` · <b>${food.size}</b> with food logged · <b>${both}</b> with both` : ''}</p></div>`;
+  }
+  ACT.yearDays = el => { const k = el.dataset.k === 'food' ? 'food' : 'gym'; if (k === heatMode) return; heatMode = k; A.rerender(); };
+  function heatCard(y) {
+    if (CH()) return heatCard2(y);
+    const { gym, food } = daySets(y); if (!gym.size && !food.size) return '';
+    const now = Date.now(), CELL = 10, STEP = 12, LEFT = 14, TOP = 19, W = LEFT + 27 * STEP, H = TOP + 7 * STEP;          // 1.36 (20): room for 12 px months (were 8 px)
     const half = m0 => {
       const first = new Date(y, m0, 1), last = new Date(y, m0 + 6, 0), start = new Date(first); start.setDate(first.getDate() - ((first.getDay() + 6) % 7));      // the Monday on or before the 1st
       let cells = '', labels = '';
       for (const d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
         const col = Math.floor(Math.round((d - start) / DAY) / 7), row = (d.getDay() + 6) % 7, k = key(d.getTime()), g = gym.has(k), f = food.has(k), x = LEFT + col * STEP, yy = TOP + row * STEP;
         cells += `<rect x="${x}" y="${yy}" width="${CELL}" height="${CELL}" rx="2.5" class="${d.getTime() > now ? 'hm-f' : g ? 'hm-g' : 'hm-0'}"/>` + (f ? `<circle cx="${x + CELL / 2}" cy="${yy + CELL / 2}" r="2" class="hm-d${g ? ' on' : ''}"/>` : '');
-        if (d.getDate() === 1) labels += `<text x="${x}" y="9" class="hm-t">${MON(d.getMonth()).slice(0, 3)}</text>`;
+        if (d.getDate() === 1) labels += `<text x="${x}" y="13" class="hm-t">${MON(d.getMonth()).slice(0, 3)}</text>`;
       }
-      return `<svg viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true" focusable="false">${labels}<text x="0" y="${TOP + 8}" class="hm-t">M</text><text x="0" y="${TOP + 3 * STEP + 8}" class="hm-t">T</text><text x="0" y="${TOP + 6 * STEP + 8}" class="hm-t">S</text>${cells}</svg>`;
+      return `<svg viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true" focusable="false">${labels}<text x="0" y="${TOP + 9}" class="hm-t">M</text><text x="0" y="${TOP + 3 * STEP + 9}" class="hm-t">T</text><text x="0" y="${TOP + 6 * STEP + 9}" class="hm-t">S</text>${cells}</svg>`;
     };
     const both = [...gym].filter(k => food.has(k)).length;
     const say = `Trained on ${plural(gym.size, 'day')}${food.size ? `, food logged on ${plural(food.size, 'day')}, both on ${both}` : ''}`;
@@ -57,7 +91,7 @@
   function stats(a, b) {
     const C = window.Calories, P = window.Progress, end = Math.min(b, Date.now()), ss = D.sessions.filter(s => s.start >= a && s.start < b);
     let ms = 0, sets = 0, vol = 0;
-    for (const s of ss) { ms += S.gymMs(s); for (const it of s.items) { if (it.skipped) continue; const done = it.sets.filter(x => x.done), ex = S.getEx(it.ex); sets += done.length; if (ex && ex.track !== 'time') vol += done.reduce((t, x) => t + num(x.w) * num(x.r), 0); } }
+    for (const s of ss) { ms += S.gymMs(s); for (const it of s.items) { if (it.skipped) continue; const done = it.sets.filter(x => x.done), ex = S.getEx(it.ex); sets += done.length; if (ex && ex.track !== 'time') vol += done.reduce((t, x) => t + S.volOf(ex, x, s.start), 0); } }
     const stepsOf = {}; (D.acts || []).forEach(x => { if (x && x.d && x.steps > 0) stepsOf[x.d] = x.steps; });
     let fd = 0, kcal = 0, prot = 0, sn = 0, sleep = 0, stn = 0, steps = 0;
     const food = !!(C && C.on && C.on() && C.dayOf);
@@ -80,7 +114,7 @@
     return { cur, days, pm, py, now: stats(a1, b1), was: stats(a0, b0) };
   }
   function vsCard(y, m) {
-    const v = versus(y, m), n = v.now, w = v.was, kgU = A.unit() === 'lb' ? 2.20462 : 1;
+    const v = versus(y, m), n = v.now, w = v.was, kgU = A.unit() === 'lb' && window.__v1651 === false ? 2.20462 : 1;          // 1.65.1: the body log is already in the unit set (1.55): no second conversion
     const rows = [];
     // [label, this, last, the two numbers for the arrow (null = no arrow), more is better]
     const add = (label, a, b, x, z, up) => { if (a == null && b == null) return; rows.push({ label, a: a == null ? '–' : a, b: b == null ? '–' : b, x, z, up }); };
@@ -156,7 +190,7 @@
     g.textAlign = 'left'; let y = 690;
     const badge = (text, fill, ink) => { box(72, y - 8, Wd - 144, 96, 24, fill); g.fillStyle = ink; g.fillText(fit(text, 44, 800, Wd - 208), 104, y + 56); y += 124; };
     if (f.streak > 1) badge(`🔥  ${f.streak} weeks in a row`, '#2A1A0A', '#FFB454');
-    if (withKg && f.kg != null && Math.abs(f.kg) >= 0.05) { const u = A.unit() === 'lb' ? 2.20462 : 1, d = Math.round(Math.abs(f.kg) * u * 10) / 10; badge(`⚖  Body weight ${f.kg > 0 ? 'up' : 'down'} ${A.fmtW(d)} ${A.unit()}`, '#0C2038', '#22E3FF'); }
+    if (withKg && f.kg != null && Math.abs(f.kg) >= 0.05) { const u = A.unit() === 'lb' && window.__v1651 === false ? 2.20462 : 1, d = Math.round(Math.abs(f.kg) * u * 10) / 10; badge(`⚖  Body weight ${f.kg > 0 ? 'up' : 'down'} ${A.fmtW(d)} ${A.unit()}`, '#0C2038', '#22E3FF'); }
     if (f.ups.length) {
       g.fillStyle = '#8C9BB6'; g.font = F(34, 700); g.fillText('LIFTS THAT WENT UP', 72, y + 30); y += 62;
       const room = Math.max(1, Math.floor((Hd - 130 - y) / 82)), show = f.ups.slice(0, f.ups.length > room ? room - 1 : room);

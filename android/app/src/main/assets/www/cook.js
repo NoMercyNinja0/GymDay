@@ -62,14 +62,91 @@
   const dishKey = name => String(name || '').toLowerCase().replace(/[(,].*$/, '').replace(/\d+(\.\d+)?/g, ' ').replace(/[^a-z ]+/g, ' ').replace(/\b(cup|cups|katori|bowl|plate|pieces?|slices?|g|ml|small|large|medium|half|one|two|three)\b/g, ' ').replace(/\s+/g, ' ').trim();
   const lastFor = name => { const L = st().ckLast || {}; return L[dishKey(name)] || null; };
 
+  // 1.40 (65): Estimate is worked out, not just the AI's guess (new ways): (1) what you said for this dish before, for this amount;
+  // (2) what you put in dishes of its kind (from 2 answers), or your usual amount compared with a usual recipe (from 3 answers),
+  // with the oil, milk or sugar you use most; (3) a usual Indian home recipe's amount for the dish's kind and size, at your home oil
+  // and salt (Food → your cooking); (4) else the AI's guess, kept to sensible amounts for the dish's size
+  const NWk = () => window.__calm !== false;
+  const r2 = v => Math.round(v * 100) / 100;
+  const FAM = [
+    ['bev', /\b(tea|chai|coffee|latte|cappuccino|espresso|milk|shake|milkshake|smoothie|lassi|juice|lemonade|nimbu|sharbat|horlicks|bournvita|boost|badam milk)\b/],
+    ['sweet', /\b(kheer|payasam|payesh|halwa|kesari|sheera|ladoo|laddu|burfi|barfi|jamun|sweet|pudding|custard|cake|dessert|rabri|basundi)\b/],
+    ['deep', /\b(pakora|pakoda|bajji|bhajji|bonda|vada|vadai|samosa|puri|poori|bhatura|kachori|fritters?|chips|fries|deep fried|fried chicken|65|555|manchurian|cutlet|nuggets?|murukku)\b/],
+    ['egg', /\b(omelette|omelet|omlet|bhurji|scrambled|poached|sunny side|fried eggs?|boiled eggs?|half boil|full boil)\b/],
+    ['dryfry', /\b(fry|varuval|roast|sukka|chukka|tawa|poriyal|thoran|stir|saute|bhuna|dry|tikka|kebab|kabab|tandoori|grilled|pepper chicken|chilli)\b/],
+    ['rasam', /\b(rasam|saaru|charu|soup|shorba)\b/],
+    ['dal', /\b(dal|daal|dhal|sambar|sambhar|kadhi|tadka|tarka|pappu|kootu)\b/],
+    ['bread', /\b(chapati|chapathi|roti|phulka|paratha|parantha|parotta|kulcha|naan|thepla|dosa|dosai|uttapam|uthappam|pesarattu|adai|appam|chilla|cheela|pancakes?|toast|sandwich|burger|wrap|roll|frankie)\b/],
+    ['rice', /\b(rice|biryani|biriyani|pulao|pulav|khichdi|pongal|upma|uppuma|poha|aval|bisi bele|bath|chitranna|noodles|hakka|chow ?mein|pasta|macaroni|kothu)\b/],
+    ['curry', /\b(curry|gravy|masala|kurma|korma|kuzhambu|kulambu|kadai|kadhai|makhani|butter chicken|sabzi|sabji|subzi|bhaji|kofta|chole|chana|rajma|keema|kheema|stew|salna|chettinad|vindaloo|saag|palak|matar|aloo)\b/],
+    ['salad', /\b(salad|raita|chaat|chat|sprouts|kosambari|sundal)\b/],
+  ];
+  const famOf = name => { const n = String(name || '').toLowerCase(), f = FAM.find(([, re]) => re.test(n)); return f ? f[0] : ''; };
+  // a usual home recipe, in 100 g of the dish: fat, salt and sugar in g, milk in ml, sauce and cream in g
+  const USUAL = {
+    bev: { fat: 0, salt: 0, sugar: 2.8 }, sweet: { fat: 6, salt: 0.05, sugar: 15, milk: 60 }, deep: { fat: 10, salt: 0.8 },
+    egg: { fat: 7, salt: 0.6, milk: 10 }, dryfry: { fat: 6, salt: 0.9 }, rasam: { fat: 1, salt: 0.7 }, dal: { fat: 2.5, salt: 0.8, sugar: 0.5 },
+    curry: { fat: 5, salt: 0.8, sugar: 0.5, cream: 3 }, rice: { fat: 3.5, salt: 0.6 }, bread: { fat: 4, salt: 0.5 },
+    salad: { fat: 2, salt: 0.4, sauce: 6 }, '': { fat: 4, salt: 0.6 },
+  };
+  const BEV_MILK = [[/\b(coffee|latte|cappuccino|badam milk)\b/, 60], [/\b(tea|chai)\b/, 30], [/\b(shake|milkshake|smoothie|horlicks|bournvita|boost)\b/, 80]];
+  const KEEP = { pepper: [0.03, 0.5], sauce: [0.5, 15], cheese: [1, 25], cream: [0.5, 12], sugar: [0.2, 25], milk: [3, 95], fat: [0.3, 15], salt: [0.05, 1.5] };
+  const OIL_F = { less: 0.6, usual: 1, more: 1.5 }, SALT_F = { none: 0, less: 0.7, usual: 1, more: 1.6 };
+  const usualOf = (k, fam, name) => {
+    if (k === 'pepper') return 0.15;
+    if (k === 'milk' && fam === 'bev') { const m = BEV_MILK.find(([re]) => re.test(String(name || '').toLowerCase())); return m ? m[1] * 1.03 : null; }
+    const u = (USUAL[fam] || USUAL[''])[k];
+    return u == null ? null : K[k].ml ? u * 1.03 : u;
+  };
+  const med = v => { const s = v.slice().sort((p, q) => p - q); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+  // what you put in, in g in 100 g of a dish: dishes of the same kind (2 answers), else your usual amount compared with a usual recipe (3)
+  function habit(k, fam, name) {
+    const L = st().ckLast || {}, same = [], rel = [];
+    for (const [key, ans] of Object.entries(L)) {
+      const a = ans && ans[k]; if (!a || !(a.dg > 0) || !(a.g >= 0)) continue;
+      const per = a.g / a.dg * 100, f2 = famOf(key), u = usualOf(k, f2, key);
+      if (f2 === fam) same.push(per);
+      if (u > 0) rel.push(per / u);
+    }
+    if (same.length >= 2) return med(same);
+    const u = usualOf(k, fam, name);
+    return rel.length >= 3 && u > 0 ? med(rel) * u : null;
+  }
+  // the type you use most for a kind (2 answers or more): your oil, your milk
+  function typeHabit(k, fallback) {
+    const L = st().ckLast || {}, n = {};
+    for (const ans of Object.values(L)) { const a = ans && ans[k]; if (a && a.g > 0 && a.t) n[a.t] = (n[a.t] || 0) + 1; }
+    const best = Object.entries(n).sort((p, q) => q[1] - p[1])[0];
+    return best && best[1] >= 2 && (T[k] || []).some(x => x[0] === best[0]) ? best[0] : fallback;
+  }
+  const homeOilLv = () => (st().oil === 'more' || st().oil === 'less' ? st().oil : 'usual');
+  const homeSaltLv = () => { const v = st().salt; return v === 'none' || v === 'less' || v === 'more' ? v : 'usual'; };
+  function estOf(x, k) {
+    const h = x.hid.find(y => y.kind === k); if (!h) return null;
+    if (!NWk()) return { t: h.type, g: h.grams, why: 'ai' };
+    const dg = num(x.g), fam = famOf(x.name), l = (lastFor(x.name) || {})[k];
+    if (l && l.g >= 0) return { t: l.t || h.type, g: r2(l.dg > 0 && dg > 0 ? l.g * Math.min(2, Math.max(0.5, dg / l.dg)) : l.g), why: 'last' };
+    const dr = (k === 'milk' || k === 'sugar') && fam === 'bev' && dg > 0 && window.Food && window.Food.drinkShare ? window.Food.drinkShare(x.name, k) : null;
+    if (dr) return { t: (T[k] || []).some(y => y[0] === dr.t) ? dr.t : h.type, g: r2(dr.per * dg / 100), why: 'drink' };      // 1.41: your tea and coffee
+    const t = typeHabit(k, h.type);
+    if (!(dg > 0)) return { t, g: h.grams, why: 'ai' };
+    const per = habit(k, fam, x.name);
+    if (per != null) return { t, g: r2(per * dg / 100), why: 'yours' };
+    const u = usualOf(k, fam, x.name);
+    if (u != null) return { t, g: r2(u * dg / 100 * (k === 'fat' ? OIL_F[homeOilLv()] : k === 'salt' ? SALT_F[homeSaltLv()] : 1)), why: 'usual' };
+    const [lo, hi] = KEEP[k] || [0, 1e9];
+    return { t, g: r2(Math.min(hi * dg / 100, Math.max(lo * dg / 100, h.grams))), why: 'ai' };
+  }
+  const WHY = { drink: 'your tea and coffee (Food → About me)', last: 'what you said last time, for this amount', yours: 'what you usually put in', usual: 'a usual home recipe for this size, at your oil and salt', ai: 'the AI’s guess' };
+
   // ---------------- the state of one dish: x.hid (the AI's list), x.ca (the answers: kind → { t, g, w: 's' said, 'e' estimate, 'p' last time })
   function prefill(x) {
     if (x.ca) return;
     const last = lastFor(x.name), ca = {};
-    for (const h of x.hid) if (last && last[h.kind]) ca[h.kind] = { t: last[h.kind].t, g: last[h.kind].g, w: 'p' };
+    for (const h of x.hid) if (last && last[h.kind]) { const l = last[h.kind], dg = num(x.g); ca[h.kind] = { t: l.t, g: NWk() && l.dg > 0 && dg > 0 ? r2(l.g * Math.min(2, Math.max(0.5, dg / l.dg))) : l.g, w: 'p' }; }      // 1.40: for this amount
     x.ca = ca;
   }
-  const answerOf = (x, k) => { const a = x.ca && x.ca[k], h = x.hid.find(y => y.kind === k); return a || (h ? { t: h.type, g: h.grams, w: 'x' } : null); };
+  const answerOf = (x, k) => { const a = x.ca && x.ca[k], h = x.hid.find(y => y.kind === k); if (a) return a; const e = h && estOf(x, k); return e ? { t: e.t, g: e.g, w: 'x' } : null; };
   const guessed = a => !a || a.w === 'e' || a.w === 'x';
   const leftOf = list => list.reduce((n, x) => n + x.hid.filter(h => !(x.ca && x.ca[h.kind])).length, 0);
   const leftText = n => `${n ? `${n} not answered yet: ${n === 1 ? 'it is' : 'they are'} counted as the estimate.` : 'All answered.'} Each is its own line in the meal, counted from GymDay’s food list.`;
@@ -92,8 +169,8 @@
     } else {
       r += `<div class="ck-chips">${amounts(k, a ? a.t : h.type).map(([w, g]) => chip('ckAmt', g, w.replace(/ · \d+ ml$/, ''), !open && !est && a.g > 0 && Math.abs(a.g - g) < 0.01)).join('')}${chip('ckAmt', 0, K[k].none, !open && !est && a.g === 0)}</div>`;
     }
-    const tw = typeOf(k, h.type)[1].replace(/ \(.*\)$/, '').toLowerCase();
-    r += `<div class="ck-chips">${chip('ckEst', 1, `Estimate · about ${words(k, h.type, h.grams)}${types.length > 1 ? ' ' + tw : ''}`, est)}</div></div>`;
+    const e = estOf(x, k) || { t: h.type, g: h.grams, why: 'ai' }, tw = typeOf(k, e.t)[1].replace(/ \(.*\)$/, '').toLowerCase();
+    r += `<div class="ck-chips">${chip('ckEst', 1, `Estimate · about ${words(k, e.t, e.g)}${types.length > 1 ? ' ' + tw : ''}`, est, NWk() ? ` title="${esc('From ' + WHY[e.why])}" aria-label="${esc(`Estimate: about ${words(k, e.t, e.g)}${types.length > 1 ? ' ' + tw : ''}, from ${WHY[e.why]}`)}"` : '')}</div>${NWk() && est ? `<p class="xs dim ck-why">From ${esc(WHY[e.why])}.</p>` : ''}</div>`;
     return r;
   }
   function sheet() {
@@ -118,7 +195,7 @@
       const l = { name: `${ty[1]} · ${guessed(a) ? 'about ' : ''}${words(k, a.t, a.g)} (in ${short})`.slice(0, 60), kcal: t ? Math.round(t.v.kcal) : 0, g: r1(a.g), ck: { of: x.lid, k, t: ty[0], w: guessed(a) ? 'e' : 's' } };
       for (const m of ['p', 'c', 'f', 'fib']) l[m] = t ? t.v[m] : 0;
       if (t) { l.fid = t.fid; l.tb = { name: t.name, k: Math.round(t.v.kcal) }; l.pk = 1; }
-      l.st = guessed(a) ? 'How it was made · the AI’s estimate' : 'How it was made · your answer';
+      l.st = guessed(a) ? (NWk() ? 'How it was made · estimated' : 'How it was made · the AI’s estimate') : 'How it was made · your answer';
       out.push(l);
     }
     return out;
@@ -131,7 +208,7 @@
       const at = shot.items.indexOf(x), ls = lines(x).map(l => Object.assign(l, { b: C && C.snap ? C.snap(l) : undefined }));
       shot.items.splice(at + 1, 0, ...ls);
       // remembered for this dish (only what the person said)
-      const said = {}; for (const [k, a] of Object.entries(x.ca || {})) if (a && !guessed(a)) said[k] = { t: a.t, g: a.g, w: 's' };
+      const said = {}; for (const [k, a] of Object.entries(x.ca || {})) if (a && !guessed(a)) { said[k] = { t: a.t, g: a.g, w: 's' }; if (num(x.g) > 0) said[k].dg = num(x.g); }      // 1.40: with the dish's grams
       if (Object.keys(said).length) {
         const L = st().ckLast = Object.assign({}, st().ckLast || {}), key = dishKey(x.name);
         if (key) { delete L[key]; L[key] = said; const ks = Object.keys(L); while (ks.length > 80) delete L[ks.shift()]; }
@@ -139,6 +216,8 @@
     }
     S.save(true);
   }
+  // 1.43 (69): after a meal photo, without the sheet: every dish counted with what was said last time for it, else the estimate
+  function auto(shot) { for (const x of dishes(shot)) { lidOf(x); prefill(x); } apply(shot); }
   function finish() {
     const c = cur; if (!c) return; cur = null;
     apply(c.shot); if (c.done) c.done();
@@ -157,7 +236,7 @@
     const g = a && a.g > 0 && !K[f.k].ml && !K[f.k].g ? a.g / unitG(f.k, a.t) * unitG(f.k, el.dataset.v) : a ? a.g : 0;
     f.x.ca[f.k] = { t: el.dataset.v, g: Math.round(g * 100) / 100, w: 's' }; redrawKeep(); };
   ACT.ckAmt = el => { const f = find(el); if (!f) return; const a = answerOf(f.x, f.k); f.x.ca[f.k] = { t: a ? a.t : (f.x.hid.find(y => y.kind === f.k) || {}).type, g: num(el.dataset.v), w: 's' }; redrawKeep(); };
-  ACT.ckEst = el => { const f = find(el); if (!f) return; const h = f.x.hid.find(y => y.kind === f.k); if (!h) return; f.x.ca[f.k] = { t: h.type, g: h.grams, w: 'e' }; redrawKeep(); };
+  ACT.ckEst = el => { const f = find(el); if (!f) return; const e = estOf(f.x, f.k); if (!e) return; f.x.ca[f.k] = { t: e.t, g: e.g, w: 'e' }; redrawKeep(); };
   ACT.ckDone = () => { if (cur) A.closeSheet(); };
   ACT.ckOpen = el => {
     const C = window.Calories, shot = C && C.shot ? C.shot() : null; if (!shot) return;
@@ -167,7 +246,7 @@
   document.addEventListener('change', e => {
     const t = e.target, b = t && t.dataset ? t.dataset.bind : '';
     if (b === 'ckUnit') { st().ckUnit = t.value === 'g' ? 'g' : 's'; S.save(true); if (cur) redrawKeep(); }
-    else if (b === 'optCook') { st().ckOn = t.checked; S.save(true); toast(t.checked ? 'Meal photos ask how each dish was made' : 'Meal photos don’t ask how dishes were made'); }
+    else if (b === 'optCook') { st().ckOn = t.checked; S.save(true); toast(NWk() ? (t.checked ? 'Meal photos count how each dish was made' : 'Meal photos don’t count how dishes were made') : t.checked ? 'Meal photos ask how each dish was made' : 'Meal photos don’t ask how dishes were made'); }
   });
   document.addEventListener('input', e => {
     const t = e.target; if (!t || !t.dataset || t.dataset.ck !== 'g' || !cur) return;
@@ -190,7 +269,7 @@
   };
   // the switch, beside "Meal photos: nutrients first"
   window.SettingsRows = window.SettingsRows || [];
-  window.SettingsRows.push(() => (window.Calories && window.Calories.on && window.Calories.on() && st().kcNut !== false ? `<div class="row" style="padding:6px 0"><div class="grow">Ask how it was made<div class="xs dim">After a meal photo: the oil or butter, salt, pepper, sugar, milk, sauces, cheese or cream in each dish, with Estimate when you don’t know</div></div><input type="checkbox" data-bind="optCook" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
+  window.SettingsRows.push(() => (window.Calories && window.Calories.on && window.Calories.on() && st().kcNut !== false ? `<div class="row" style="padding:6px 0"><div class="grow">${NWk() ? 'Count how it was made' : 'Ask how it was made'}<div class="xs dim">${NWk() ? 'After a meal photo, each dish counts its oil or butter, salt, sugar, milk, sauces, cheese or cream: what you said last time for it, else an estimate. Tap ✎ on the dish to change it.' : 'After a meal photo: the oil or butter, salt, pepper, sugar, milk, sauces, cheese or cream in each dish, with Estimate when you don’t know'}</div></div><input type="checkbox" data-bind="optCook" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
   // the server's list for a dish: known kinds, the type the app knows (else the kind's first), grams (milk comes in ml)
   const tidy = list => (Array.isArray(list) ? list : []).filter(h => h && T[h.kind] && num(h.grams) > 0).slice(0, 8)
     .map(h => ({ kind: h.kind, type: typeOf(h.kind, String(h.type || '').toLowerCase())[0], grams: Math.round(num(h.grams) * (K[h.kind].ml ? 1.03 : 1) * 100) / 100 }));
@@ -203,6 +282,6 @@
     use0(el);
     if (x && x.lid && x.how !== 'n' && shot && shot.items.some(y => y.ck && y.ck.of === x.lid)) { shot.items = shot.items.filter(y => !(y.ck && y.ck.of === x.lid)); delete x.hid; delete x.ca; if (C.rows) C.rows(); }
   };
-  window.Cook = { on, wants, open, apply, lines, summary, chipFor, tidy, hidKcal,
-    T, K, words, dishKey, amounts, cur: () => cur };
+  window.Cook = { on, wants, open, auto, apply, lines, summary, chipFor, tidy, hidKcal,
+    T, K, words, dishKey, amounts, estOf, famOf, cur: () => cur };
 })();

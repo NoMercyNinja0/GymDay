@@ -12,6 +12,7 @@
   const st = () => D.settings;
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const fmt1 = v => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+  const wholeSets = v => (v > 0 && v < 0.5 ? '<1' : String(Math.round(v)));          // 1.36 (18): whole sets on Balance
   window.SettingsRows = window.SettingsRows || [];
   const sw = (bind, on, title, sub) => `<div class="row" style="padding:6px 0"><div class="grow">${title}<div class="xs dim">${sub}</div></div><input type="checkbox" data-bind="${bind}" ${on ? 'checked' : ''} style="width:22px;height:22px"></div>`;
   const top = (title, sub) => `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${title}</h1><div class="sub">${sub}</div></div></div>`;
@@ -52,6 +53,9 @@
   }
   // the American Academy of Sleep Medicine: 9 to 12 hours from 6 to 12, 8 to 10 from 13 to 18, at least 7 for adults
   const sleepNeed = age => (age && age < 13 ? 9 : age && age < 18 ? 8 : 7);
+  // 1.36 (2): one rule everywhere: a night up to 15 minutes short of the need counts as enough (Insights said "3 of 7 nights reached
+  // 8 h" while Recovery said "7 of 7 nights under 8 h" for the same week)
+  const SLEEP_SLACK = 15, enoughSleep = (min, needH) => min >= needH * 60 - SLEEP_SLACK;
   // each factor: { k, f: the pace it allows (1 = your usual, 0.9 = a tenth slower), tone: good | slow | none, t: what it is, w: what it means }
   function factors(now) {
     now = now || Date.now();
@@ -61,7 +65,7 @@
       // a night without sleep cut muscle-building by 18% in one study (Lamon and others, 2021), so even a very short night slows things by under a fifth
       const short = need - sl.min / 60, f = short <= 0.25 ? 1 : short <= 1 ? 0.95 : short <= 2 ? 0.9 : short <= 4 ? 0.85 : 0.82;
       out.push({ k: 'sleep', f, tone: f < 1 ? 'slow' : 'good', t: `Sleep: ${hm(sl.min)}${sl.score ? ` (sleep score ${sl.score})` : ''}`,
-        w: f < 1 ? `under the ${need} hours ${age && age < 18 ? 'a teenager needs' : 'you need'}: muscles rebuild more slowly after a short night` : `${need} hours or more: what recovery needs` });
+        w: f < 1 ? `under the ${need} hours ${age && age < 18 ? 'a teenager needs' : 'you need'}: GymDay counts recovery a little slower after a short night` : `${need} hours or more: what recovery needs` });
     } else out.push({ k: 'sleep', f: 1, tone: 'none', t: 'Sleep: not answered yet', w: 'Answer at the top to count it' });
     if (C && C.dayOf && Fd && Fd.targets) {                                       // the last whole day with food logged: yesterday or the day before
       let d = null; for (let i = 1; i <= 2 && !d; i++) { const x = C.dayOf(back(t0, i)); if (x.food.length) d = x; }
@@ -86,7 +90,7 @@
       if (hv && uh) { const fh = hv / uh <= 0.7 ? 0.9 : hv / uh <= 0.8 ? 0.95 : 1; f = Math.min(f, fh); bits.push(`HRV ${hv} ms (usual ${Math.round(uh)})`); if (fh < 1) why.push('an HRV below your usual'); }
       else if (hv) bits.push(`HRV ${hv} ms`);
       out.push({ k: 'heart', f, tone: f < 1 ? 'slow' : ur || uh ? 'good' : 'none', t: `Heart: ${bits.join(', ')}`,
-        w: f < 1 ? `${why.join(' and ')} can mean your body is still recovering (or that you're ill or stressed)` : ur || uh ? 'about your usual' : 'a few more days of readings will show your usual' });
+        w: f < 1 ? `${why.join(' and ')} can mean your body is still recovering` : ur || uh ? 'about your usual' : 'a few more days of readings will show your usual' });
     } else if (wOn()) out.push({ k: 'heart', f: 1, tone: 'none', t: 'Resting heart rate and HRV: no reading today', w: 'Screenshots of your watch\'s sleep summary add them' });
     if (age) { const f = age >= 70 ? 0.85 : age >= 60 ? 0.9 : 1; out.push({ k: 'age', f, tone: f < 1 ? 'slow' : 'good', t: `Age: ${age}`, w: f < 1 ? 'from 60, GymDay allows a little longer' : age < 18 ? 'young muscles recover quickly' : 'no change' }); }
     else out.push({ k: 'age', f: 1, tone: 'none', t: 'Age: not set', w: 'Add it in About me on the Food tab' });
@@ -148,7 +152,12 @@
     return w ? Math.round(sum / w) : null;
   }
   // v1.13: colours on the Recovery screen. v1.19: four: green fully recovered (100%), blue almost ready (65-99%), yellow recovering,
-  // red sore (under 35%). Blue is level 3 on the body map (.bodyfig.rec .bm3).
+  // red needs rest (under 35%; 1.38: not "sore", which is GymDay's soreness guess). Blue is level 3 on the body map (.bodyfig.rec .bm3).
+  // 1.38 (2): the recovery % is how rested a muscle is for training; soreness is a separate guess. When the two differ (a muscle
+  // 90% recovered and still sore), the % stays and "still sore" is said beside it, so the page doesn't seem to contradict itself
+  const soreNow = () => (window.Sore && window.Sore.levelsOn ? window.Sore.levelsOn(Date.now()).groups : {});
+  const SORE_W = ['', 'still a bit sore', 'still sore', 'still very sore'];
+  const stillSore = (so, g) => (so[g] > 0 ? SORE_W[Math.min(3, so[g])] : '');
   const recLevel = p => (p >= 100 ? 0 : p >= 65 ? 3 : p >= 35 ? 1 : 2);
   const recCls = p => ['rc-g', 'rc-y', 'rc-r', 'rc-b'][recLevel(p)];
   const recent = () => D.sessions.some(s => (s.end || s.start) > Date.now() - 5 * DAY) || !!D.active;
@@ -163,19 +172,22 @@
   VIEWS.recovery = {
     html() {
       const r = recovery(), g = groupRecovery(r);
-      let h = top('Recovery', `An estimate from your sets, how hard they were, the time since, your sleep${wOn() ? ', food and heart' : ' and food'}, and how you feel`) + sleepCard() + trendCard() + (window.Sore ? window.Sore.recoveryCard(r) : soreCard(r, g)) + factorsCard(r) +
+      let h = top('Recovery', window.__v1651 !== false ? 'How ready each muscle is' : `An estimate from your sets, how hard they were, the time since, your sleep${wOn() ? ', food and heart' : ' and food'}, and how you feel`) + sleepCard() + trendCard() + (window.Sore ? window.Sore.recoveryCard(r) : soreCard(r, g)) + factorsCard(r) +
         `<div class="card">${I.bodies(id => recLevel(r.rec[id]), 'rec', { tip: id => `${F.name(id)} · ${r.rec[id]}% recovered` })}
-        <div class="legend">${[['ready', 'var(--rc-g)'], ['almost ready', 'var(--rc-b)'], ['recovering', 'var(--rc-y)'], ['sore', 'var(--rc-r)']].map(([t, c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div></div>`;
-      const days = D.days.map(d => ({ d, p: dayRest(d, r) })).filter(x => x.p != null).sort((a, b) => b.p - a.p);
-      if (days.length) h += `<div class="card"><h3>Your days, most rested first</h3>${days.map(x => `<div class="list-item"><div class="grow"><div class="ellipsis" style="font-weight:600">${esc(x.d.name)}</div><div class="bar mt4 ${recCls(x.p)}"><div style="width:${x.p}%"></div></div></div><span class="small${recLevel(x.p) === 3 ? ' rc-t rc-b' : ''}" style="min-width:44px;text-align:right">${x.p}%</span><button class="btn sm ${x === days[0] && x.p >= 85 ? 'primary' : ''}" data-act="startDay" data-id="${x.d.id}">Start</button></div>`).join('')}</div>`;
+        <div class="legend">${[['ready', 'var(--rc-g)'], ['almost ready', 'var(--rc-b)'], ['recovering', 'var(--rc-y)'], ['needs rest', 'var(--rc-r)']].map(([t, c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div></div>`;          // 1.38 (3): was "sore"
+      const so0 = soreNow(), soreOf = d => { const gs = []; for (const it of d.items) { const ex = S.getEx(it.ex); if (!ex) continue; for (const x of (I.partsOf ? I.partsOf(ex).main : [ex.group])) if (so0[x] > 0 && !gs.includes(x)) gs.push(x); } return gs; };
+      const days = D.days.map(d => ({ d, p: dayRest(d, r), sore: soreOf(d) })).filter(x => x.p != null).sort((a, b) => b.p - a.p);
+      if (days.length) h += `<div class="card"><h3>Your days, most rested first</h3>${days.map(x => `<div class="list-item"><div class="grow"><div class="ellipsis" style="font-weight:600">${esc(x.d.name)}</div>${x.sore.length ? `<div class="xs rc-still">${esc(x.sore.slice(0, 3).join(', '))} ${x.sore.length === 1 ? 'is' : 'are'} still sore</div>` : ''}<div class="bar mt4 ${recCls(x.p)}"><div style="width:${x.p}%"></div></div></div><span class="small${recLevel(x.p) === 3 ? ' rc-t rc-b' : ''}" style="min-width:44px;text-align:right">${x.p}%</span><button class="btn sm ${x === days[0] && x.p >= 85 ? 'primary' : ''}" data-act="startDay" data-id="${x.d.id}">Start</button></div>`).join('')}</div>`;
       h += `<div class="card">`;
+      const so = soreNow();
       for (const x of F.GROUPS.slice().sort((a, b) => g[a].pct - g[b].pct)) {
         const hrs = Math.ceil(g[x].left), left = `about ${hrs >= 24 ? Math.round(hrs / 24 * 2) / 2 + ' days' : hrs + ' h'}`;
         const when = g[x].pct >= 100 ? `<span class="rc-t rc-g">ready</span>` : g[x].pct >= 65 ? `<span class="rc-t rc-b">almost ready</span>` : `<span class="rc-t ${recCls(g[x].pct)}">${left} to go</span>`;
-        h += `<div class="mrow"><div class="row"><span class="nm grow">${x}</span><span class="xs">${when}</span><span class="n">${g[x].pct}%</span></div><div class="bar ${recCls(g[x].pct)}"><div style="width:${g[x].pct}%"></div></div>
+        const ss = stillSore(so, x);
+        h += `<div class="mrow"><div class="row"><span class="nm grow">${x}${ss ? ` <span class="xs rc-still">· ${ss}</span>` : ''}</span><span class="xs">${when}</span><span class="n">${g[x].pct}%</span></div><div class="bar ${recCls(g[x].pct)}"><div style="width:${g[x].pct}%"></div></div>
           ${g[x].tired.length && F.PARTS.filter(id => F.group(id) === x).length > 1 ? `<div class="mparts">${g[x].tired.map(id => `<span>${esc(F.name(id))} <b>${r.rec[id]}%</b></span>`).join('')}</div>` : ''}</div>`;
       }
-      return h + `</div><p class="xs dim" style="margin:0 2px">Eight hard sets tire a part fully; it is counted as back after two to three days, longer after a short night, a day with little protein or food, or a resting heart rate above your usual. Sets you marked All out count a little more, Easy ones a little less. How you say your muscles feel comes first. GymDay gives general fitness information, not medical advice.</p>`;
+      return h + `</div><p class="xs dim" style="margin:0 2px">Eight hard sets tire a part fully; it is counted as back after two to three days, longer after a short night, a day with little protein or food, or a resting heart rate above your usual. Sets you marked All out count a little more, Easy ones a little less. How you say your muscles feel comes first. GymDay gives general fitness information, not medical advice.</p>${srcLine('rec', 'ready')}`;
     }
   };
   ACT.openRecovery = () => A.go('recovery');
@@ -196,10 +208,13 @@
     const cls = { push: 0, pull: 0, legs: 0, core: 0 };
     for (const s of ss) for (const it of s.items) { if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue; const c = classOf(ex), n = it.sets.filter(S.work).length; if (c) cls[c] += n; }
     const p = I.areaSets(ss), sum = ids => ids.reduce((t, id) => t + (p[id] || 0), 0);
+    // 1.36 (7): "Give your legs a day of their own" told people who already have a leg day to make one: name it instead
+    const legDay = D.days.find(d => { const c = (d.items || []).map(it => S.getEx(it.ex)).filter(Boolean).map(classOf); return c.length && c.filter(x => x === 'legs').length >= c.length / 2; });
+    const legFix = legDay ? `Do “${A.esc(legDay.name)}” more often, or add 2 or 3 leg exercises to another day.` : 'Give your legs a day of their own.';          // (the name in quotes: “Leg day”, not "your Leg day day")
     // [left name, left sets, right name, right sets, how far apart is fine, what to do when the left / the right is behind]
     const pairs = [
       ['Pushing', cls.push, 'Pulling', cls.pull, 2, 'Add a press for the chest or shoulders.', 'Add a row or a pulldown.'],
-      ['Upper body', cls.push + cls.pull, 'Legs', cls.legs, 3, 'Add an upper-body day or a few sets.', 'Give your legs a day of their own.'],
+      ['Upper body', cls.push + cls.pull, 'Legs', cls.legs, 3, 'Add an upper-body day or a few sets.', legFix],
       ['Upper chest', p.upperChest, 'Lower chest', p.lowerChest, 2.5, 'An incline press or a low-to-high fly hits the upper chest.', 'A decline press, dips or a high-to-low fly hit the lower chest.'],
       ['Front delts', p.frontDelt, 'Rear delts', p.rearDelt, 2.5, 'An overhead press works the front of the shoulder.', 'Face pulls or a reverse fly work the back of the shoulder.'],
       ['Quads', sum(['rectusFem', 'vastusLat', 'vastusMed']) / 3, 'Hamstrings', sum(['hamsOuter', 'hamsInner']) / 2, 2.5, 'Squats, leg press or leg extensions work the quads.', 'A leg curl or a Romanian deadlift works the hamstrings.'],
@@ -219,10 +234,10 @@
       let h = top('Balance', 'Your last 4 weeks · ' + plural(b.n, 'workout'));
       if (!b.n) return h + `<div class="empty"><p>Log a few workouts and this shows what you train a lot and what you leave out.</p><div class="mt12"><button class="btn primary" data-act="root" data-nav="days">Start a workout</button></div></div>`;
       const off = b.pairs.filter(p => p.off);
-      h += `<div class="card"><p class="small">${off.length ? `<b>${plural(off.length, 'thing')}</b> to even out.` : 'Nothing is far out of balance.'} <span class="muted">A ticked working set counts for each part its exercise is for, half for the parts that help.</span></p></div><div class="card">`;
+      h += `<div class="card"><p class="small">${off.length ? `<b>${plural(off.length, 'thing')}</b> to even out.` : 'Nothing is far out of balance.'} <span class="muted">A ticked working set counts for each part its exercise is for, half for the parts that help; the numbers are rounded to whole sets.</span></p></div><div class="card">`;
       for (const p of b.pairs) {
         const tot = p.x + p.y || 1;
-        h += `<div class="brow ${p.off ? 'off' : ''}"><div class="row"><span class="nm">${p.a}</span><span class="n">${fmt1(Math.round(p.x * 10) / 10)}</span><span class="grow"></span><span class="n">${fmt1(Math.round(p.y * 10) / 10)}</span><span class="nm r">${p.b}</span></div>
+        h += `<div class="brow ${p.off ? 'off' : ''}"><div class="row"><span class="nm">${p.a}</span><span class="n">${wholeSets(p.x)}</span><span class="grow"></span><span class="n">${wholeSets(p.y)}</span><span class="nm r">${p.b}</span></div>
           <div class="bbar"><i style="width:${(p.x / tot) * 100}%"></i><i class="r" style="width:${(p.y / tot) * 100}%"></i></div><div class="xs ${p.off ? '' : 'dim'}">${p.text}</div></div>`;
       }
       return h + `</div>`;
@@ -241,7 +256,7 @@
     html() {
       const all = (D.meas || []).slice().sort((a, b) => b.t - a.t), list = all.filter(m => m.site === site);
       let h = top('Measurements', 'Only you see this') + `<div class="chips">${SITES.map(x => `<button class="chip ${x === site ? 'on' : ''}" data-act="measSite" data-v="${x}">${x}${all.some(m => m.site === x) ? '' : ''}</button>`).join('')}</div>
-        <div class="card"><div class="row"><input class="input grow" id="measIn" type="number" inputmode="decimal" step="any" placeholder="${site} in ${lenUnit()}" enterkeyhint="done"><button class="btn primary" data-act="measAdd">Add</button></div>
+        <div class="card"><div class="row fl-row"><div class="grow">${A.fl({ id: 'measIn', label: site, kind: 'num', suffix: lenUnit(), attrs: 'enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="measAdd">Add</button></div>
         <div class="row mt8"><span class="xs muted grow">Measure at the same spot each time, relaxed, at the same time of day.</span>${window.SetKit ? window.SetKit.seg('lenUnit', lenUnit() === 'in' ? 'in' : 'cm', [['cm', 'cm'], ['in', 'inches']], 'Unit for measurements') : '<select class="input" data-bind="lenUnit"><option value="cm">cm</option><option value="in">inches</option></select>'}</div></div>`;
       if (list.length >= 2) {
         const pts = list.slice(0, 60).reverse(), tk = A.ticks3(Math.min(...pts.map(p => p.v)), Math.max(...pts.map(p => p.v)), true), lo = tk[0], hi = tk[2], span = hi - lo || 1, W = 320, H = 120;      // 1.33: round numbers on the left
@@ -251,7 +266,7 @@
           <text x="8" y="${H - 4}" font-size="11" fill="var(--dim)">${dm(pts[0].t)}</text><text x="${W - 8}" y="${H - 4}" font-size="11" fill="var(--dim)" text-anchor="end">${dm(pts[pts.length - 1].t)}</text></svg>`, tk, y, H, t => A.fmtW(t))}
           <p class="xs muted">${site} now <b>${A.fmtW(pts[pts.length - 1].v)} ${lenUnit()}</b> · ${d ? `${d > 0 ? '+' : '−'}${A.fmtW(Math.abs(d))} ${lenUnit()} since ${dm(pts[0].t)}` : 'no change since ' + dm(pts[0].t)}</p></div>`;
       }
-      if (list.length) h += `<div class="card">${list.map(m => `<div class="list-item"><div class="grow"><div class="small" style="font-weight:600">${A.fmtW(m.v)} ${lenUnit()}</div><div class="xs muted">${A.fmtDate(m.t)}</div></div><button class="ib x" data-act="measDel" data-id="${esc(m.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`;
+      if (list.length) h += `<div class="card">${list.map(m => `<div class="list-item ms162"><div class="grow"><div class="small" style="font-weight:600">${A.fmtW(m.v)} ${lenUnit()}</div><div class="xs muted">${A.fmtDate(m.t)}</div></div><button class="ib x" data-act="measDel" data-id="${esc(m.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`;
       else h += `<div class="empty"><p>Nothing for ${site.toLowerCase()} yet.</p></div>`;
       const have = SITES.filter(x => all.some(m => m.site === x));
       if (have.length > 1) h += `<div class="card"><h3>Latest</h3>${have.map(x => { const l = all.filter(m => m.site === x), d = l.length > 1 ? Math.round((l[0].v - l[l.length - 1].v) * 10) / 10 : 0; return `<div class="cmp-row"><span class="grow muted">${x}</span><span>${A.fmtW(l[0].v)} ${lenUnit()}${d ? ` <span class="dim">(${d > 0 ? '+' : '−'}${A.fmtW(Math.abs(d))})</span>` : ''}</span></div>`; }).join('')}</div>`;
@@ -262,7 +277,7 @@
   ACT.openMeasure = () => A.go('measure');
   ACT.measSite = el => { site = el.dataset.v; A.rerender(); };
   ACT.measAdd = () => {
-    const v = parseFloat(($('#measIn') || {}).value); if (!(v > 0) || v > 500) { toast('Type a number first'); return; }
+    const v = parseFloat(($('#measIn') || {}).value); if (!(v > 0) || v > 500) { A.fieldErr('measIn', v > 500 ? 'That is too big for a measurement. Check the number.' : 'Type a number first.'); return; }
     if (!D.meas) D.meas = [];
     D.meas.push({ id: S.uid(), t: Date.now(), site, v: Math.round(v * 10) / 10 }); S.save(true); A.rerender(); toast(site + ' saved');
   };
@@ -286,7 +301,7 @@
   const bodyNow = () => { const l = (D.body || []).slice().sort((a, b) => b.t - a.t)[0]; return l ? +l.kg : 0; };
   const who = () => { const v = st().stdFor || (st().me || {}).sex; return v === 'f' ? 'f' : v === 'm' ? 'm' : ''; };      // 1.35.2: About me's answer until Men / Women is tapped
   // the best the person has shown on it: the estimated one-rep max of the strongest set (or the heaviest weight when reps are off)
-  function bestOf(ex) { const r = A.recordsFor(ex.id, 'none'); return r.e ? { v: r.e.v, text: `${A.fmtW(r.e.w)} × ${r.e.r}` } : r.w ? { v: r.w.v, text: `${A.fmtW(r.w.v)} ${A.unit()}` } : null; }
+  function bestOf(ex) { const r = A.recordsFor(ex.id, 'none'); return r.e ? { v: r.e.v, text: `${A.fmtW(r.e.w)} × ${r.e.r}`, r: r.e.r } : r.w ? { v: r.w.v, text: `${A.fmtW(r.w.v)} ${A.unit()}`, r: 0 } : null; }
   function levelOf(ex) {
     const k = stdOf(ex), bw = bodyNow(), b = bestOf(ex), w = who(); if (!k || !bw || !b || !w) return null;
     const t = STD[k][w], ratio = b.v / bw; let i = -1; t.forEach((x, n) => { if (ratio >= x) i = n; });
@@ -294,16 +309,18 @@
     return { key: k, i, name: i < 0 ? 'Getting started' : LEVELS[i], ratio, best: b, bw, next, nextName: i < t.length - 1 ? LEVELS[i + 1] : '', prog: next ? Math.max(0, Math.min(1, (b.v - from) / (next - from))) : 1 };
   }
   const round = v => A.fmtW(Math.round(v * 2) / 2);
+  // 1.37 (7): the list showed "68.5 kg" as if lifted: it is worked out from a set of more reps (60 × 5)
+  const bestWords = b => (b.r === 1 ? `${round(b.v)} ${A.unit()} for one rep` : b.r > 1 ? `about ${round(b.v)} ${A.unit()} for one rep (from ${b.text})` : `${round(b.v)} ${A.unit()}, your heaviest`);
   const whoPick = () => `<div class="row" style="gap:8px"><span class="xs muted grow">Compare with the usual numbers for</span><button class="chip ${who() === 'm' ? 'on' : ''}" data-act="stdFor" data-v="m">Men</button><button class="chip ${who() === 'f' ? 'on' : ''}" data-act="stdFor" data-v="f">Women</button></div>`;
   function strengthCard(ex) {
     if (!stdOf(ex) || st().strength === false) return '';
-    const need = !bodyNow() ? `<p class="small muted">Add your body weight (History, Body weight) and this shows where your ${esc(STD[stdOf(ex)].name.toLowerCase())} stands.</p><button class="btn sm mt8" data-act="openBody">Add body weight</button>`
+    const need = !bodyNow() ? `<p class="small muted">Add your body weight (Progress, Body) and this shows where your ${esc(STD[stdOf(ex)].name.toLowerCase())} stands.</p><button class="btn sm mt8" data-act="openBody">Add body weight</button>`
       : !bestOf(ex) ? `<p class="small muted">Log a set and this shows where it stands for your body weight.</p>` : !who() ? whoPick() : '';
     if (need) return `<div class="card" id="lvlCard"><h3>Strength level</h3>${need}</div>`;
     const l = levelOf(ex);
     return `<div class="card" id="lvlCard"><div class="row"><h3 class="grow" style="margin:0">Strength level</h3><span class="pill accent" style="margin:0">${l.name}</span></div>
       <div class="bar mt12"><div style="width:${Math.round(l.prog * 100)}%"></div></div>
-      <p class="small mt8">Your best is about <b>${round(l.best.v)} ${A.unit()}</b> for one rep (${l.best.text}), <b>${fmt1(Math.round(l.ratio * 100) / 100)}×</b> your body weight.${l.next ? ` <span class="muted">${l.nextName} starts at ${round(l.next)} ${A.unit()}.</span>` : ''}</p>
+      <p class="small mt8">${l.best.r === 1 ? `Your best is <b>${round(l.best.v)} ${A.unit()}</b> for one rep` : l.best.r > 1 ? `Your best is about <b>${round(l.best.v)} ${A.unit()}</b> for one rep, worked out from ${l.best.text}` : `Your heaviest is <b>${round(l.best.v)} ${A.unit()}</b>`}, <b>${fmt1(Math.round(l.ratio * 100) / 100)}×</b> your body weight.${l.next ? ` <span class="muted">${l.nextName} starts at ${round(l.next)} ${A.unit()}.</span>` : ''}</p>
       <div class="mt8">${whoPick()}</div><p class="xs dim mt8">A rough guide lifters use. It does not know your age, height or how long you have trained.</p></div>`;
   }
   ACT.stdFor = el => { st().stdFor = el.dataset.v; S.save(); A.rerender(); };
@@ -318,9 +335,9 @@
         rows.push(exs.length ? { k, ex: exs[0].ex, l: exs[0].l } : { k });
       }
       h += `<div class="card">${rows.map(r => r.l ? `<div class="list-item" data-act="openEx" data-id="${esc(r.ex.id)}"><div class="grow"><div class="row"><span style="font-weight:600" class="grow">${STD[r.k].name}</span><span class="pill ${r.l.i >= 2 ? 'accent' : ''}" style="margin:0">${r.l.name}</span></div>
-          <div class="bar mt8"><div style="width:${Math.round(r.l.prog * 100)}%"></div></div><div class="xs muted mt4">${round(r.l.best.v)} ${A.unit()} · ${fmt1(Math.round(r.l.ratio * 100) / 100)}× body weight${r.l.next ? ` · ${r.l.nextName} at ${round(r.l.next)}` : ''}</div></div><span class="chev">›</span></div>`
+          <div class="bar mt8"><div style="width:${Math.round(r.l.prog * 100)}%"></div></div><div class="xs muted mt4">${bestWords(r.l.best)} · ${fmt1(Math.round(r.l.ratio * 100) / 100)}× body weight${r.l.next ? ` · ${r.l.nextName} at ${round(r.l.next)}` : ''}</div></div><span class="chev">›</span></div>`
         : `<div class="list-item"><div class="grow"><span class="muted">${STD[r.k].name}</span><div class="xs dim">Not logged yet</div></div></div>`).join('')}</div>
-        <p class="xs dim" style="margin:0 2px">Body weight used: ${A.fmtW(bodyNow())} ${A.unit()} (your latest entry). Levels are a rough guide from the weight lifted for one rep compared with body weight. They do not know your age, height or how long you have trained.</p>`;
+        <p class="xs dim" style="margin:0 2px">Body weight used: ${A.fmtW(bodyNow())} ${A.unit()} (your latest entry). Levels are a rough guide from the weight you could lift for one rep compared with body weight: from a set of more reps it is estimated (Epley: weight × (1 + reps ÷ 30)). They do not know your age, height or how long you have trained.</p>${srcLine('orm')}`;
       return h;
     }
   };
@@ -393,12 +410,12 @@
   }
   function sleepWords(n, need, age, t0) {
     const sl = n.sl, w = [], ur = usual(restOn, t0), uh = usual(hrvOn, t0);
-    if (sl) w.push(sl.min >= need * 60 ? `Enough sleep: you need ${need} hours or more${age && age < 18 ? ' as a teenager' : ''}.` : `${hm(need * 60 - sl.min)} under the ${need} hours you need${age && age < 18 ? ' as a teenager' : ''}.`);
-    if (n.rest && ur && n.rest - ur >= 4) w.push('A resting heart rate well above your usual can mean you are tired, stressed or getting ill.');
-    if (n.hrv && uh && n.hrv <= uh * 0.8) w.push('HRV well below your usual: your body may still be recovering.');
-    if (n.spo2 && n.spo2 < 90) w.push('Most people read 95% or more. If your watch often shows under 90% while you sleep, mention it to a doctor.');
-    if (n.br && (n.br < 10 || n.br > 22)) w.push('Breathing while asleep is usually 12 to 20 a minute; watch readings vary.');
-    return w.length ? `<div class="rv-lines mt8">${w.map(x => `<div class="rv-l"><span class="rv-i">•</span><div class="small grow">${x}</div></div>`).join('')}</div>` : '';
+    if (sl) w.push(enoughSleep(sl.min, need) ? ['good', '✓', `Enough sleep: you need ${need} hours or more${age && age < 18 ? ' as a teenager' : ''}.`] : ['cut', '!', `${hm(need * 60 - sl.min)} under the ${need} hours you need${age && age < 18 ? ' as a teenager' : ''}.`]);
+    if (n.rest && ur && n.rest - ur >= 4) w.push(['warn', '!', 'A resting heart rate well above your usual can be a sign that you are tired. If it stays high or you feel unwell, see a doctor.']);
+    if (n.hrv && uh && n.hrv <= uh * 0.8) w.push(['warn', '!', 'HRV well below your usual: your body may still be recovering.']);
+    if (n.spo2 && n.spo2 < 90) w.push(['warn', '!', 'Most people read 95% or more. If your watch often shows under 90% while you sleep, mention it to a doctor.']);
+    if (n.br && (n.br < 10 || n.br > 22)) w.push(['miss', 'i', 'An adult at rest usually breathes 12 to 18 times a minute; watch readings vary.']);
+    return w.length ? `<div class="rv-lines mt8">${w.map(([c, ic, x]) => `<div class="rv-l ${c}"><span class="rv-i" aria-hidden="true">${ic}</span><div class="small grow">${x}</div></div>`).join('')}</div>` : '';
   }
   function sleepCard() {
     const t0 = day0(Date.now()), sl = sleepOf(t0), C = window.Calories, age = C && C.ageNow ? C.ageNow() : 0, need = sleepNeed(age), n = nightOf(t0);
@@ -410,25 +427,31 @@
         ${sl.bed != null || sl.wake != null ? `<div class="small mt4">${sl.bed != null ? `Bed ${clk(sl.bed)}` : ''}${sl.bed != null && sl.wake != null ? ' → ' : ''}${sl.wake != null ? `up ${clk(sl.wake)}` : ''}${ib ? ` <span class="xs muted">· ${hm(ib)} in bed</span>` : ''}</div>` : ''}</div>
         <button class="btn sm ghost" data-act="rcSleepEdit">Change</button></div>
         ${stageBar(sl)}${wOn() ? heartTiles(n, t0) : ''}${sleepWords(n, need, age, t0)}
-        <div class="row mt12" style="gap:8px"><button class="btn sm grow" data-act="rcSleepForm">✎ Type the numbers</button>${wOn() ? `<button class="btn sm grow" data-act="rcSleepShots">📷 Screenshots</button>` : ''}</div></div>`;
+        <div class="row mt12" style="gap:8px"><button class="btn sm grow" data-act="rcSleepForm">✎ Type the numbers</button>${wOn() ? `<button class="btn sm grow" data-act="rcSleepShots">📷 Screenshots</button>` : ''}</div>${wOn() ? srcLine('sleep', 'heart', 'air') : srcLine('sleep')}</div>`;
     }
-    const v = sl ? Math.round(sl.min / 30) / 2 : need;
+    // 1.39 (64): as on Today: it moves in 15 minutes and starts on last night as it is (a watch's 7 h 32 stays 7 h 32 unless the slider
+    // is moved), else on your usual night, so Save without moving it doesn't log a perfect night
+    const past = []; for (let i = 1; i <= 8 && past.length < 7; i++) { const s = sleepOf(back(t0, i)); if (s && s.min > 0) past.push(s.min); }
+    const v = sl ? sl.min / 60 : past.length ? Math.min(12, Math.max(3, Math.round(past.reduce((a, b) => a + b, 0) / past.length / 15) / 4)) : need;
     return `<div class="card" id="rcSleep"><div class="k2">${wOn() ? 'Sleep &amp; heart' : 'Sleep'} · last night</div><div class="small mt4" style="font-weight:600">How long did you sleep last night?</div>
-      <div class="row mt8" style="gap:12px;align-items:center"><input type="range" id="rcSl" min="3" max="12" step="0.5" value="${v}" class="grow" aria-label="Hours asleep"><b id="rcSlV" style="min-width:76px;text-align:right">${hm(v * 60)}</b></div>
+      <div class="row mt8" style="gap:12px;align-items:center"><input type="range" id="rcSl" min="3" max="12" step="0.25" value="${v}" data-min="${sl ? Math.round(sl.min) : ''}" class="grow" aria-label="Hours asleep"><b id="rcSlV" style="min-width:76px;text-align:right">${hm(Math.round(v * 60))}</b></div>
       <div class="row mt12" style="gap:8px">${wOn() ? `<button class="btn sm" data-act="${ACT.sleepWatch ? 'sleepWatch' : 'rcSleepShots'}">⌚ From your watch</button>` : ''}<button class="btn sm primary grow" data-act="rcSleepSave">Save</button></div>
       <button class="btn sm ghost block mt8" data-act="rcSleepForm">${wOn() ? '✎ Bedtime, stages, heart rate, HRV, oxygen, breathing' : '✎ Bedtime and wake-up time'}</button>
       ${!sl && (n.rest || n.hrv || n.spo2 || n.br) ? heartTiles(n, t0) : ''}${!sl && wOn() && window.HealthAuto && window.HealthAuto.nightNote ? window.HealthAuto.nightNote() : ''}
       <p class="xs dim mt8">Time asleep, not only in bed. ${age && age < 18 ? 'Teenagers need 8 to 10 hours.' : age && age < 13 ? 'Children need 9 to 12 hours.' : 'Adults need at least 7 hours.'}${wOn() ? ' With a watch: up to 10 screenshots of its sleep summary, read together, with your resting heart rate and HRV.' : ''}</p></div>`;
   }
-  document.addEventListener('input', e => { if (e.target && e.target.id === 'rcSl') { const o = $('#rcSlV'); if (o) o.textContent = hm(+e.target.value * 60); } });
+  document.addEventListener('input', e => { if (e.target && e.target.id === 'rcSl') { e.target.dataset.moved = '1'; const o = $('#rcSlV'); if (o) o.textContent = hm(+e.target.value * 60); } });
   ACT.rcSleepEdit = () => { rcEdit = true; A.rerender(); };
   ACT.rcSleepSave = () => {
-    const i = $('#rcSl'); if (!i) return; const c = checkFor(Date.now());
+    const i = $('#rcSl'); if (!i) return;
+    if (i.dataset.min && !i.dataset.moved) { rcEdit = false; A.rerender(); return; }      // 1.39: not moved: last night stays as it was
+    const c = checkFor(Date.now());
     c.sleep = Math.round(+i.value * 60); c.sby = 'you'; delete c.sscore; delete c.deep; delete c.rem; delete c.sapp; c.at = Date.now();
     rcEdit = false; S.save(true); A.rerender(); toast('Saved');
   };
   let trendN = 7;
   function trendCard() {
+    if (window.Nights169 && window.Nights169.on()) { const h = window.Nights169.card({ watch: wOn(), need: sleepNeed(window.Calories && window.Calories.ageNow ? window.Calories.ageNow() : 0), night: nightOf, debtLine }); if (h) return h; }          // 1.69: the Insights graph, one measure at a time (nights169.js)
     const t0 = day0(Date.now()), N = trendN, C = window.Calories, age = C && C.ageNow ? C.ageNow() : 0, need = sleepNeed(age);
     const days = []; for (let i = N - 1; i >= 0; i--) { const t = back(t0, i); days.push({ t, n: nightOf(t) }); }
     const sv = days.map(x => (x.n.sl ? x.n.sl.min / 60 : 0)), rv = days.map(x => x.n.rest || 0), hv = days.map(x => x.n.hrv || 0), ov = days.map(x => x.n.spo2 || 0), bv = days.map(x => x.n.br || 0);
@@ -441,7 +464,7 @@
     function bars0() {
       const top = Math.max(need + 2, ...sv, 1), y = v => H - v / top * (H - 6);
       return `<svg viewBox="0 0 ${W} ${H + 16}" class="rc-chart" role="img" aria-label="Sleep each night: average ${hm(avg(sv) * 60)}, you need ${need} hours"${A.ptsAttr(days.map((x, i) => [xs(i), null, 'the night to ' + A.fmtDate(x.t), sv[i] > 0 ? hm(sv[i] * 60) + ' asleep' : 'nothing added']))}>
-        ${sv.map((v, i) => (v > 0 ? `<rect x="${(P + bw * i + bw * 0.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${(H - y(v)).toFixed(1)}" rx="2" class="rc-b ${v < need ? 'lo' : ''}"/>` : '')).join('')}
+        ${sv.map((v, i) => (v > 0 ? `<rect x="${(P + bw * i + bw * 0.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${(H - y(v)).toFixed(1)}" rx="2" class="rc-b ${!enoughSleep(v * 60, need) ? 'lo' : ''}"/>` : '')).join('')}
         <line x1="${P}" x2="${W - P}" y1="${y(need).toFixed(1)}" y2="${y(need).toFixed(1)}" class="rc-need"/><text x="${W - P}" y="${(y(need) - 3).toFixed(1)}" text-anchor="end" class="rc-tl">${need} h</text>${labels}</svg>`;
     }
     function line0(vals, cls, label) {
@@ -451,15 +474,19 @@
         ${pts.map(([i, v]) => `<circle cx="${xs(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${N <= 7 ? 3 : 2}" class="rc-dt ${cls}"/>`).join('')}
         <text x="${P}" y="9" class="rc-tl">${Math.round(hi)}</text><text x="${P}" y="${H - 2}" class="rc-tl">${Math.round(lo)}</text>${labels}</svg>`;
     }
-    const short = has(sv).filter(v => v < need).length;
+    const short = has(sv).filter(v => !enoughSleep(v * 60, need)).length;
     // 1.33 (1): the charts of the Insights page (numbers on the left, dots, safe and danger zones), when it is there
     const DL = window.Daily && window.Daily.laneChart, fd = DL ? window.Daily.daysBack(N) : null;
     // 1.35.1: big charts (about 2½ times as tall as before); a finger on one marks the night and says it above the chart
     if (DL) { bars = () => DL('sleep', fd, 160) || bars0(); line = (vals, cls, label) => DL(cls === 'hr' ? 'rest' : 'hrv', fd, 160) || line0(vals, cls, label); }
-    const sec = (title, sub, chart) => `<div class="rc-tr mt12"${DL ? ' data-read' : ''}><div class="row rc-trh"><b class="small grow">${title}</b><span class="xs muted rc-read">${sub}</span></div>${chart}</div>`;
-    return `<div class="card" id="rcTrend"><div class="row"><div class="k2 grow">Your nights</div><div class="chips">${[7, 30].map(n => `<button class="chip ${N === n ? 'on' : ''}" data-act="rcTrendN" data-n="${n}" aria-pressed="${N === n}">${n} days</button>`).join('')}</div></div>
+    // 1.66.1: the clean charts (daily.js): a chart's name with its average beside it, what else there is to say on a line under it
+    const CL = !!(DL && window.Daily.clean && window.Daily.clean());
+    const sec = (title, sub, chart) => { const [a, ...b] = String(sub).split(' · '); return CL
+      ? `<div class="rc-tr c2" data-read><div class="rc-trh2"><b class="grow">${title}</b><span class="rc-read">${a}</span></div>${b.length ? `<div class="rc-sub">${b.join(' · ')}</div>` : ''}${chart}</div>`
+      : `<div class="rc-tr mt12"${DL ? ' data-read' : ''}><div class="row rc-trh"><b class="small grow">${title}</b><span class="xs muted rc-read">${sub}</span></div>${chart}</div>`; };
+    return `<div class="card" id="rcTrend"><div class="row"><div class="k2 grow">Your nights</div><div class="chips">${[7, 30].map(n => `<button class="chip ${N === n ? 'on' : ''}" data-act="rcTrendN" data-n="${n}" aria-pressed="${N === n}">${n} days</button>`).join('')}</div></div>${CL && has(sv).length && window.Daily.zoneKey ? window.Daily.zoneKey() : ''}
       ${has(sv).length ? sec('Sleep', `average ${hm(avg(sv) * 60)}${short ? ` · ${short} of ${has(sv).length} night${has(sv).length === 1 ? '' : 's'} under ${need} h` : ''}`, bars()) + debtLine(has(sv), need) : ''}
-      ${has(rv).length ? sec('Resting heart rate', `average ${Math.round(avg(rv))} bpm · lowest ${Math.min(...has(rv))}`, line(rv, 'hr', `Resting heart rate: average ${Math.round(avg(rv))} beats a minute`)) : ''}
+      ${has(rv).length ? sec('Resting heart rate', `average ${Math.round(avg(rv))} bpm · lowest ${Math.min(...has(rv))}${CL ? ' bpm' : ''}`, line(rv, 'hr', `Resting heart rate: average ${Math.round(avg(rv))} beats a minute`)) : ''}
       ${has(hv).length ? sec('HRV', `average ${Math.round(avg(hv))} ms`, line(hv, 'hrv', `HRV: average ${Math.round(avg(hv))} milliseconds`)) : ''}
       ${has(ov).length || has(bv).length ? `<p class="small mt12">${has(ov).length ? `Blood oxygen: average <b>${Math.round(avg(ov))}%</b>` : ''}${has(ov).length && has(bv).length ? ' · ' : ''}${has(bv).length ? `Breathing: average <b>${Math.round(avg(bv) * 10) / 10}</b> a minute` : ''}</p>` : ''}
       ${wOn() ? `<p class="xs dim mt8">Higher HRV and a lower resting heart rate than usual mostly mean you are well recovered. Watches measure these differently, so compare with your own usual, not with other people.</p>` : ''}
@@ -482,24 +509,24 @@
   ACT.rcTrendN = el => { trendN = +el.dataset.n === 30 ? 30 : 7; rcAt = 0; A.rerender(); };
   // ---- every number for a night, typed
   let sf = null;              // { t } the morning the night ended
-  const numIn = (id, v, lbl, unit, min, max, step) => `<label class="rc-f"><span class="xs muted">${lbl}</span><span class="rc-fi"><input class="input" id="${id}" type="number" inputmode="${step && step < 1 ? 'decimal' : 'numeric'}" min="${min}" max="${max}" step="${step || 1}" value="${v || v === 0 ? v : ''}">${unit ? `<small>${unit}</small>` : ''}</span></label>`;
-  const tIn = (id, m, lbl) => `<label class="rc-f"><span class="xs muted">${lbl}</span><input class="input" id="${id}" type="time" value="${m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`}"></label>`;
+  const numIn = (id, v, lbl, unit, min, max, step) => A.fl({ id, label: lbl, kind: 'num', mode: step && step < 1 ? 'decimal' : 'numeric', value: v || v === 0 ? v : '', suffix: unit, attrs: `min="${min}" max="${max}" step="${step || 1}"` });
+  const tIn = (id, m, lbl) => A.fl({ id, label: lbl, kind: 'time', value: m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` });
   function sfSheet() {
     const o = sf; if (!o) return; const t = o.t, c = checkOf(t) || {}, sl = sleepOf(t), n = nightOf(t), today = keyOf(t) === keyOf(Date.now());
     const asleep = sl ? sl.min : 0;
     const w = wOn();
     A.openSheet(`<h2>${w ? 'Sleep &amp; heart' : 'Sleep'}</h2>
-      <label class="rc-f"><span class="xs muted">The night that ended on</span><input class="input" id="rcSfDay" type="date" max="${keyOf(Date.now())}" value="${keyOf(t)}"></label>
+      <div class="mt8">${A.fl({ id: 'rcSfDay', label: 'The night that ended on', kind: 'date', value: keyOf(t), attrs: `max="${keyOf(Date.now())}"` })}</div>
       <div class="sp-sub">Sleep</div>
-      <div class="rc-fg">${tIn('rcSfBed', sl && sl.bed != null ? sl.bed : c.bed != null ? c.bed : null, 'Went to bed')}${tIn('rcSfWake', sl && sl.wake != null ? sl.wake : c.wake != null ? c.wake : null, 'Woke up')}</div>
-      <div class="rc-fg">${numIn('rcSfH', asleep ? Math.floor(asleep / 60) : '', 'Asleep: hours', 'h', 0, 16)}${numIn('rcSfM', asleep ? asleep % 60 : '', 'and minutes', 'min', 0, 59)}</div>
+      <div class="rc-fg fl-grid">${tIn('rcSfBed', sl && sl.bed != null ? sl.bed : c.bed != null ? c.bed : null, 'Went to bed')}${tIn('rcSfWake', sl && sl.wake != null ? sl.wake : c.wake != null ? c.wake : null, 'Woke up')}</div>
+      <div class="rc-fg fl-grid">${numIn('rcSfH', asleep ? Math.floor(asleep / 60) : '', 'Asleep: hours', 'h', 0, 16)}${numIn('rcSfM', asleep ? asleep % 60 : '', 'and minutes', 'min', 0, 59)}</div>
       <p class="xs dim" id="rcSfHint">${sl && sl.bed != null && sl.wake != null ? `${hm(inBed(sl.bed, sl.wake))} in bed.` : 'Time asleep, not only in bed. Leave it empty to count the time in bed less the time awake.'}</p>
-      ${!w ? '' : `<details class="rc-more"${window.__calm === false || c.sscore || c.deep || c.rem || c.light || c.awake || c.rest || c.hrv || c.spo2 || c.br ? ' open' : ''}><summary>More from your watch <span class="xs dim">score, stages, heart</span></summary>${numIn('rcSfSc', c.sscore || '', 'Sleep score (from your watch)', '/ 100', 0, 100)}
+      ${!w ? '' : `<details class="rc-more"${window.__calm === false || c.sscore || c.deep || c.rem || c.light || c.awake || c.rest || c.hrv || c.spo2 || c.br ? ' open' : ''}><summary>More from your watch <span class="xs dim">score, stages, heart</span></summary>${numIn('rcSfSc', c.sscore || '', 'Sleep score', '/ 100', 0, 100)}
       <div class="sp-sub">Stages <span class="xs muted">(minutes)</span></div>
-      <div class="rc-fg rc-fg4">${numIn('rcSfDp', c.deep || '', 'Deep', '', 0, 600)}${numIn('rcSfRm', c.rem || '', 'REM', '', 0, 600)}${numIn('rcSfLt', c.light || '', 'Light', '', 0, 900)}${numIn('rcSfAw', c.awake || '', 'Awake', '', 0, 600)}</div>
-      <div class="sp-sub">Heart, oxygen and breathing</div>
-      <div class="rc-fg">${numIn('rcSfHr', c.rest || n.rest || '', 'Resting heart rate', 'bpm', 25, 130)}${numIn('rcSfHv', c.hrv || n.hrv || '', 'HRV', 'ms', 5, 300)}</div>
-      <div class="rc-fg">${numIn('rcSfOx', c.spo2 || '', 'Blood oxygen while asleep', '%', 70, 100)}${numIn('rcSfBr', c.br || '', 'Breathing while asleep', '/min', 5, 40, 0.1)}</div>
+      <div class="rc-fg rc-fg4 fl-grid">${numIn('rcSfDp', c.deep || '', 'Deep', '', 0, 600)}${numIn('rcSfRm', c.rem || '', 'REM', '', 0, 600)}${numIn('rcSfLt', c.light || '', 'Light', '', 0, 900)}${numIn('rcSfAw', c.awake || '', 'Awake', '', 0, 600)}</div>
+      <div class="sp-sub">Heart, oxygen and breathing <span class="xs muted">(while asleep)</span></div>
+      <div class="rc-fg fl-grid">${numIn('rcSfHr', c.rest || n.rest || '', 'Resting heart rate', 'bpm', 25, 130)}${numIn('rcSfHv', c.hrv || n.hrv || '', 'HRV', 'ms', 5, 300)}</div>
+      <div class="rc-fg fl-grid">${numIn('rcSfOx', c.spo2 || '', 'Blood oxygen', '%', 70, 100)}${numIn('rcSfBr', c.br || '', 'Breathing', '/min', 5, 40, 0.1)}</div>
       <p class="xs dim mt8">Leave out what your watch doesn't show. ${today ? 'Recovery counts last night\'s sleep, heart rate and HRV.' : ''}</p></details>`}
       <div class="row mt16" style="gap:8px">${checkOf(t) && (c.sleep || (w && (c.rest || c.hrv || c.spo2 || c.br))) ? '<button class="btn" data-act="rcSfClear">Clear</button>' : ''}<button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="rcSfSave">Save</button></div>`, null, () => { if (sf === o) sf = null; });
     sf = o;
@@ -513,12 +540,13 @@
     const bed = tval('rcSfBed'), wake = tval('rcSfWake'), h = val('rcSfH'), m = val('rcSfM'), sc = val('rcSfSc'), dp = val('rcSfDp'), rm = val('rcSfRm'), lt = val('rcSfLt'), aw = val('rcSfAw'),
       hr = val('rcSfHr'), hv = val('rcSfHv'), ox = val('rcSfOx'), br = val('rcSfBr');
     const bad = (v, a, b) => v != null && (isNaN(v) || v < a || v > b);
-    const checks = [[h, 0, 16, 'hours asleep'], [m, 0, 59, 'minutes'], [sc, 0, 100, 'sleep score'], [dp, 0, 600, 'deep sleep'], [rm, 0, 600, 'REM sleep'], [lt, 0, 900, 'light sleep'], [aw, 0, 600, 'time awake'],
-      [hr, 25, 130, 'resting heart rate (25 to 130)'], [hv, 5, 300, 'HRV (5 to 300 ms)'], [ox, 70, 100, 'blood oxygen (70 to 100%)'], [br, 5, 40, 'breathing (5 to 40 a minute)']];
-    const wrong = checks.find(([v, a, b]) => bad(v, a, b)); if (wrong) { toast(`Check the ${wrong[3]}`); return; }
+    const checks = [[h, 0, 16, 'hours asleep', 'rcSfH'], [m, 0, 59, 'minutes', 'rcSfM'], [sc, 0, 100, 'sleep score', 'rcSfSc'], [dp, 0, 600, 'deep sleep', 'rcSfDp'], [rm, 0, 600, 'REM sleep', 'rcSfRm'], [lt, 0, 900, 'light sleep', 'rcSfLt'], [aw, 0, 600, 'time awake', 'rcSfAw'],
+      [hr, 25, 130, 'resting heart rate (25 to 130)', 'rcSfHr'], [hv, 5, 300, 'HRV (5 to 300 ms)', 'rcSfHv'], [ox, 70, 100, 'blood oxygen (70 to 100%)', 'rcSfOx'], [br, 5, 40, 'breathing (5 to 40 a minute)', 'rcSfBr']];
+    const wrong = checks.filter(([v, a, b]) => bad(v, a, b));
+    if (wrong.length) { A.fieldErrs(wrong.map(w => [w[4], `Check the ${w[3]}.`])); return; }
     let asleep = h != null || m != null ? Math.round((h || 0) * 60 + (m || 0)) : null;
     if (asleep == null && bed != null && wake != null) asleep = Math.max(0, inBed(bed, wake) - (aw || 0));
-    if (asleep != null && (asleep < 30 || asleep > 16 * 60)) { toast('Check the time asleep'); return; }
+    if (asleep != null && (asleep < 30 || asleep > 16 * 60)) { A.fieldErr(h != null ? 'rcSfH' : m != null ? 'rcSfM' : 'rcSfBed', 'Check the time asleep: it is between 30 minutes and 16 hours.'); return; }
     const sl0 = sleepOf(o.t), c = checkFor(o.t), was = c.sleep;
     // the time asleep as it was shown (from the watch) stays the watch's; a new one is yours
     if (asleep != null && asleep !== was) { const same = !!sl0 && sl0.min === asleep; c.sleep = asleep; c.sby = same ? sl0.by : 'you'; if (same && sl0.app) c.sapp = sl0.app; else if (!same) delete c.sapp; }
@@ -566,7 +594,7 @@
     const Fd = window.Food, n = o.pics.length, d = o.res && o.res.day;
     const strip = Fd && Fd.photoStrip ? Fd.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'rcSlPicDel', add: o.busy ? '' : 'rcSlMore', addText: 'Add a screenshot' }) : '';
     let body = '';
-    if (o.busy) body = `<div class="kc-ai"><span class="kc-spin"></span> Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…<div class="xs dim mt4">Time asleep, sleep score, deep and REM sleep, resting heart rate and HRV. They are sent to the AI service set up for your account, only to be read, and are not kept.</div></div>`;
+    if (o.busy) body = `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`, 'Time asleep, sleep score, deep and REM sleep, resting heart rate and HRV. They are sent to the AI service set up for your account, only to be read, and are not kept.')}</div>`;
     else if (o.err) body = `<p class="small mt8">${esc(o.err)}</p><div class="row mt12" style="gap:8px"><button class="btn grow" data-act="closeSheet">Close</button><button class="btn primary grow" data-act="rcSlAgain">Try again</button></div>`;
     else if (d) {
       const rows = [d.sleep_min ? ['Asleep', hm(d.sleep_min)] : null, d.sleep_score ? ['Sleep score', d.sleep_score] : null, d.deep_min ? ['Deep sleep', hm(d.deep_min)] : null, d.rem_min ? ['REM sleep', hm(d.rem_min)] : null,
@@ -595,7 +623,7 @@
     catch (e) { if (sl !== o) return; o.busy = false; o.err = (e && e.message) || "The screenshots couldn't be read. Try again."; slSheet(); return; }
     if (sl !== o) return;
     o.busy = false;
-    if (r && r.shows === 'workout') o.err = "These look like a workout's summary, not a night's sleep. Add them to that workout in History (📷).";
+    if (r && r.shows === 'workout') o.err = "These look like a workout's summary, not a night's sleep. Add them to that workout, opened from Progress.";
     else if (r && r.day) o.res = r; else o.err = "No sleep numbers could be read in those screenshots. Try your watch app's sleep summary.";
     slSheet();
   }
@@ -637,7 +665,7 @@
   function saveSleep(min) {
     const c = checkFor(Date.now()); c.sleep = Math.round(min); c.sby = 'you'; delete c.sscore; delete c.deep; delete c.rem; delete c.sapp; c.at = Date.now(); S.save(true);
   }
-  window.Progress = { saveSleep, recovery, factors, sleepOf, sleepNeed, nightOf, otherNums, groupRecovery, dayRest, balance, classOf, levelOf, stdOf, hardRun, easyNow, makeEasy, SITES, STD,
+  window.Progress = { saveSleep, recovery, factors, sleepOf, sleepNeed, enoughSleep, SLEEP_SLACK, nightOf, otherNums, groupRecovery, dayRest, balance, classOf, levelOf, stdOf, hardRun, easyNow, makeEasy, SITES, STD,
     // 1.31 (daily.js): the stages bar, the time in bed and a night's usual heart numbers, as Recovery draws and counts them
     stageBar, inBed, usualOf: (k, t) => usual(k === 'hrv' ? hrvOn : restOn, t),
     checkOf, checkFor, keyOf, day0 };      // 1.35: for the soreness tracker (sore.js)

@@ -3,15 +3,59 @@
 bundleWww Gradle task or tools/bundle.py), with the words that are about Android changed to their iPhone versions: Apple Health
 for Health Connect, Control Center for Quick Settings, Face ID for the fingerprint, the Lock Screen for Android 16's capsule.
 Only whole phrases of the page's text are changed, never the code. Each change must be found, so a reworded Android text is
-noticed here rather than slipping through. Run:  python3 tools/make_www.py [path to the Android www bundle]"""
-import os, shutil, sys
+noticed here rather than slipping through. 1.59.1: the exercise pictures and clips (the Android build's media pack, 1115
+files) go in too, into www/media, where the page looks for them. Run:
+    python3 tools/make_www.py [path to the Android www bundle] [path to the Android media folder (…/assets/www/media)]"""
+import os, re, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, '..', 'android', 'app', 'build', 'www-bundle', 'www')
+MEDIA = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, '..', 'android', 'media', 'src', 'main', 'assets', 'www', 'media')
 DST = os.path.join(ROOT, 'www')
 
 # (Android words, iPhone words, how many times at least)
 WORDS = [
+    # 1.70: Apple's guideline 2.3.10: no other mobile platform is named anywhere in the iPhone app. Longer phrases first
+    ('some of which may come from Health Connect or Apple Health', 'some of which may come from Apple Health', 1),
+    ('Some of it may come from Health Connect or Apple Health.', 'Some of it may come from Apple Health.', 1),
+    ('Health Connect or Apple Health', 'Apple Health', 0),
+    ('(Settings → Display on the phone)', '(Settings → Display & Brightness → Text Size)', 1),
+    ('It uses your phone’s own speech recognition (Google’s), so GymDay needs no microphone permission.', 'It uses your iPhone’s own speech recognition: the first time, allow the microphone and Speech Recognition.', 1),
+    ('On iPhone only product barcodes are read (not QR codes or shop labels), and the camera zooms so it can focus close up. Without the camera, Google’s scanner is used on Android.',
+     'Only product barcodes are read (not QR codes or shop labels), and the camera zooms so it can focus close up.', 1),
+    (' Android’s own backup (1.55) brings back your log, photos and settings but not your sign-in: sign in again after a restore. Moving straight from your old phone takes everything.',
+     ' An iPhone backup brings back your log, photos and settings; if GymDay asks, sign in again.', 1),
+    ('(on Android, long-press the home screen → Widgets → GymDay; on iPhone, touch and hold the Home Screen → Edit → Add Widget → GymDay)', '(touch and hold the Home Screen → Edit → Add Widget → GymDay)', 1),
+    ('(on Android it is called GymDay week; on iPhone, Week ring)', '(it is called Week ring)', 1),
+    ("'The Quick log widget (1.61)', 'One row of four buttons: Start (today’s workout, or the one running, when it says Open), Food (Add food), Photo (a meal photo) and Weight (your body weight). Android only: on iPhone, Control Center has Start workout, Add food and Meal photo.'",
+     "'Buttons in Control Center (1.61)', 'Control Center can have three GymDay buttons: Start workout, Add food and Meal photo. Open Control Center, tap + at the top left, then Add a Control, and search for GymDay.'", 1),
+    ('Android must allow GymDay’s notifications.', 'Your iPhone must allow GymDay’s notifications: Settings → Notifications → GymDay.', 1),
+    ('OnePlus (OHealth) and Samsung Galaxy watches share sleep with Health Connect: switch on Health Connect in their app, then Turn on automatic, and last night comes in by itself each morning. Noise, boAt and Fire-Boltt apps often don’t share sleep with Health Connect, so take a screenshot of last night in their app and choose it: GymDay reads the numbers. On an iPhone it is Apple Health: an Apple Watch and NoiseFit share sleep there.',
+     'An Apple Watch shares sleep with Apple Health by itself, and NoiseFit does once you allow Sleep there: tap Turn on automatic, and last night comes in by itself each morning. Some boAt and Fire-Boltt apps don’t share sleep with Apple Health, so take a screenshot of last night in their app and choose it: GymDay reads the numbers.', 1),
+    ('on Android long-press the home screen → Widgets → GymDay food; on iPhone touch and hold', 'touch and hold', 1),
+    ('on Android long-press the home screen → Widgets → GymDay; on iPhone touch and hold', 'touch and hold', 1),
+    (' On Android it is GymDay today in the list of widgets.', '', 1),
+    ("Voice needs Google's speech service on this phone", "Voice isn’t available on this iPhone", 1),
+    ('Google Play is getting the barcode scanner ready. Try again in a minute, or type the number now.', 'The barcode scanner is getting ready. Try again in a minute, or type the number now.', 1),
+    ('This needs the Android app and Health Connect', 'This needs the GymDay app and Apple Health', 1),
+    ('OnePlus and OPPO watches work with Android phones, so on this iPhone use', 'OnePlus and OPPO watches don’t share sleep with an iPhone: use', 1),
+    ('Galaxy watches work with Android phones, so on this iPhone use', 'A Galaxy Watch doesn’t share sleep with an iPhone: use', 1),
+    ('Needs the GymDay app on your Android phone, with Health Connect.', 'Needs the GymDay app on your iPhone.', 1),
+    # the Terms: the iPhone app names the iPhone's own services only (the public page covers both phones)
+    ('These terms cover the GymDay app for Android and iPhone, GymDay on the web,', 'These terms cover the GymDay app, GymDay on the web,', 1),
+    ('Apple Health and Health Connect (only if you turn them on), and the App Store and Google Play.', 'Apple Health (only if you turn it on), and the App Store.', 1),
+    ('App Store and Google Play</h3>', 'App Store</h3>', 1),
+    ('These terms are between you and us only, not Apple or Google. Apple and Google are not responsible for GymDay or what is in it, do not have to support or maintain it, and are not the ones',
+     'These terms are between you and us only, not Apple. Apple is not responsible for GymDay or what is in it, does not have to support or maintain it, and is not the one', 1),
+    # 1.47.1: the iPhone's screen reader is VoiceOver
+    ('and TalkBack reads every box by its own name.', 'and VoiceOver reads every box by its own name.', 1),
+    ('Text size and TalkBack (1.21)', 'Text size and VoiceOver (1.21)', 1),
+    ('Every screen also works with TalkBack, the phone’s screen reader', 'Every screen also works with VoiceOver, the iPhone’s screen reader', 1),
+    # 1.46.1: the camera on Android; the iPhone's own camera answer, and what 1.46.1 changes there (a photo picker closed without a photo)
+    ('On Android, the first time you take a photo GymDay asks to use the camera: tap Allow. If you tap Don’t allow, your gallery opens instead, so you can still pick a photo. To allow the camera later: the phone’s Settings → Apps → GymDay → Permissions → Camera. On iPhone: Settings → GymDay → Camera.',
+     'The first time you take a photo, your iPhone asks to let GymDay use the camera: tap Allow. If you tap Don’t Allow, choose Photo Library instead, so you can still pick a photo. To allow the camera later: Settings → GymDay → Camera.', 1),
+    ('On Android, “Take a photo” could do nothing. GymDay now asks once to use the camera; say no and your gallery opens instead.',
+     'Closing the photo picker without a photo now always lets you carry on, and Help says how to allow the camera.', 1),
     ('On Android 16 it also shows in the capsule at the top: tap the capsule for the buttons.',
      'On iPhone it also shows on the Lock Screen and in the Dynamic Island, with the same buttons.', 1),
     ('Pull down the shade, tap ✎ (edit) and drag GymDay’s “Meal photo” or “Add food” tile in.',
@@ -24,10 +68,10 @@ WORDS = [
     ('Fingerprint lock', 'Face ID lock', 1),
     ("Ask for your fingerprint or the phone\\'s PIN when GymDay opens", "Ask for Face ID or the iPhone\\'s passcode when GymDay opens", 1),
     ('Android can estimate one with no watch at all', 'an iPhone can estimate one with no watch at all', 1),
-    ('Health Connect (Google Health)', 'Apple Health', 1),
+    ('Health Connect (Google Health)', 'Apple Health', 0),          # 1.36: the app says Health Connect only now
     ('Health Connect, a free app from Google', 'Apple Health', 1),
     ('Watch &amp; Google Health', 'Watch &amp; Apple Health', 0),
-    ('Watch & Google Health', 'Watch & Apple Health', 1),
+    ('Watch & Google Health', 'Watch & Apple Health', 0),
     ('Google Health', 'Apple Health', 0),
     ('Health Connect', 'Apple Health', 20),
     # the watch apps people have on an iPhone (Samsung Health and Google Fit are Android's); an Apple Watch shares by itself
@@ -35,7 +79,21 @@ WORDS = [
     ('(Samsung Health, Fitbit, Garmin Connect, Strava…)', '(Garmin Connect, Fitbit, Strava…; an Apple Watch does it by itself)', 1),
     ('(Samsung Health, Fitbit, Garmin Connect, Zepp, Mi Fitness and others)', '(Garmin Connect, Fitbit, Zepp, Mi Fitness and others; an Apple Watch does it by itself)', 1),
     ('(Samsung Health, Google Fit, Fitbit, Garmin and others)', '(the Fitness app, Fitbit, Garmin and others)', 1),
+    # 1.59.1: the voice panel's microphone answer, and GymDay's voice model runs on every iPhone that runs GymDay
+    ('GymDay needs the microphone to hear you. Allow it in the phone’s Settings → Apps → GymDay → Permissions.',
+     'GymDay needs the microphone to hear you. Allow it in Settings → GymDay → Microphone (and Speech Recognition, for the iPhone’s speech).', 1),
+    ('On phones with a 64-bit chip (almost all phones from recent years).', 'On every iPhone that runs GymDay.', 1),
+    # 1.66: the buttons on widgets and reminders (an iPhone shows a reminder's buttons when it is held)
+    ('On Android it has two buttons: Taken ticks it off, In an hour asks again.', 'Press and hold it for two buttons: Taken ticks it off, In an hour asks again.', 1),
+    ('On Android, the GymDay and Food widgets have a button with + and the name of a food', 'The GymDay and Food widgets have a button with + and the name of a food', 1),
+    ('The meal reminder and the evening protein reminder have the same button, and a supplement reminder has Taken.',
+     'The meal reminder and the evening protein reminder have the same button, and a supplement reminder has Taken: press and hold the reminder to see them.', 1),
+    ('Each one has its own picture, and buttons for the next step', 'Each one has its own picture, and buttons for the next step when you press and hold it', 1),
 ]
+
+
+# lines that never show on an iPhone (the phone's own answer hides them), and the guard's own list of what they are
+ALLOWED = ('Capsule not showing? On a OnePlus', 'Ready for Android 16')
 
 
 def main():
@@ -63,10 +121,32 @@ def main():
     html = html.replace('</head>', css + '</head>', 1)
     if 'viewport-fit' not in html:
         html = html.replace('name="viewport" content="', 'name="viewport" content="viewport-fit=cover, ', 1)
+    if '127.0.0.1' in html:          # the tests' copy of the page (bundle157.py) lets it reach the stand-in server; the app's own page (app/build/www-bundle/www) doesn't
+        sys.exit('This is the tests\' copy of the page: run gradle\'s bundleWww and give app/build/www-bundle/www')
     open(h, 'w', encoding='utf-8').write(html)
     left = [w for w in ('Health Connect', 'Quick Settings', 'pull-down shade') if w in s]
+    # 1.70: any other visible line that names Android or Google stops the build here (Apple turns such an app down). A line counts when
+    # the word stands in a text of its own words; the code's own names (S.isAndroid, window.Android) are not texts
+    ok = re.compile(r"Google Sheets|Sleep as Android|An Android phone|'Android ' \+|, Android \$|\? 'Android' :|/Android \(")
+    seen = []
+    for line in re.sub(r"^[ \t]*/\*.*?\*/", "", s, flags=re.S | re.M).split('\n'):          # without the notes at the top of each part
+        if line.lstrip().startswith(('//', '*', '/*')):
+            continue
+        for m in re.finditer(r"(?<![\w.$])(?:Android|Google|TalkBack|Play Store)\b(?!\.| &&|\)|\?|;| \|\|)", line):
+            near = line[max(0, m.start() - 70):m.end() + 70]
+            if re.search(r"[a-z]{2,} [a-z]{2,}", near) and not ok.search(line[max(0, m.start() - 30):m.end() + 30]) and not re.search(r"\s//\s[^'\"`]*$", line[max(0, m.start() - 300):m.start()]):
+                seen.append(near.strip())
+    seen = [x for x in seen if not any(k in x for k in ALLOWED)]
+    # 1.59.1: the exercise pictures and clips (media/s, v, f, p), where the page looks for them
+    if os.path.isdir(MEDIA):
+        shutil.copytree(MEDIA, os.path.join(DST, 'media'))
+    else:
+        print('No media at', MEDIA, ': the exercise pictures and clips are left out')
+    media = sum(len(f) for _, _, f in os.walk(os.path.join(DST, 'media')))
     files = sum(len(f) for _, _, f in os.walk(DST))
-    print('www for iPhone:', files, 'files;', 'Android words left:', left or 'none')
+    if seen:
+        sys.exit('Lines on the iPhone that still name another phone, put them in WORDS:\n  ' + '\n  '.join(seen[:40]))
+    print('www for iPhone:', files, 'files (media:', media, ');', 'Android words left:', left or 'none')
 
 
 main()

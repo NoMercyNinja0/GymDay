@@ -9,7 +9,8 @@
   const toast = m => window.toast(m);
   const DAY = 86400000;
   const st = () => D.settings;
-  const on = () => st().kcal !== false;
+  const on = () => (window.__calm !== false && window.Use ? window.Use.food() : st().kcal !== false);
+  const wkWord = () => (window.Use && !window.Use.gym() ? 'activities' : 'workouts');          // 1.48: Food only has activities, not workouts          // 1.48: what GymDay is used for (use.js); the old switch in the old ways
   const wOn = () => !window.Watch || window.Watch.on();          // 1.33: off = no watch (watch.js)
   const mode = () => (st().kcMode === 'all' ? 'all' : 'workouts');
   const n0 = v => Math.round(v || 0).toLocaleString('en-US');
@@ -18,7 +19,7 @@
   const prevDay = t0 => { const d = new Date(t0); d.setDate(d.getDate() - 1); return d.getTime(); };
   const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dm = ts => { const d = new Date(ts); return `${d.getDate()} ${A.MONTHS_LONG[d.getMonth()].slice(0, 3)}`; };
-  const clock = ts => { const d = new Date(ts); let h = d.getHours(); const m = d.getMinutes(), ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return `${h}:${m < 10 ? '0' : ''}${m} ${ap}`; };
+  const clock = ts => A.fmtClock(ts, 12);          // 1.42: the phone's way (12 or 24 hours); this place's own (12) off a phone
   const top = (title, sub) => `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${title}</h1><div class="sub">${sub}</div></div></div>`;
   const num = v => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(x) ? x : 0; };
   if (!Array.isArray(D.food)) D.food = [];
@@ -30,11 +31,29 @@
   // Burnt
   // =====================================================================================================
   // body weight in kg nearest before a moment (or the earliest after it); null when none was ever logged
-  function weightKg(t) {
-    const b = (D.body || []).filter(x => x.kg > 0); if (!b.length) return null;
-    const before = b.filter(x => x.t <= t).sort((x, y) => y.t - x.t)[0];
-    return (before || b.slice().sort((x, y) => x.t - y.t)[0]).kg;
+  // 1.36 (1): the weight of a whole day is its last weigh-in (or the latest before it), so a morning weigh-in no longer changes the day's
+  // target and burn halfway through it (3,340 on the Food page but "of your 3,350 kcal day" on a breakfast food)
+  // 1.65.1: the body log is kept in the unit that is set (1.55), so in pounds for someone using lb: weightU is that number, and
+  // weightKg turns it into kilograms for every formula (a 154 lb body was worked out as 154 kg: 4,480 kcal and 245 g of protein
+  // instead of 2,570 and 110). `__v1651 = false` gives the old way.
+  const LB = 2.20462262;
+  const isLb = () => D.settings.unit === 'lb' && window.__v1651 !== false;
+  let wIn = null;          // 1.72: the weigh-ins in order of time (two at the same moment: the one added last comes last), kept until something is saved
+  function weightU(t) {
+    const B = D.body || []; if (!wIn || wIn.B !== B || wIn.n !== B.length || wIn.r !== S.rev()) wIn = { B, n: B.length, r: S.rev(), L: B.map((x, i) => [x, i]).filter(p => p[0].kg > 0).sort((p, q) => p[0].t - q[0].t || p[1] - q[1]).map(p => p[0]) };
+    const b = wIn.L; if (!b.length) return null; const end = dayStart(t) + DAY - 1; let lo = 0, hi = b.length; while (lo < hi) { const m = (lo + hi) >> 1; if (b[m].t <= end) lo = m + 1; else hi = m; }
+    return (lo ? b[lo - 1] : b[0]).kg;
   }
+  // 1.72: what was logged between two moments. Sorted once into days of 24 hours (a day here can reach into two of them), kept until something is saved: a page that looks at many days went
+  // through the whole log for each of them
+  const inDays = {};
+  function between(k, f, t0, t1) {
+    const a = D[k] || []; let x = inDays[k]; if (!x || x.a !== a || x.n !== a.length || x.r !== S.rev()) { x = inDays[k] = { a, n: a.length, r: S.rev(), m: new Map() }; for (const e of a) { const d = Math.floor(e[f] / DAY), q = x.m.get(d); if (q) q.push(e); else x.m.set(d, [e]); } }
+    const out = []; for (let d = Math.floor(t0 / DAY), z = Math.floor((t1 - 1) / DAY); d <= z; d++) for (const e of x.m.get(d) || []) if (e[f] >= t0 && e[f] < t1) out.push(e); return out;
+  }
+  function weightKg(t) { const w = weightU(t); return w == null ? null : isLb() ? w / LB : w; }
+  // a weight in kg as the person reads weights: "70.1 kg", or "154.5 lb"
+  const wText = kg => (isLb() ? `${A.fmtW(Math.round(kg * LB * 10) / 10)} lb` : `${A.fmtW(Math.round(kg * 10) / 10)} kg`);
   const me = () => st().me || {};
   const ageNow = () => { const m = me(); return m.age > 0 ? m.age + Math.floor((Date.now() - (m.ageAt || Date.now())) / (365.25 * DAY)) : 0; };
   // v1.18: the daily energy need follows ICMR-NIN 2020 (Nutrient Requirements for Indians, RDA and EAR), for ages 10 to 100.
@@ -87,6 +106,64 @@
   const restPerMin = t => { const r = rest(t); return (r != null ? r : (weightKg(t) || 70) * 24) / 1440; };
   const everyPerMin = t => { const e = everyday(t); return e != null ? e / 1440 : restPerMin(t); };
   const beyond = (gross, mins, per) => Math.max(0, Math.round(gross - per * mins));
+  // 1.46 (1): under 19, an activity's estimate follows the Youth Compendium of Physical Activities (NCCOR; Butte and others, 2018):
+  // METy × the young person's own BMR (Schofield, which rest() is under 19) × the minutes. A child's body at rest uses more for each
+  // kg than the 1 kcal a kg an hour the adult way stands on, so the adult way reads low for them. YF turns the adult list's value
+  // into the youth one for ages 10–12, 13–15 and 16–18: for walking, running, cycling, hiking and skipping from the Youth
+  // Compendium's own numbers at the same speeds (walking 4 to 6.5 km/h is 4.5 to 6.0 METy at 16–18 against 3.8 to 5.5); for the
+  // rest, its sports (basketball 7.5, football 8.7, tennis 6.7 at 16–18) sit at the adult values, and 4% and 8% under them at
+  // 13–15 and 10–12. Lifting is left as it is: the Youth Compendium's few strength numbers (1.8 to 2.9 METy) are for light exercises.
+  const YF0 = [0.92, 0.96, 1], YF = { walking: [1.08, 1.15, 1.21], nordic: [1.08, 1.15, 1.21], hiking: [1.13, 1.15, 1.17], running: [0.97, 1.05, 1.12], cycling: [0.86, 0.92, 1], skipping: [0.86, 0.87, 0.89] };
+  function youthOf(t) { if (window.__calm === false) return null; const k = known(t); if (!k || k.a >= 19) return null; const r = rest(t); return r > 0 ? { perMin: r / 1440, g: k.a <= 12 ? 0 : k.a <= 15 ? 1 : 2 } : null; }
+  // what `mins` of an activity at `met` (the adult list's value) burn, the resting part included
+  function estKcal(met, aid, mins, t) { const y = youthOf(t); return y ? met * (YF[aid] || YF0)[y.g] * y.perMin * mins : met * (weightKg(t) || 70) * mins / 60; }
+  // 1.46 (14): a trend that one or two odd points don't swing (Siegel's repeated medians): for each point the middle of its slopes
+  // to every other point at least half a day away, then the middle of those. pts: [[x, y]]; null when no two points are far enough apart
+  const mid = a => { a.sort((p, q) => p - q); return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; };
+  function tsSlope(pts) {
+    const ms = [];
+    for (let i = 0; i < pts.length; i++) { const a = []; for (let j = 0; j < pts.length; j++) { const dx = pts[j][0] - pts[i][0]; if (j !== i && Math.abs(dx) >= 0.5) a.push((pts[j][1] - pts[i][1]) / dx); } if (a.length) ms.push(mid(a)); }
+    return ms.length ? mid(ms) : null;
+  }
+  // a week's weight change: with three weigh-ins or more, what the trend through them says (not the last minus the first)
+  function trendCh(bw) {
+    if (bw.length < 2) return null;
+    const s = window.__calm !== false && bw.length >= 3 ? tsSlope(bw.map(x => [x.t / DAY, x.kg])) : null;
+    return s != null ? s * (bw[bw.length - 1].t - bw[0].t) / DAY : bw[bw.length - 1].kg - bw[0].kg;
+  }
+  // 1.46 (12): an activity over the same minutes as a workout: those minutes count once, at the higher of the two. What comes off the
+  // activity's own addition: the lower of the two's additions over the minutes they share (five or more).
+  function dupOff(y, ws) {
+    if (window.__calm === false || !(y.add > 0) || !(y.b.mins > 0)) return { off: 0, mins: 0 };
+    const y0 = num(y.x.t), y1 = y0 + y.b.mins * 60000; let off = 0, mins = 0;
+    for (const x of ws) {
+      if (!(x.add > 0) || !(x.b.cm > 0)) continue;
+      const x0 = x.s.start, x1 = x.s.end > x0 ? x.s.end : x0 + x.b.cm * 60000, T = (Math.min(y1, x1) - Math.max(y0, x0)) / 60000;
+      if (!(T >= 5)) continue;
+      off += Math.min(y.add / y.b.mins, x.add / x.b.cm) * T; mins += T;
+    }
+    return { off: Math.min(y.add, Math.round(off)), mins: Math.round(mins) };
+  }
+  // 1.46 (2): steps. On a day with steps but no calories from a watch, the everyday burn (a usual day at the level set in About me)
+  // moves with the steps: those beyond what such a day has (STEP_BASE), without the ones taken in a logged walk, run, sport or
+  // workout (they have their own calories), at what a step costs beyond resting: 0.5 kcal a kg a km (the walking equation's 0.1 ml
+  // of oxygen a kg a metre), a step being 0.414 of the height. Never more than +400 or −150 kcal, and today only upwards.
+  const STEP_BASE = [4000, 7500, 11000, 14000];
+  const CAD = { walking: 110, nordic: 115, racewalk: 150, hiking: 100, running: 165, stairs: 90 }, CAD_G = { team: 80, india: 80, racket: 65, dance: 90, fit: 60, combat: 60, run: 100 };
+  let sportG = null;
+  const cadOf = aid => { if (!sportG) { sportG = {}; for (const r of ((window.SPORTDATA || {}).list || [])) sportG[r[0]] = r[3]; } return CAD[aid] != null ? CAD[aid] : CAD_G[sportG[aid]] || 0; };
+  function stepsAdj(t0, act, sp, ws) {
+    if (window.__calm === false || st().kcStepsOff || !act || !(act.steps > 0)) return null;
+    const k = known(t0), h = num(me().h); if (!k || !(h > 0)) return null;
+    const mine = Math.round(sp.reduce((a, y) => a + cadOf(y.x.aid) * y.b.mins, 0) + ws.reduce((a, x) => a + 12 * x.b.mins, 0));
+    const base = STEP_BASE[actLevel()], per = 0.5 * 0.414 * h * k.w / 100000, raw = (act.steps - mine - base) * per;
+    const adj = Math.round(Math.max(t0 >= dayStart(Date.now()) ? 0 : -150, Math.min(400, raw)) / 5) * 5;
+    return { adj, steps: Math.round(act.steps), mine, base, per };
+  }
+  // 1.46 (13): the watch check's correction, when the person took it (settings.kcWatchK: 0.8 to 1.15); else 1
+  const watchK = () => { const k = num(st().kcWatchK); return window.__calm !== false && st().kcWatchChk !== false && k >= 0.8 && k <= 1.15 ? k : 1; };
+  const wkText = d => (d.wk && d.wk !== 1 ? ` · counted ${Math.round(Math.abs(1 - d.wk) * 100)}% ${d.wk < 1 ? 'lower' : 'higher'} (watch check)` : '');
+
   // What one workout burnt: { kcal (what is shown), net (what it adds to the everyday burn), src: typed | watch | shot | est | none }
   function burnOf(s) {
     const mins = Math.max(0, S.gymMs(s) / 60000), w = weightKg(s.start), restMin = restPerMin(s.start), per = everyPerMin(s.start);
@@ -115,20 +192,20 @@
     let kcal = 0, kind = '';
     if (x.how === 'typed') { kcal = Math.round(num(x.kc)); kind = x.kk || ''; }
     else if (x.how === 'shot') { kcal = Math.round(num(x.shot && x.shot.kcal)); kind = (x.shot && x.shot.kind) || ''; }
-    else kcal = Math.round(num(x.met) * kg * mins / 60 / 5) * 5;
-    const gross = (x.how === 'typed' || x.how === 'shot' ? kcal : num(x.met) * kg * mins / 60) + (kind === 'active' ? restMin * mins : 0);
+    else kcal = Math.round(estKcal(num(x.met), x.aid, mins, x.t) / 5) * 5;          // 1.46: under 19, the Youth Compendium's way
+    const gross = (x.how === 'typed' || x.how === 'shot' ? kcal : estKcal(num(x.met), x.aid, mins, x.t)) + (kind === 'active' ? restMin * mins : 0);
     return { kcal, gross, mins, src: x.how || 'est', kind, kg, guess: !w && (x.how || 'est') === 'est', restMin, per: everyPerMin(x.t) };
   }
-  const srcText = b => b.src === 'typed' ? 'typed by you' : b.src === 'watch' ? 'from your watch' : b.src === 'shot' ? `from your screenshots${b.app ? ' · ' + b.app : ''}` : b.src === 'est'
-    ? `estimate: ${Math.round(b.mins)} min${b.feel ? ' that felt ' + FEELS[b.feel] : ''} at ${A.fmtW(Math.round(b.kg))} kg${b.guess ? ' (log your body weight for a closer number)' : ''}` : 'no time recorded';
+  const srcText = b => b.src === 'typed' ? 'typed by you' : b.src === 'watch' ? 'from your watch' : b.src === 'shot' ? `from your screenshots${b.app ? ' · ' + A.esc(String(b.app)) : ''}` : b.src === 'est'
+    ? `estimate: ${Math.round(b.mins)} min${b.feel ? ' that felt ' + FEELS[b.feel] : ''} at ${window.__v1651 === false ? A.fmtW(Math.round(b.kg)) + ' kg' : wText(b.kg)}${b.guess ? ' (log your body weight for a closer number)' : ''}` : 'no time recorded';
 
   function dayOf(t0) {
     const t1 = nextDay(t0);
-    const food = (D.food || []).filter(f => f.t >= t0 && f.t < t1).sort((a, b) => a.t - b.t);
-    const ws = D.sessions.filter(s => s.start >= t0 && s.start < t1).sort((a, b) => a.start - b.start).map(s => ({ s, b: burnOf(s) }));
-    const eaten = food.reduce((a, f) => a + (f.kcal || 0), 0), protein = food.reduce((a, f) => a + (f.p || 0), 0);
-    const carbs = food.reduce((a, f) => a + (f.c || 0), 0), fat = food.reduce((a, f) => a + (f.f || 0), 0), fibre = food.reduce((a, f) => a + (f.fib || 0), 0);
-    const sp = (D.sports || []).filter(x => x.t >= t0 && x.t < t1).sort((a, b) => a.t - b.t).map(x => ({ x, b: actBurn(x) }));
+    const food = between('food', 't', t0, t1).sort((a, b) => a.t - b.t);
+    const ws = between('sessions', 'start', t0, t1).sort((a, b) => a.start - b.start).map(s => ({ s, b: burnOf(s) }));
+    const eaten = food.reduce((a, f) => a + num(f.kcal), 0), protein = food.reduce((a, f) => a + num(f.p), 0);          // 1.42.1: num (text was strung together)
+    const carbs = food.reduce((a, f) => a + num(f.c), 0), fat = food.reduce((a, f) => a + num(f.f), 0), fibre = food.reduce((a, f) => a + num(f.fib), 0);
+    const sp = between('sports', 't', t0, t1).sort((a, b) => a.t - b.t).map(x => ({ x, b: actBurn(x) }));
     const base = mode() === 'all' ? everyday(t0) : null;
     const act = actOf(t0), onWatch = !!(act && (act.kt > 0 || (act.ka > 0 && rest(t0) != null))), cut = onWatch ? cutOf(act, t0, t1) : null;
     // v1.17: what each activity adds. On a day counted from the watch, one done with the watch on is already in its total (one not yet
@@ -138,21 +215,51 @@
     // what each workout adds: beyond the everyday burn's share of its time; on a watch day nothing (it is in the watch's total)
     // unless it started after the watch's numbers were taken (v1.21.8); with Burnt counting workouts only, all of it
     for (const x of ws) { x.after = cut != null && x.s.start >= cut; x.add = onWatch ? (x.after ? x.b.net : 0) : base != null ? x.b.net : x.b.kcal; }
+    // 1.46: an activity over the same minutes as a workout: those minutes count once, at the higher of the two (dupOff)
+    if (window.__calm !== false && ws.length) for (const y of sp) { const o = dupOff(y, ws); if (o.off > 0) { y.add -= o.off; y.dup = o.mins; } }
     const gym = ws.reduce((a, x) => a + x.b.kcal, 0) + sp.reduce((a, y) => a + y.b.kcal, 0), net = ws.reduce((a, x) => a + x.b.net, 0), spAdd = sp.reduce((a, y) => a + y.add, 0);
-    let burnt = base != null ? base + net + spAdd : ws.reduce((a, x) => a + x.b.kcal, 0) + spAdd, watch = '', wv = 0, tail = 0;
+    const sa = base != null && !onWatch ? stepsAdj(t0, act, sp, ws) : null, kw = watchK();          // 1.46: a day with steps and no watch calories; the watch check
+    let burnt = base != null ? base + (sa ? sa.adj : 0) + net + spAdd : ws.reduce((a, x) => a + x.b.kcal, 0) + spAdd, watch = '', wv = 0, tail = 0;
     // v1.13: the whole day read from the watch's screenshots counts instead (its total already has the workouts in it).
     // v1.21.8: numbers taken during the day (`cut`) cover the day up to then: the rest of the day counts at the usual pace (`tail`;
     // with only active calories, the resting part of the whole day is already in), and the workouts after it add theirs (`wAfter`)
     const wAfter = ws.reduce((a, x) => a + (x.after ? x.add : 0), 0), left = cut != null ? (t1 - cut) / 60000 : 0;
-    if (act && act.kt > 0) { watch = 'total'; wv = act.kt; tail = Math.round(everyPerMin(t0) * left); burnt = wv + tail + wAfter + spAdd; }
-    else if (act && act.ka > 0) { const r = rest(t0); if (r != null) { watch = 'active'; wv = Math.round(r + act.ka); tail = Math.round(Math.max(0, everyPerMin(t0) - restPerMin(t0)) * left); burnt = wv + tail + wAfter + spAdd; } }
-    return { t0, food, ws, sp, eaten, protein, carbs, fat, fibre, gym, base, burnt, watch, act, onWatch, cut, wv, tail, diff: eaten - burnt };
+    if (act && act.kt > 0) { watch = 'total'; wv = Math.round(act.kt * kw); tail = Math.round(everyPerMin(t0) * left); burnt = wv + tail + wAfter + spAdd; }
+    else if (act && act.ka > 0) { const r = rest(t0); if (r != null) { watch = 'active'; wv = Math.round((r + act.ka) * kw); tail = Math.round(Math.max(0, everyPerMin(t0) - restPerMin(t0)) * left); burnt = wv + tail + wAfter + spAdd; } }
+    return { t0, food, ws, sp, eaten, protein, carbs, fat, fibre, gym, base, burnt, watch, act, onWatch, cut, wv, tail, steps: sa, wk: watch ? kw : 1, diff: eaten - burnt };
   }
 
   // =====================================================================================================
   // The screen
   // =====================================================================================================
-  let cur = dayStart(Date.now()), span = 7, moreOpen = false;          // 1.35.2: "More about this day" stays open once opened (until the app restarts)
+  // 1.42 (67): after midnight, until 4 am, the food day is still the day before: a late dinner or snack is last night's, not the new
+  // day's (it went into the new day's Dinner). New ways only; "Today ›" still goes to the new day
+  const lateNight = () => window.__calm !== false && new Date().getHours() < 4;
+  const foodToday = () => { const t = dayStart(Date.now()); return lateNight() ? prevDay(t) : t; };
+  // 1.55: the real time is kept too: each stamp remembers when it was made, and the next save puts it on the food as rt (calories
+  // and the day are still last night's; the food's row says "12:40 am, after midnight")
+  const lateReal = new Map();
+  const lateStamp = () => {
+    const t = dayStart(Date.now()), s = t - 60000 + Math.min(59000, Math.floor((Date.now() - t) / 240));      // 23:59 the day before, in the order they came
+    if (window.__v155 !== false) { lateReal.set(s, Math.floor(Date.now() / 1000) * 1000); if (lateReal.size > 200) lateReal.delete(lateReal.keys().next().value); }
+    return s;
+  };
+  // rt only while the food is still a late-night one: a time or day changed since (t no longer 23:59 of the day before rt) drops it
+  const lateOk = e => {
+    const d = new Date(e.t); if (d.getHours() !== 23 || d.getMinutes() !== 59) return false;
+    const n = new Date(dayStart(e.t)); n.setDate(n.getDate() + 1); n.setHours(0, 0, 0, 0);
+    return dayStart(e.rt) === n.getTime() && e.rt - n.getTime() < 4 * 3600e3;
+  };
+  function tagLate() {
+    if (window.__v155 === false || !Array.isArray(D.food)) return;
+    for (const e of D.food) {
+      if (!e || !e.t) continue;
+      if (!e.rt && lateReal.size && lateReal.has(e.t)) e.rt = lateReal.get(e.t);
+      else if (e.rt && !lateOk(e)) delete e.rt;
+    }
+  }
+  if (S.save && !S.save.__late) { const save0 = S.save; S.save = function () { try { tagLate(); } catch (x) { } return save0.apply(this, arguments); }; S.save.__late = 1; }
+  let cur = foodToday(), span = 7, moreOpen = false;          // 1.35.2: "More about this day" stays open once opened (until the app restarts)
   // 1.35.2: GymDay left open overnight: at the next look (or at midnight) the Food tab moves on to the new day if it was on
   // today, so breakfast doesn't go into yesterday. tidy.js calls this and redraws.
   let todayWas = cur;
@@ -162,6 +269,7 @@
   const thumbOf = f => (f.pic ? S.loadPhoto(f.pic) : '');
 
   function chart() {
+    if (window.Graph172 && window.Graph172.on()) return window.Graph172.eb();          // 1.72: drawn like Insights
     const days = []; let t = dayStart(Date.now()); for (let i = 0; i < span; i++) { days.unshift(dayOf(t)); t = prevDay(t); }
     const goal = goalKcal(), tk = A.ticks3(0, Math.max(500, goal, ...days.map(d => Math.max(d.eaten, d.burnt))), true), hi = tk[2];      // 1.33: round numbers on the left
     const W = 320, H = 150, L = 6, B = 22, T = 10, slot = (W - 2 * L) / span, bw = Math.max(2, Math.min(13, slot / 2 - (span > 10 ? 0.6 : 2)));
@@ -172,7 +280,7 @@
       if (sel) g += `<rect x="${(cx - slot / 2).toFixed(1)}" y="${T - 6}" width="${slot.toFixed(1)}" height="${H - T - B + 8}" rx="6" fill="var(--bg3)"/>`;
       if (d.eaten) g += `<rect class="kc-e" x="${(cx - bw - 0.5).toFixed(1)}" y="${y(d.eaten).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - y(d.eaten)).toFixed(1)}" rx="${Math.min(3, bw / 2)}"/>`;
       if (d.burnt) g += `<rect class="kc-b" x="${(cx + 0.5).toFixed(1)}" y="${y(d.burnt).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - y(d.burnt)).toFixed(1)}" rx="${Math.min(3, bw / 2)}"/>`;
-      if (span <= 10 || (span - 1 - i) % 5 === 0) g += `<text x="${cx.toFixed(1)}" y="${H - 6}" font-size="11" text-anchor="middle" fill="var(--${sel ? 'text' : 'dim'})">${span <= 10 ? WD[new Date(d.t0).getDay()][0] : new Date(d.t0).getDate()}</text>`;
+      if (span <= 10 || (span - 1 - i) % 5 === 0) g += `<text x="${cx.toFixed(1)}" y="${H - 5}" font-size="14" text-anchor="middle" fill="var(--${sel ? 'text' : 'dim'})">${span <= 10 ? WD[new Date(d.t0).getDay()][0] : new Date(d.t0).getDate()}</text>`;
       g += `<rect x="${(cx - slot / 2).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${H}" fill="transparent" data-act="kcDay" data-t="${d.t0}"/>`;
     });
     if (goal) g = `<line x1="${L}" x2="${W - L}" y1="${y(goal).toFixed(1)}" y2="${y(goal).toFixed(1)}" stroke="var(--dim)" stroke-width="1" stroke-dasharray="3 4"/>` + g;
@@ -194,26 +302,28 @@
   VIEWS.calories = {
     html() {
       if (st().water) { delete st().water; S.save(); }                       // v1.13: water was taken out of the app, with what it had kept
-      const d = dayOf(cur), all = mode() === 'all', goal = goalKcal(cur), F = window.Food;
+      const d = dayOf(cur), all = mode() === 'all', goal = goalKcal(cur), F = window.Food, calm = window.__calm !== false;
       // v1.12: the Food tab (second in the bottom bar); opened from another screen it has a back button
-      let h = `<div class="top">${A.depth() > 1 ? '<button class="back" data-act="back">‹</button>' : ''}<div class="grow"><h1>Food</h1><div class="sub">What you eat, against your daily limits</div></div><button class="btn sm" data-act="kcMe">About me</button></div>`
-        + `<div class="kc-day"><button class="ib" data-act="kcPrev" aria-label="The day before">‹</button><div class="grow"><b>${dayLabel(cur)}</b></div>${isToday() ? '' : `<button class="chip sm today-pill" data-act="kcToday">Today ›</button>`}<button class="ib" data-act="kcNext" ${isToday() ? 'disabled' : ''} aria-label="The day after">›</button></div>
-        <div class="stats"><div class="stat tap kc-stat-go" id="kcEaten" data-act="kcEatenWhy"><div class="k2">Eaten <span class="kc-go" aria-hidden="true">›</span></div><div class="v">${n0(d.eaten)}</div><div class="k">kcal${d.protein ? ` · ${Math.round(d.protein)} g protein` : ''}</div></div>
-          <div class="stat tap kc-stat-go" id="kcBurnt" data-act="kcBurntWhy"><div class="k2">Burnt <span class="kc-go" aria-hidden="true">›</span></div><div class="v">${n0(d.burnt)}</div><div class="k">${d.watch ? 'whole day, your watch' : d.base != null ? 'everyday + workouts' : 'in workouts'}</div></div></div>`
+      let h = `<div class="top">${A.depth() > 1 ? '<button class="back" data-act="back">‹</button>' : ''}<div class="grow"><h1>Food</h1><div class="sub">${window.__v1651 !== false ? 'Against your daily limits' : 'What you eat, against your daily limits'}</div></div><button class="btn sm" data-act="kcMe">About me</button></div>`
+        + `<div class="kc-day"><button class="ib" data-act="kcPrev" aria-label="The day before">‹</button><div class="grow"><b>${dayLabel(cur)}</b></div>${isToday() ? '' : `<button class="chip sm today-pill" data-act="kcToday">Today ›</button>`}<button class="ib" data-act="kcNext" ${isToday() ? 'disabled' : ''} aria-label="The day after">›</button></div>${lateNight() && cur === foodToday() ? '<p class="xs dim kc-late" style="margin:2px 0 6px">After midnight, food goes to yesterday until 4 am.</p>' : ''}
+        <div class="stats"><div class="stat tap kc-stat-go" id="kcEaten" data-act="kcEatenWhy"><div class="k2">Eaten <span class="kc-go" aria-hidden="true">›</span></div><div class="v">${n0(d.eaten)}</div><div class="k">kcal${d.protein ? ` · ${Math.round(d.protein)} g protein` : ''}</div>${calm && F && F.giveOrTake ? (g => (g.pm >= 30 ? `<div class="k kc-gt">give or take ${n0(g.pm)}</div>` : ''))(F.giveOrTake(d.food)) : ''}</div>
+          <div class="stat tap kc-stat-go" id="kcBurnt" data-act="kcBurntWhy"><div class="k2">Burnt <span class="kc-go" aria-hidden="true">›</span></div><div class="v">${n0(d.burnt)}</div><div class="k">${d.watch ? 'whole day, your watch' : d.base != null ? (d.ws.length || d.sp.length ? `everyday + ${wkWord()}` : 'everyday burn') : `in ${wkWord()}`}</div></div></div>`
       ;
       // 1.35.2 (calmer Food tab): the ways to add food come straight after the day's numbers, then the one question and the
       // target; the rarely needed cards are under "More about this day" at the bottom (tests keep the old order with __calm)
-      const calm = window.__calm !== false;
-      const pre = (window.Review ? window.Review.askCard() : '') + (F ? F.targetCard(d) : '') + (window.Review ? window.Review.card(d) : '');
+      // 1.47.1 (3): no daily limits yet: "Your daily limits" comes first and asks what you eat in its form (the question's own card
+      // came first and pushed the limits behind the bottom bar)
+      const noLim = calm && F && F.targets && !F.targets(d.t0);
+      const pre = (window.Review && !noLim ? window.Review.askCard() : '') + (F ? F.targetCard(d) : '') + (window.Review ? window.Review.card(d) : '');
       if (!calm) h += pre;
       const diffCard = `<div class="card" id="kcDiff"><div class="row"><div class="grow"><div class="k2">Eaten − burnt</div><div class="title">${diffText(d.diff)}</div></div>
           ${goal ? `<div class="right"><div class="k2">Target</div><div class="small">${n0(goal)} · ${d.eaten <= goal ? n0(goal - d.eaten) + ' left' : n0(d.eaten - goal) + ' over'}</div></div>` : ''}</div>
           <p class="xs muted mt8">${d.watch && d.cut != null ? `Burnt is ${d.watch === 'total' ? "your watch's total" : "your resting burn plus your watch's active calories"} up to ${clock(d.cut)}, ${viaHc(d.act) ? 'the newest it sent through Health Connect' : 'when its numbers were taken'}, plus the rest of the day at your usual pace and what you did after it.` : d.watch === 'total' ? (viaHc(d.act) ? "Burnt is your watch's total for the whole day, from Health Connect (your workouts are in it)." : d.act && d.act.typed ? "Burnt is your watch's total for the whole day, as you typed it (your workouts are in it)." : "Burnt is your watch's total for the whole day, read from its screenshots (your workouts are in it).") : d.watch === 'active' ? "Burnt is your resting burn plus your watch's active calories for the day." : d.base != null ? 'Burnt is your everyday burn for the whole day plus what your workouts and activities added on top of it.' : all ? `To count everyday burn too, add your height and age. <span class="accent" data-act="kcMe">About me</span>` : `Burnt counts workouts and activities only, so this is not your whole day. <span class="accent" data-act="kcMe">Count everyday burn too</span>`}</p></div>`;
-      h += `<div class="kc-adds"><button class="btn primary" data-act="kcAdd">+ Add food</button><button class="btn" data-act="kcPhoto">📷 Photo</button><button class="btn" data-act="kcScan">▥ Scan</button></div>
-        <div class="kc-adds2"><button class="btn kc-outbtn" data-act="kcOut">🍽 Eating out</button>${F && F.whatNow && isToday() ? `<button class="btn kc-whatbtn" data-act="kcWhatNow">🤔 What should I eat?</button>` : ''}</div>`;
-      if (calm) h += pre;
+      h += `<div class="kc-adds${calm ? (whenOn() ? ' kc-adds3' : ' kc-adds4') : ''}"><button class="btn primary" data-act="kcAdd">+ Add food</button><button class="btn" data-act="kcPhoto">📷 Photo</button><button class="btn" data-act="kcScan">▥ Scan</button>${calm && !whenOn() ? '<button class="btn" data-act="kcType">✍ Type it</button>' : ''}</div>
+        <div class="kc-adds2">${calm ? (window.Healthy && window.Healthy.on() ? `<button class="btn kc-hlbtn" data-act="hlOpen">🥗 Healthy check</button>` : '') : `<button class="btn kc-outbtn" data-act="kcOut">🍽 Eating out</button>`}${F && F.whatNow && isToday() ? `<button class="btn kc-whatbtn" data-act="kcWhatNow">🤔 What should I eat?</button>` : ''}</div>`;
+      if (calm) h += pre + (window.Healthy ? window.Healthy.overHtml(cur) : '');          // 1.47: on a day over the target, what that comes to, as information
       h += waitCard() + weekCard();                         // v1.27: photos taken without a signal
-      h += F ? F.mealsHtml(d) + (window.Meals ? window.Meals.card(cur) : '') + F.pinsHtml(d) + (window.Supps ? window.Supps.card(cur) : '') : '';
+      h += F ? (F.timesCard ? F.timesCard(d) : '') + F.mealsHtml(d) + (window.Meals ? window.Meals.card(cur) : '') + F.pinsHtml(d) + (window.Supps ? window.Supps.card(cur) : '') : '';
       h += actCard(d);
       // v1.17: what each one adds on top of the everyday burn (the everyday burn already counts its time at your usual pace).
       // v1.21.8: and why, in a line under it; on a watch day, in its total or (started after its numbers were taken) what it adds
@@ -227,7 +337,7 @@
         ${d.watch ? `<div class="list-item tap" data-act="acView" id="kcWatchRow"><div class="grow"><div class="small" style="font-weight:600">${d.cut != null ? `Your watch, up to ${clock(d.cut)}` : 'Whole day, from your watch'}</div><div class="xs muted">${d.cut == null ? (d.watch === 'total' ? `counted as Burnt instead of the lines above${d.sp.some(y => y.add > 0) ? ', with what you did without the watch on top' : ''}` : 'your resting burn + its active calories, counted as Burnt')
           : `${d.watch === 'total' ? 'its total' : 'your resting burn + its active calories'}, with whatever it recorded before then · ${viaHc(d.act) ? 'kept up to date from Health Connect' : 'tap to change the time'}`}</div></div><div class="small" style="font-weight:700">${n0(d.cut == null ? d.burnt : d.wv)}</div></div>` : ''}
         ${d.watch && d.cut != null ? `<div class="list-item" id="kcTailRow"><div class="grow"><div class="small" style="font-weight:600">Rest of the day after ${clock(d.cut)}</div><div class="xs muted">at your usual pace, until you add new numbers from your watch</div></div><div class="small" style="font-weight:700">+ ${n0(d.tail)}</div></div>` : ''}
-        ${SP ? `<button class="btn block mt12" data-act="mvAdd">+ Add an activity</button><div class="xs dim mt4" style="text-align:center">A sport, a walk, a swim… by its calories${wOn() ? ', a photo of your watch' : ''}, or how long and how hard</div>` : ''}</div>`;
+        ${SP ? `<button class="btn block mt12" data-act="mvAdd">+ Add an activity</button><div class="xs dim mt4" style="text-align:center">A sport, a walk, a swim… by its calories${wOn() ? ', a photo of your watch' : ''}, or how long and how hard</div>` : ''}${srcLine('burn', 'kcal')}</div>`;
       if (calm) h += `<details class="card kc-moreday" id="kcMore"${moreOpen ? ' open' : ''}><summary class="kc-moreday-s">More about this day <span class="xs dim">eaten − burnt, the chart, body weight</span></summary>${diffCard + chart() + weightCard()}</details>`;
       else h += diffCard + chart() + weightCard();
       h += `<details class="card kc-how"><summary>How these numbers are worked out</summary>
@@ -250,13 +360,14 @@
     },
     refresh() { return Promise.resolve(); }
   };
-  ACT.openCalories = () => { cur = dayStart(Date.now()); A.setRoot('calories'); };
+  ACT.openCalories = () => { cur = foodToday(); A.setRoot('calories'); };
   document.addEventListener('toggle', e => { const t = e.target; if (t && t.id === 'kcMore') moreOpen = t.open; }, true);
 
   // ---------------------------------------------------------------- v1.12: body weight and the weekly report (v1.13: water taken out)
   const keyDay = t0 => { const d = new Date(t0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   function weightCard() {
     const b = (D.body || []).filter(x => x.kg > 0).sort((x, y) => x.t - y.t), now = Date.now(), pts = b.filter(x => x.t >= now - 90 * DAY), last = b[b.length - 1];
+    if (pts.length >= 2 && window.Graph172 && window.Graph172.on() && window.Graph168 && window.Graph168.on()) { const g8 = window.Graph168.body({ id: 'kcw', of: 'kcw', ctx: 'kcw', cardId: 'kcWeight', title: 'Body weight', end: `<div class="g2-end"><button type="button" class="btn" data-act="kcWeigh">+ Weight</button></div>` }); if (g8) return g8; }          // 1.72: the graph of the Body weight page
     const ago = days => { for (let i = b.length - 1; i >= 0; i--) if (b[i].t <= now - days * DAY) return b[i]; return null; };
     const old = ago(30), ch = last && old ? Math.round((last.kg - old.kg) * 10) / 10 : null;
     let g = '';
@@ -270,24 +381,27 @@
     return `<div class="card" id="kcWeight"><div class="row"><div class="grow"><h3 style="margin:0">Body weight</h3><div class="xs muted">${last ? `${A.fmtW(last.kg)} ${A.unit()} on ${dm(last.t)}${ch != null ? ` · ${ch > 0 ? '+' : ch < 0 ? '−' : ''}${A.fmtW(Math.abs(ch))} in 30 days` : ''}` : 'Weigh yourself once a week, at the same time of day, and see whether your target is working.'}</div></div><button class="btn sm" data-act="kcWeigh">+ Weight</button></div>${g}
       ${pts.length === 1 ? '<p class="xs dim mt8">Log it again next week to see the line.</p>' : ''}</div>`;
   }
+  // 1.42 (67): the last weight under the box ("Last: 72.4 kg · Yesterday"), so a new one can be checked against it
+  const lastWeighed = () => { const b = (D.body || []).filter(x => x.kg > 0).sort((x, y) => x.t - y.t), l = b[b.length - 1]; return l && window.__calm !== false ? `<p class="xs dim mt8 kc-wlast">Last: ${A.fmtW(l.kg)} ${A.unit()} · ${dayLabel(dayStart(l.t))}</p>` : ''; };
   ACT.kcWeigh = () => A.openSheet(`<h2>Body weight</h2><p class="small muted">Weigh yourself at the same time of day each time, ideally in the morning.</p>
-    <div class="row mt12" style="gap:10px"><input class="input grow" id="kcWIn" type="text" inputmode="decimal" autocomplete="off" placeholder="Today's weight in ${A.unit()}"><button class="btn primary" data-act="kcWeighSave">Save</button></div>`,
+    <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'kcWIn', label: 'Today’s weight', suffix: A.unit(), attrs: 'inputmode="decimal" autocomplete="off" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="kcWeighSave">Save</button></div>${lastWeighed()}`,
     sh => { const i = sh.querySelector('#kcWIn'); if (i) setTimeout(() => i.focus(), 200); });
   ACT.kcWeighSave = () => {
-    const raw = (($('#kcWIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 20 && v < 400)) { toast(!raw ? 'Type your weight first' : v >= 400 ? `${A.fmtW(v)} is more than anyone weighs. Check the number.` : `That isn't a weight. Type it in ${A.unit()}, like 72.5`); return; }      // 1.35.2: 72,5 works; a clear word for 0 or 9999
-    if (window.Insights && window.Insights.addWeight) window.Insights.addWeight(v, Date.now()); else { (D.body = D.body || []).push({ id: 'b' + S.uid(), t: Date.now(), kg: v }); S.save(true); }
-    A.closeSheet(); toast('Weight saved'); A.rerender();
+    const raw = (($('#kcWIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 20 && v < 400)) { A.fieldErr('kcWIn', !raw ? 'Type your weight first.' : v >= 400 ? `${A.fmtW(v)} is more than anyone weighs. Check the number.` : `That isn't a weight. Type it in ${A.unit()}, like 72.5.`); return; }      // 1.35.2: 72,5 works; a clear word for 0 or 9999
+    const I = window.Insights, b0 = I && I.targetsNow ? I.targetsNow() : null;
+    if (I && I.addWeight) I.addWeight(v, Date.now()); else { (D.body = D.body || []).push({ id: 'b' + S.uid(), t: Date.now(), kg: v }); S.save(true); }
+    A.closeSheet(); toast(I && I.weighNote ? I.weighNote(b0, 'Weight saved') : 'Weight saved'); A.rerender();
   };
   // the week report: the 7 days to the last Sunday (on a Sunday, to today)
   function weekOf(endT0) {
     const days = []; let t = endT0; for (let i = 0; i < 7; i++) { days.unshift(dayOf(t)); t = prevDay(t); }
-    const F = window.Food, tg = F && F.targets ? F.targets(endT0) : null, logged = days.filter(d => d.food.length);
+    const F = window.Food, tg = F && F.targets ? F.targets(endT0) : null, part = days.filter(d => d.food.length && partOf(d.t0)).length, logged = days.filter(d => d.food.length && !partOf(d.t0));          // 1.46: part-logged days leave the averages
     const avg = k => logged.length ? logged.reduce((a, d) => a + d[k], 0) / logged.length : 0;
     const onKcal = tg ? logged.filter(d => Math.abs(d.eaten - tg.kcal) <= 0.1 * tg.kcal).length : 0, onP = tg ? logged.filter(d => d.protein >= tg.p * 0.95).length : 0;
     let streak = 0; if (tg) for (let i = days.length - 1; i >= 0 && days[i].food.length && days[i].protein >= tg.p * 0.95; i--) streak++;
     const best = tg && logged.length ? logged.slice().sort((a, b) => (Math.abs(a.eaten - tg.kcal) / tg.kcal + (a.protein >= tg.p * 0.95 ? 0 : 1)) - (Math.abs(b.eaten - tg.kcal) / tg.kcal + (b.protein >= tg.p * 0.95 ? 0 : 1)))[0] : null;
     const bw = (D.body || []).filter(x => x.kg > 0 && x.t >= days[0].t0 && x.t < nextDay(endT0)).sort((x, y) => x.t - y.t);
-    return { days, tg, logged, kcal: avg('eaten'), p: avg('protein'), c: avg('carbs'), f: avg('fat'), onKcal, onP, streak, best, wch: bw.length >= 2 ? bw[bw.length - 1].kg - bw[0].kg : null };
+    return { days, tg, logged, part, kcal: avg('eaten'), p: avg('protein'), c: avg('carbs'), f: avg('fat'), onKcal, onP, streak, best, wch: trendCh(bw) };
   }
   const lastSunday = () => { let t = dayStart(Date.now()); while (new Date(t).getDay() !== 0) t = prevDay(t); return t; };
   function weekCard() {
@@ -306,18 +420,20 @@
   ACT.kcWeek = () => {
     const end = lastSunday(), w = weekOf(end), tg = w.tg;
     const row = (k, v) => `<div class="kc-read-r"><span>${k}</span><b>${v}</b></div>`;
-    A.openSheet(`<h2>Your week</h2><p class="small muted">${dm(w.days[0].t0)} to ${dm(end)} · food logged on ${w.logged.length} of 7 days</p>
+    // 1.37 (5): carbs and fat against their range, not "270 g of 505 g"
+    const rg = k => { const R = tg && window.Food && window.Food.rangeOf ? window.Food.rangeOf(k, tg) : null; return R ? ` <span class="muted">· keep within ${n0(R.lo)}–${n0(R.hi)} g</span>` : tg && tg[k] ? ` of ${tg[k]} g` : ''; };
+    A.openSheet(`<h2>Your week</h2><p class="small muted">${dm(w.days[0].t0)} to ${dm(end)} · food logged on ${w.logged.length + (w.part || 0)} of 7 days${w.part ? ` · ${w.part} part-logged, left out of the averages` : ''}</p>
       ${w.logged.length ? `<div class="kc-sec">A day, on average</div>
-      ${row('Calories', `${n0(w.kcal)} kcal${tg ? ` of ${n0(tg.kcal)}` : ''}`)}${row('Protein', `${Math.round(w.p)} g${tg ? ` of ${tg.p} g` : ''}`)}${row('Carbs', `${Math.round(w.c)} g${tg ? ` of ${tg.c} g` : ''}`)}${row('Fat', `${Math.round(w.f)} g${tg ? ` of ${tg.f} g` : ''}`)}
+      ${row('Calories', `${n0(w.kcal)} kcal${tg ? ` of ${n0(tg.kcal)}` : ''}`)}${row('Protein', `${Math.round(w.p)} g${tg ? ` of ${tg.p} g` : ''}`)}${row('Carbs', `${Math.round(w.c)} g${rg('c')}`)}${row('Fat', `${Math.round(w.f)} g${rg('f')}`)}
       ${tg ? `<div class="kc-sec">Against your limits</div>${row('Calories within 10% of target', `${w.onKcal} of ${w.logged.length} days`)}${row('Protein reached', `${w.onP} of ${w.logged.length} days`)}${row('Protein streak', `${w.streak} day${w.streak === 1 ? '' : 's'} in a row`)}${w.best ? row('Best day', `${WD[new Date(w.best.t0).getDay()]} ${dm(w.best.t0)}: ${n0(w.best.eaten)} kcal, ${Math.round(w.best.protein)} g protein`) : ''}` : '<p class="small muted mt8">Set your daily limits on the Food tab to see how the week went against them.</p>'}
       ${zoneRows(w.days.map(x => x.t0))}
-      <div class="kc-sec">Also</div>${row('Body weight', w.wch == null ? 'weigh in twice in a week to see the change' : `${w.wch > 0 ? '+' : w.wch < 0 ? '−' : ''}${A.fmtW(Math.abs(Math.round(w.wch * 10) / 10))} ${A.unit()}`)}` : '<p class="small muted mt12">No food was logged that week.</p>'}
+      <div class="kc-sec">Also</div>${row('Body weight', w.wch == null ? 'weigh in twice in a week to see the change' : `${w.wch > 0 ? '+' : w.wch < 0 ? '−' : ''}${A.fmtW(Math.abs(Math.round(w.wch * 10) / 10))} ${A.unit()}`)}${window.Real172 ? window.Real172.week(w.days.reduce((a, x) => a + num(x.eaten), 0), end) : ''}` : '<p class="small muted mt12">No food was logged that week.</p>'}
       <p class="xs dim mt12">A week's average says more than any single day: aim for most days close to your targets, not perfect ones.</p>
       <button class="btn block mt16" data-act="closeSheet">Close</button>`);
   };
   ACT.kcPrev = () => { cur = prevDay(cur); A.rerender(); };
   ACT.kcNext = () => { if (!isToday()) { cur = nextDay(cur); A.rerender(); } };
-  ACT.kcToday = () => { cur = dayStart(Date.now()); A.rerender(); };
+  ACT.kcToday = () => { cur = cur === foodToday() ? dayStart(Date.now()) : foodToday(); A.rerender(); };
   ACT.kcDay = el => { cur = +el.dataset.t; A.rerender(); };
   ACT.kcSpan = el => { span = +el.dataset.n === 30 ? 30 : 7; A.rerender(); };
   ACT.kcOpenS = el => { A.closeSheet(); A.go('sessionDetail', { id: el.dataset.id }); };
@@ -327,34 +443,81 @@
     const t0 = cur, d = dayOf(t0), dl = dayLabel(t0), ep = everydayParts(t0), SP = window.Sports;
     const line = (name, sub, v, act, id, cls) => `<div class="list-item${act ? ' tap' : ''} ${cls || ''}"${act ? ` data-act="${act}" data-id="${esc(id)}"` : ''}><div class="grow" style="min-width:0"><div class="small" style="font-weight:600">${name}</div>${sub ? `<div class="xs muted">${sub}</div>` : ''}</div><div class="small right" style="font-weight:700">${v}</div></div>`;
     const wsRows = d.ws.map(x => line(esc(x.s.dayName || 'Workout'), `${srcText(x.b)}${x.b.src === 'none' ? '' : ` · ${n0(x.b.kcal)} kcal`}${d.watch && !x.after ? " · in your watch's total" : !d.watch && d.base != null && x.b.src !== 'none' ? ` · ${n0(x.b.per * x.b.cm)} of it already in your everyday burn` : ''}`, d.watch && !x.after ? '0' : `+ ${n0(x.add)}`, 'kcOpenS', x.s.id)).join('');
-    const spRows = d.sp.map(y => line(`${esc(SP && SP.nameOf ? SP.nameOf(y.x) : (y.x.name || 'Activity'))}`, `${minText(y.b.mins)} · ${n0(y.b.kcal)} kcal${d.watch && !y.after && y.x.watch !== 0 ? " · in your watch's total" : ''}`, `+ ${n0(y.add)}`, 'mvOpen', y.x.id)).join('');
+    const spRows = d.sp.map(y => line(`${esc(SP && SP.nameOf ? SP.nameOf(y.x) : (y.x.name || 'Activity'))}`, `${minText(y.b.mins)} · ${n0(y.b.kcal)} kcal${d.watch && !y.after && y.x.watch !== 0 ? " · in your watch's total" : ''}${y.dup ? ` · ${minText(y.dup)} at the same time as your workout, counted once` : ''}`, `+ ${n0(y.add)}`, 'mvOpen', y.x.id)).join('');
     const wsAdd = d.ws.reduce((a, x) => a + (d.watch && !x.after ? 0 : x.add), 0), spAdd = d.sp.reduce((a, y) => a + y.add, 0);
     let top = '', sum = '';
     if (d.watch) {
-      top = line(d.cut != null ? `Your watch, up to ${clock(d.cut)}` : 'Your watch, the whole day', d.watch === 'total' ? (viaHc(d.act) ? 'its total, brought in from Health Connect' : d.act && d.act.typed ? 'its total for the day, as you typed it' : 'its total for the day, from its screenshots') : 'your resting burn + its active calories', n0(d.cut != null ? d.wv : (d.watch === 'total' ? d.act.kt : d.wv)), 'acView', '')
+      top = line(d.cut != null ? `Your watch, up to ${clock(d.cut)}` : 'Your watch, the whole day', (d.watch === 'total' ? (viaHc(d.act) ? 'its total, brought in from Health Connect' : d.act && d.act.typed ? 'its total for the day, as you typed it' : 'its total for the day, from its screenshots') : 'your resting burn + its active calories') + wkText(d), n0(d.cut != null ? d.wv : (d.watch === 'total' && d.wk === 1 ? d.act.kt : d.wv)), 'acView', '')
         + (d.cut != null ? line(`Rest of the day after ${clock(d.cut)}`, 'at your usual pace', `+ ${n0(d.tail)}`) : '');
-      sum = `${n0(d.cut != null ? d.wv : (d.watch === 'total' ? d.act.kt : d.wv))}${d.tail ? ` + ${n0(d.tail)}` : ''}${wsAdd ? ` + ${n0(wsAdd)}` : ''}${spAdd ? ` + ${n0(spAdd)}` : ''} = <b>${n0(d.burnt)} kcal</b>`;
+      sum = `${n0(d.cut != null ? d.wv : (d.watch === 'total' && d.wk === 1 ? d.act.kt : d.wv))}${d.tail ? ` + ${n0(d.tail)}` : ''}${wsAdd ? ` + ${n0(wsAdd)}` : ''}${spAdd ? ` + ${n0(spAdd)}` : ''} = <b>${n0(d.burnt)} kcal</b>`;
     } else if (d.base != null) {
-      top = line('Everyday burn', `${ep ? `your body at rest ${n0(ep.rest)} + a normal day's moving about${ep.young ? ' and growing' : ''} ${n0(ep.life)} (${esc(ep.level.toLowerCase())})` : 'from About me'}`, n0(d.base), '', '');
-      sum = `${n0(d.base)}${wsAdd ? ` + ${n0(wsAdd)}` : ''}${spAdd ? ` + ${n0(spAdd)}` : ''} = <b>${n0(d.burnt)} kcal</b>`;
+      top = line('Everyday burn', `${ep ? `your body at rest ${n0(ep.rest)} + a normal day's moving about${ep.young ? ' and growing' : ''} ${n0(ep.life)} (${esc(ep.level.toLowerCase())})` : 'from About me'}`, n0(d.base), '', '')
+        + (d.steps && d.steps.adj ? line('Steps', `${n0(d.steps.steps)} steps${d.steps.mine ? `, about ${n0(d.steps.mine)} of them in what is logged below` : ''}: ${d.steps.adj > 0 ? 'more' : 'fewer'} than the ${n0(d.steps.base)} of a usual day for you`, `${d.steps.adj > 0 ? '+' : '−'} ${n0(Math.abs(d.steps.adj))}`) : '');
+      sum = `${n0(d.base)}${d.steps && d.steps.adj ? ` ${d.steps.adj > 0 ? '+' : '−'} ${n0(Math.abs(d.steps.adj))}` : ''}${wsAdd ? ` + ${n0(wsAdd)}` : ''}${spAdd ? ` + ${n0(spAdd)}` : ''} = <b>${n0(d.burnt)} kcal</b>`;
     } else sum = `<b>${n0(d.burnt)} kcal</b> from workouts and activities`;
     const none = !d.ws.length && !d.sp.length ? `<p class="xs dim">No workouts or activities ${dl === 'Today' ? 'today' : 'that day'}${d.base != null && !d.watch ? ', so Burnt is just your everyday burn' : ''}.</p>` : '';
     const how = d.watch ? `<p class="xs muted mt8">On a day with your watch's numbers, they are used instead of GymDay's everyday burn${d.cut != null ? ', up to when they were taken' : ''}. Workouts and activities in them add nothing more.</p>`
-      : d.base != null ? `<p class="xs muted mt8">Your <b>everyday burn</b> is what your body uses in a normal day: at rest (from your weight${ep && ep.kg ? `, ${g1(ep.kg)} kg` : ''}, height, age and sex, by ICMR-NIN 2020) plus moving about at the level you set in About me (<b>${esc(ep ? ep.level : '')}</b>). It already counts every minute of the day, gym time included, so each workout or activity adds only what it burnt beyond that.</p>`
-      : `<p class="xs muted mt8">Burnt counts workouts and activities only (About me → Count everyday burn is off)${ep ? `. Your everyday burn would be about ${n0(ep.every)} kcal` : ''}.</p>`;
+      : d.base != null ? `<p class="xs muted mt8">Your <b>everyday burn</b> is what your body uses in a normal day: at rest (from your weight${ep && ep.kg ? `, ${window.__v1651 === false ? g1(ep.kg) + ' kg' : wText(ep.kg)}` : ''}, height, age and sex, by ICMR-NIN 2020) plus moving about at the level you set in About me (<b>${esc(ep ? ep.level : '')}</b>). It already counts every minute of the day, gym time included, so each workout or activity adds only what it burnt beyond that.</p>`
+      : `<p class="xs muted mt8">Burnt counts workouts and activities only (Calories burnt counts: Workouts only, in Settings or About me)${ep ? `. Your everyday burn would be about ${n0(ep.every)} kcal` : ''}.</p>`;
     // v1.21.12: add an activity from here too (by its calories, a photo of the watch, or how long and how hard)
     const addBtn = SP ? `<button class="btn primary block mt12" data-act="kcBurntAdd">+ Add an activity</button><div class="xs dim mt4" style="text-align:center">A sport, a walk, a swim… type its calories${wOn() ? ', add a photo of your watch' : ''}, or say how long and how hard</div>` : '';
     A.openSheet(`<h2>Burnt</h2><p class="small muted">${esc(dl)}</p>
       <div class="stats mt8"><div class="stat"><div class="k2">Burnt</div><div class="v">${n0(d.burnt)}</div><div class="k">kcal</div></div></div>
       <div class="sp-sub">What it's made of</div>${top}${wsRows}${spRows}${none}
-      <p class="small mt8 kc-sum">${sum}</p>${addBtn}${how}
+      ${/ [+−] /.test(sum) || !/ = /.test(sum) ? `<p class="small mt8 kc-sum">${sum}</p>` : ''}${addBtn}${how}${srcRows('burn', 'ninN', 'fao')}
       <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="kcMe">About me</button><button class="btn grow" data-act="closeSheet">Close</button></div>`);
   };
   const redraw = () => { const t = A.top().name; if (t === 'calories' || t === 'days' || t === 'sessionDetail' || t === 'settings' || t === 'setPage' || t === 'micros' || t === 'supps' || t === 'history' || t === 'dayx' || t === 'insights') A.rerender(); };
   // a moment on the day being looked at: now for today, otherwise the same time of day on that day
-  const stampFor = () => { if (isToday() || A.top().name !== 'calories') return Date.now(); const n = new Date(), d = new Date(cur); d.setHours(n.getHours(), n.getMinutes(), 0, 0); return d.getTime(); };
+  const stampFor = () => { if (lateNight() && cur === foodToday()) return lateStamp(); if (isToday() || A.top().name !== 'calories') return Date.now(); const n = new Date(), d = new Date(cur); d.setHours(n.getHours(), n.getMinutes(), 0, 0); return d.getTime(); };
+  // 1.51: when the food was eaten. The add sheet and the sheets that check a meal show Now · 30 min ago · 1 hr ago · a time; what is
+  // chosen stamps the foods saved from those sheets (a chosen time ends in 1 ms, so it is told from a guessed one). A tap anywhere
+  // outside a sheet forgets the choice, so it never reaches a food added some other way.
+  let when = null;                 // { k: 'now' | 'm30' | 'h1' | 'at', t, set, day }
+  const whenOn = () => window.__calm !== false && window.__typeAdd !== false;
+  const sheetOpen = () => { const s = document.getElementById('sheet'); return !!s && !s.classList.contains('hidden'); };
+  const usualT = meal => { const F = window.Food, m = F && (F.MEALS || []).find(x => x[0] === meal), d = new Date(cur); d.setHours(m ? m[2] : 13, 0, 0, 0); return d.getTime(); };
+  const whenRel = () => when.set - (when.k === 'm30' ? 30 : when.k === 'h1' ? 60 : 0) * 60000;
+  // what the row shows for a meal: the choice, or (nothing chosen) now for the meal of this hour and the meal's usual time otherwise
+  function whenNow(meal) {
+    const today = cur === foodToday(), F = window.Food;
+    if (when && (when.day !== cur || (when.k !== 'at' && !today) || Date.now() - when.set > 20 * 60000)) when = null;
+    if (when) return { k: when.k, t: when.k === 'at' ? when.t : when.k === 'now' ? Date.now() : whenRel() };
+    if (today && (lateNight() || !meal || !F || !F.mealAt || F.mealAt(Date.now()) === meal || usualT(meal) > Date.now())) return { k: 'now', t: Date.now(), auto: true };
+    return { k: 'about', t: usualT(meal), auto: true };
+  }
+  // the moment for a food being saved, or 0 when nothing was chosen (the meal's own rule then)
+  function whenT() {
+    if (!whenOn() || !when || !sheetOpen()) return 0;
+    whenNow(''); if (!when) return 0;
+    if (when.k === 'at') return when.t;
+    const t = when.k === 'now' ? Date.now() : whenRel();
+    if (lateNight() && t >= dayStart(Date.now())) return lateStamp();          // after midnight it is still last night's
+    return Math.floor(t / 1000) * 1000 + 1;
+  }
+  let whenHook = null;
+  function whenRow(meal, head) {
+    if (!whenOn()) return '';
+    const w = whenNow(meal), today = cur === foodToday(), d = new Date(w.t), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const at = w.k === 'at' || w.k === 'about', last = w.k === 'at' ? A.fmtClock(w.t, 12) : w.k === 'about' ? 'About ' + A.fmtClock(w.t, 12) : 'Custom';
+    return `<div class="kc-when" data-meal="${esc(meal || '')}"${head ? ' data-head="1"' : ''}>${head ? '<div class="k2 kc-when-h">When did you eat?</div>' : ''}<div class="kc-when-c" role="group" aria-label="When did you eat?">`
+      + (today ? [['now', 'Now'], ['m30', '30 min ago'], ['h1', '1 hr ago']].map(([k, nm]) => `<button class="chip${w.k === k ? ' on' : ''}" data-act="kcWhen" data-v="${k}" aria-pressed="${w.k === k}">${nm}</button>`).join('') : '')
+      + `<label class="chip kc-when-at${at ? ' on' : ''}"><span>${esc(last)}</span><input type="time" class="kc-when-in" aria-label="${at ? 'The time you ate, ' + esc(last) + '. Change it' : 'Choose the time you ate'}" value="${hm}"></label></div></div>`;
+  }
+  const whenPaint = row => { if (!row || !row.parentNode) return; const meal = row.dataset.meal, t = document.createElement('div'); t.innerHTML = whenRow(meal, !!row.dataset.head); if (t.firstChild) row.parentNode.replaceChild(t.firstChild, row); if (whenHook) whenHook(whenNow(meal)); };
+  ACT.kcWhen = el => { const k = el.dataset.v; if (!/^(now|m30|h1)$/.test(k)) return; when = { k, set: Date.now(), day: cur }; whenPaint(el.closest('.kc-when')); };
+  document.addEventListener('change', e => {
+    const i = e.target; if (!i || !i.classList || !i.classList.contains('kc-when-in')) return;
+    const m = /^(\d{1,2}):(\d{2})/.exec(i.value || ''); if (!m) return;
+    const d = new Date(cur); d.setHours(+m[1], +m[2], 0, 1); let t = d.getTime();
+    if (lateNight() && cur === foodToday() && +m[1] < 4) t = lateStamp();          // half past midnight is still last night's
+    else if (t > Date.now()) { toast("That time hasn't come yet"); whenPaint(i.closest('.kc-when')); return; }
+    when = { k: 'at', t, set: Date.now(), day: cur }; whenPaint(i.closest('.kc-when'));
+  });
+  document.addEventListener('click', e => { if (when && !(e.target.closest && e.target.closest('#sheet, #vxPanel, #vxDock'))) when = null; }, true);
   function addFood(o) {
-    const f = { id: S.uid(), t: o.t || stampFor(), name: String(o.name || 'Food').replace(/\s+/g, ' ').trim().slice(0, 600) || 'Food', kcal: Math.max(0, Math.round(num(o.kcal))) };
+    const F0 = window.Food;
+    const f = { id: S.uid(), t: o.t || whenT() || (whenOn() && o.meal && F0 && F0.stampMeal && A.top().name === 'calories' ? F0.stampMeal(o.meal) : stampFor()), name: String(o.name || 'Food').replace(/\s+/g, ' ').trim().slice(0, 600) || 'Food', kcal: Math.max(0, Math.round(num(o.kcal))) };
     const p = Math.round(num(o.p) * 10) / 10; if (p > 0) f.p = p;
     if (o.src) f.src = o.src; if (o.pic) f.pic = o.pic; if (o.per) f.per = String(o.per).slice(0, 40);
     for (const k of ['c', 'f', 'fib', 'cr']) { const v = Math.round(num(o[k]) * 10) / 10; if (v > 0) f[k] = v; }
@@ -378,10 +541,137 @@
     return Promise.resolve([]);
   }
   const bigsOf = m => (m.pics && m.pics.length ? m.pics.map(x => x.big) : m.big ? [m.big] : []);
+  // =====================================================================================================
+  // 1.46 (73): sharper photo reads, the photo check, remembered picks, part-logged days. New ways only.
+  // =====================================================================================================
+  // The foods the person logs most (names only), for the photo reader: the last 60 days, a name counted once a meal, logged twice or more
+  function topFoods(n) {
+    const since = Date.now() - 60 * DAY, by = new Map();
+    const add = nm => {
+      let s = String(nm || '').replace(/\s+/g, ' ').trim(); const c = s.indexOf(',');
+      if (c > 0 && /^\s*(\d|½|¼|¾|half\b|one\b|two\b|an?\b)/i.test(s.slice(c + 1))) s = s.slice(0, c);          // "Rice, 1 cup" is rice
+      s = s.replace(/^[\d.½¼¾⅓⅔\/]+\s*(?:x\s+|(?:g|gm|gms|grams?|kg|ml|l|litres?|cups?|bowls?|katoris?|glass(?:es)?|plates?|pieces?|pcs|slices?|tbsp|tsp)\b\s*(?:of\s+)?)?/i, '').trim().slice(0, 40).trim();
+      const k = fold(s); if (k.length < 3) return; const o = by.get(k) || { s, n: 0 }; o.n++; by.set(k, o);
+    };
+    for (const e of D.food || []) {
+      if (!(e.t >= since) || e.src === 'left') continue;
+      if (Array.isArray(e.items) && e.items.length) { const seen = new Set(); for (const x of e.items) { const k = fold(x.name); if (k && !seen.has(k)) { seen.add(k); add(x.name); } } }
+      else add(e.name);
+    }
+    return [...by.values()].filter(o => o.n >= 2).sort((a, b) => b.n - a.n).slice(0, n).map(o => o.s);
+  }
+  // What the photo reader may be told about the person, only once they said yes (settings.aiMe === 1: asked in the photo sheet, and a
+  // switch in Settings → More features): the meal, vegetarian or not, their own bowl and glass sizes, the foods they log most
+  function aboutMe(meal) {
+    if (window.__calm === false || st().aiMe !== 1) return null;
+    const F = window.Food, o = {}, m = meal || (F && F.mealFor ? F.mealFor() : '');
+    if (MEAL_N[m]) o.meal = m;
+    const d = String(st().diet || ''); if (d === 'veg' || d === 'egg') o.diet = d;
+    const mine = st().mine && typeof st().mine === 'object' ? st().mine : {}, sizes = {};
+    for (const k of ['katori', 'bowl', 'glass', 'cup']) if (+mine[k] > 0) sizes[k] = Math.round(+mine[k]);
+    if (Object.keys(sizes).length) o.sizes = sizes;
+    const foods = topFoods(12); if (foods.length) o.foods = foods;
+    return Object.keys(o).length ? o : null;
+  }
+  const realAi = () => { const C = window.Cloud; return !!(C && C.configured && C.signedIn && C.signedIn()); };
+  const meAskOn = () => window.__calm !== false && !!shot && shot.ai && !shot.editId && !shot.busy && !shot.typed && st().aiMe == null && realAi();
+  const meAskHtml = () => (meAskOn() ? `<div class="kc-me" id="kcMe"><div class="small"><b>Sharper reads?</b> With each meal photo, GymDay can also tell the AI which meal it is, whether you eat vegetarian, your own bowl and glass sizes, and the foods you log most. It helps it tell look-alike foods apart and size your portions.</div>
+      <div class="row mt8" style="gap:8px"><button class="btn sm grow" data-act="kcMeNo">No thanks</button><button class="btn sm primary grow" data-act="kcMeYes"${A.tok}>Allow</button></div></div>` : '');
+  ACT.kcMeYes = () => { S.setPerm('aiMe', 1); S.save(true); const c = $('#kcMe'); if (c) c.outerHTML = '<div class="xs dim" id="kcMe" style="margin:0 0 8px">✓ From your next meal photo. You can change it in Settings → Food.</div>'; };
+  ACT.kcMeNo = () => { S.setPerm('aiMe', 0); S.save(true); const c = $('#kcMe'); if (c) c.remove(); };
+  // Photo check. The reader's grams are an estimate; a food the person weighed says how far off it reads for them (settings.pchk:
+  // [time, weighed ÷ read], the last 30). From 4 checks on, the middle ratio of the last 12 (pulled towards 1 while the checks are
+  // few, never beyond 0.75 to 1.35, and only when it is 5% or more) sizes every estimated line of a new read. A pack's label and
+  // amounts the person typed are left alone.
+  function photoK() {
+    if (window.__calm === false || st().pchkOff) return null;
+    const a = (Array.isArray(st().pchk) ? st().pchk : []).filter(x => Array.isArray(x) && x[1] > 0).slice(-12).map(x => Math.log(x[1])).sort((p, q) => p - q), n = a.length;
+    if (n < 4) return null;
+    const med = n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2, k = Math.max(0.75, Math.min(1.35, Math.exp(med * n / (n + 4))));
+    return Math.abs(k - 1) >= 0.05 ? { k: Math.round(k * 100) / 100, n } : null;
+  }
+  const pcText = (k, n) => `sized ${k > 1 ? 'up' : 'down'} ${Math.round(Math.abs(k - 1) * 100)}% from your ${n} weighed checks`;
+  function sizeUp(items) {
+    const K = photoK();
+    for (const x of items) {
+      if (!(num(x.g) > 0) || x.how === 'l') continue;
+      x.ag = Math.round(num(x.g));                                // what the reader said, before any sizing
+      if (!K) continue;
+      for (const k of KEYS) x[k] = k === 'kcal' ? Math.round(num(x.kcal) * K.k) : num(x[k]) * K.k;
+      x.g = Math.round(x.ag * K.k); x.pc = K.k; x.pn = K.n;
+    }
+  }
+  function keepChecks(items) {
+    const a = Array.isArray(st().pchk) ? st().pchk : (st().pchk = []); let n = 0;
+    for (const x of items) {
+      if (!x.wg || x.wk || x.how === 'l' || !(x.ag > 0) || !(num(x.g) > 0)) continue;
+      const r = num(x.g) / x.ag; x.wk = 1;                         // kept once, however often the meal is changed after
+      if (r >= 0.4 && r <= 2.5) { a.push([Date.now(), Math.round(r * 100) / 100]); n++; }
+    }
+    if (a.length > 30) a.splice(0, a.length - 30);
+    return n;
+  }
+  ACT.kcWeighed = el => { if (!shot) return; const i = +el.dataset.i, it = shot.items[i]; if (!it) return; if (it.wg) delete it.wg; else it.wg = 1; paintLine(i); };
+  ACT.kcPchkReset = () => { st().pchk = []; S.save(true); toast('Photo check starts again'); A.rerender(); };
+  // a word about it under a photo that was read, at most once a week, until there are 12 checks
+  function pchkHint() {
+    if (window.__calm === false || !shot || !shot.ai || shot.editId || shot.busy || st().pchkOff || !realAi()) return '';
+    const a = Array.isArray(st().pchk) ? st().pchk : [], now = Date.now();
+    if (a.length >= 12 || (a.length && now - a[a.length - 1][0] < 7 * DAY)) return '';
+    if (shot.pchkSaid == null) { shot.pchkSaid = now - num(st().pchkSaid) < 7 * DAY ? 0 : 1; if (shot.pchkSaid) st().pchkSaid = now; }
+    return shot.pchkSaid ? '<p class="xs dim" id="kcPchk" style="margin:0 0 8px">⚖️ Photo check: if you weigh one of these foods, type its grams and tap “I weighed it”. GymDay learns how your photos read.</p>' : '';
+  }
+  // Remembered picks: the food the person picked for a line's words (Check this → a food, or Keep) is used the next time those words
+  // come, typed or read from a photo, and is not asked about again (settings.picks: { words: [food id, or 'n' = keep the numbers
+  // worked out from its nutrients, time] }, the newest 300)
+  const PK_DROP = new Set('g gm gms gram grams kg ml l litre litres liter liters cup cups bowl bowls katori katoris glass glasses plate plates piece pieces pc pcs slice slices tbsp tsp no nos x of a an one two three four five six half quarter small medium large big'.split(' '));
+  const pickKey0 = nm => fold(String(nm || '').replace(/\([^)]*\)/g, ' ').replace(/,.*$/, '')).split(' ').filter(w => w && !PK_DROP.has(w) && !/^[\d.½¼¾⅓⅔\/%]+[a-z]{0,3}$/.test(w)).join(' ');
+  // 1.63 (22): another name of a dish ("mosaranna") is remembered under the plain one ("curd rice"), so both share the pick
+  const pickKey = nm => { const k = pickKey0(nm), F = window.Food, p = k && window.__v163 !== false && F && F.plainOf ? F.plainOf(k) : ''; return p ? fold(p) : k; };
+  function pickFor(name) { if (window.__calm === false) return ''; const k = pickKey(name), p = k && st().picks && typeof st().picks === 'object' ? st().picks[k] : null; return Array.isArray(p) && p[0] ? String(p[0]) : ''; }
+  function pickKeep(name, fid) {
+    const k = pickKey(name); if (!k || !fid) return;
+    const P = st().picks && typeof st().picks === 'object' ? st().picks : (st().picks = {}); P[k] = [fid, Date.now()];
+    const ks = Object.keys(P); if (ks.length > 300) ks.sort((a, b) => num(P[a][1]) - num(P[b][1])).slice(0, ks.length - 300).forEach(x => delete P[x]);
+  }
+  function keepPicks(items) { for (const x of items) { if (x.pkd === 1 && x.fid) pickKeep(x.name, x.fid); else if (x.pkd === 'n' && x.how && x.per) pickKeep(x.name, 'n'); } }
+  // Part-logged days. A day that misses a main meal the person nearly always logs (breakfast, lunch or dinner on 6 in 10 of the food
+  // days in the 28 days before, at least 7 of them) and is under 70% of those days' middle calories was most likely not logged in
+  // full: it is left out of the week's averages and the smart target (the day itself shows as it is). Not today, and not a day the
+  // person said was everything (settings.kcFull). { miss: [meals], med, kcal } or null.
+  const MAINS = ['b', 'l', 'd'];
+  let dayIdx = null, dayIdxKey = '', usualDays = new Map(), dayIdxAt = '';
+  function dayIndex() {
+    const a = D.food || [], now = S.rev() + '|' + a.length; if (dayIdx && dayIdxAt === now) return dayIdx; dayIdxAt = now; let h = a.length;          // 1.72: nothing saved since: the same as before
+    for (const f of a) h = (h * 31 + Math.round(num(f.kcal)) + Math.floor(num(f.t) / 60000) % 100003 + (f.meal ? String(f.meal).charCodeAt(0) : 0) + (f.src === 'left' ? 7 : 0)) | 0;
+    if (dayIdx && dayIdxKey === String(h)) return dayIdx;
+    const F = window.Food, mo = F && F.mealOf ? F.mealOf : null, m = new Map();
+    for (const f of a) {
+      const t = dayStart(f.t); let o = m.get(t); if (!o) m.set(t, o = { kcal: 0, n: 0, meals: new Set() });
+      o.kcal += num(f.kcal); if (f.src !== 'left') { o.n++; if (mo) o.meals.add(mo(f)); }
+    }
+    dayIdx = m; dayIdxKey = String(h); usualDays = new Map(); return m;
+  }
+  function usualDay(t0) {
+    const ix = dayIndex(); if (usualDays.has(t0)) return usualDays.get(t0);
+    const cnt = { b: 0, l: 0, d: 0 }, kc = []; let n = 0, r = null;
+    for (let i = 0, t = prevDay(t0); i < 28; i++, t = prevDay(t)) { const o = ix.get(t); if (!o || !o.n) continue; n++; kc.push(o.kcal); for (const m of MAINS) if (o.meals.has(m)) cnt[m]++; }
+    if (n >= 7) { kc.sort((a, b) => a - b); r = { n, med: kc[Math.floor((n - 1) / 2)], usual: MAINS.filter(m => cnt[m] >= 0.6 * n) }; }
+    usualDays.set(t0, r); return r;
+  }
+  function partOf(t0) {
+    if (window.__calm === false || st().kcPartOff) return null;
+    if (!(t0 < foodToday())) return null;                              // today is still being logged
+    const o = dayIndex().get(t0); if (!o || !o.n) return null;
+    if (st().kcFull && st().kcFull[keyDay(t0)]) return null;          // "That's everything I ate"
+    const u = usualDay(t0); if (!u || !u.usual.length || !(u.med > 0)) return null;
+    const miss = u.usual.filter(m => !o.meals.has(m));
+    return miss.length && o.kcal < 0.7 * u.med ? { miss, med: Math.round(u.med), kcal: Math.round(o.kcal) } : null;
+  }
   // Ask the account's server to read the picture. Resolves to { items: [{name, kcal, p}], note, questions } or throws with a message for people.
   // answers: the person's answers to the AI's questions (the second read); without them the first read may ask (v1.8.1)
   // v1.12: dataUrl can be a list: several photos of the same meal, read together as one
-  function readPhoto(dataUrl, answers, outside) {
+  function readPhoto(dataUrl, answers, outside, meal) {
     const list = Array.isArray(dataUrl) ? dataUrl : [dataUrl];
     if (window.__mealAi) return Promise.resolve(window.__mealAi(list.length > 1 ? list : list[0], answers, outside));                  // tests
     const C = window.Cloud;
@@ -389,10 +679,12 @@
     if (!C.signedIn()) return Promise.reject({ message: 'Sign in (Settings → Account) to have photos read for you. For now, type what it was and its calories.' });
     if (!C.mealPhoto) return Promise.reject({ quiet: true, message: 'Type what it was and its calories.' });
     const F = window.Food;
-    const more = answers ? { answers } : { ask: (F && F.ASK) || 3 }; if (outside) more.out = 1;          // v1.11: a restaurant meal
+    const more = answers ? { answers } : { ask: window.__calm !== false ? 1 : (F && F.ASK) || 3 }; if (outside) more.out = 1;          // v1.11: a restaurant meal; 1.43: one question at most
     more.grams = 1;                                                                                     // v1.12: each item's weight too
     if (nutOn()) more.nut = 1;                                                                          // v1.26: and its nutrients, so the calories are calculated from them (a switch: off = the food list, as 1.16 to 1.25)
     if (nutOn() && window.Cook && window.Cook.on()) more.hid = 1;                                     // v1.29: and what a photo can't show (the oil, salt, sugar…), to ask about
+    if (nutOn() && window.__calm !== false) { more.best = 1; const me46 = aboutMe(meal); if (me46) more.me = me46; }      // 1.46: and a little about the person, when they allowed it
+    //                                            // 1.43: the stronger read (Sonnet), with sizes to judge the grams by
     const raw = list.map(x => String(x).replace(/^data:image\/\w+;base64,/, ''));
     return C.mealPhoto(raw.length > 1 ? raw : raw[0], more).catch(e => {
       if (e && e.status === 404) throw { setup: true, message: "Reading photos isn't switched on for this account's server yet. Type what it was and its calories." };
@@ -417,7 +709,7 @@
   const macText = x => `P ${g1(num(x.p))} · C ${g1(num(x.c))} · F ${g1(num(x.f))} g`;
   function shotRow(x, i) {
     return `<div class="kc-line" data-i="${i}">
-      <div class="row kc-row"><textarea class="input grow grow-box" data-kc="name" data-i="${i}" rows="1" maxlength="600" enterkeyhint="done" placeholder="What is it, and how much" aria-label="What is it, and how much">${esc(x.name || '')}</textarea><input class="input kc-num" data-kc="kcal" data-i="${i}" type="number" inputmode="numeric" value="${x.kcal > 0 ? Math.round(x.kcal) : ''}" placeholder="kcal">${shot.items.length > 1 ? `<button class="ib x" data-act="kcRowDel" data-i="${i}" aria-label="Remove this line">✕</button>` : ''}</div>
+      <div class="row kc-row"><textarea class="input grow grow-box" data-kc="name" data-i="${i}" rows="1" maxlength="600" enterkeyhint="done" placeholder="What is it, and how much" aria-label="What is it, and how much">${esc(x.name || '')}</textarea><span class="kc-kw"><input class="input kc-num" data-kc="kcal" data-i="${i}" type="number" inputmode="numeric" value="${x.kcal > 0 ? Math.round(x.kcal) : ''}" placeholder="?" aria-label="Calories (kcal)"><span class="kc-unit" aria-hidden="true">kcal</span></span>${shot.items.length > 1 ? `<button class="ib x" data-act="kcRowDel" data-i="${i}" aria-label="Remove this line">✕</button>` : ''}</div>
       <div class="kc-lmeta"><label class="kc-gw xs muted" title="Weighed it? Type the grams and the numbers follow"><input class="input kc-gin" data-kc="g" data-i="${i}" type="number" inputmode="decimal" step="any" value="${num(x.g) > 0 ? Math.round(x.g) : ''}" placeholder="?" aria-label="Grams"> g</label><button class="kc-mac xs muted" data-act="kcRowMac" data-i="${i}" aria-expanded="${x.open ? 'true' : 'false'}"><span id="kcMac${i}">${macText(x)}</span> ${x.open ? '▴' : '▾'}</button><span class="xs ${x.st === 'busy' ? 'muted' : 'dim'} kc-lst" id="kcLst${i}">${stHtml(x, i)}</span></div><div class="kc-amt" id="kcAmt${i}">${amtHtml(x, i)}</div>
       ${x.open ? `<div class="row kc-macs">${[['p', 'Protein'], ['c', 'Carbs'], ['f', 'Fat']].map(([k, nm]) => `<label class="grow"><span class="xs muted">${nm} g</span><input class="input" data-kc="${k}" data-i="${i}" type="number" inputmode="decimal" step="any" value="${num(x[k]) > 0 ? r1(x[k]) : ''}" placeholder="0"></label>`).join('')}</div>` : ''}
       ${x.pick ? pickHtml(x, i) : ''}${window.Cook && x.hid ? window.Cook.chipFor(x, i) : ''}
@@ -430,17 +722,17 @@
     const F = window.Food, pics = shot.pics && shot.pics.length ? shot.pics : null, more = !edit && !shot.busy && pics && pics.length < 4;
     const head = pics && pics.length > 1 && F && F.photoStrip ? F.photoStrip(pics, { what: 'Photo', del: edit || shot.busy ? '' : 'kcShotPicDel', add: more ? 'kcShotMore' : '', addText: 'Add a photo' })
       : shot.big ? `<img class="kc-shot" src="${shot.big}" alt="Your meal">${more ? `<button class="kc-addpic" data-act="kcShotMore">+ Add another photo of this meal <span class="xs muted">· all of them are read together</span></button>` : ''}` : '';
-    A.openSheet(`<h2>${edit ? 'Change this meal' : shot.typed ? esc(shot.title || 'What you ate') : pics && pics.length > 1 ? `Meal photos · ${pics.length}` : 'Meal photo'}</h2>${head}${shot.typed && !edit && shot.meal && MEAL_N[shot.meal] ? `<div class="xs muted" style="margin:-4px 0 8px">${MEAL_N[shot.meal]}</div>` : ''}
-      <div id="kcAi" class="kc-ai">${shot.busy ? `<span class="kc-spin"></span> ${shot.again ? 'Reading it again with your answers…' : pics && pics.length > 1 ? `Reading the ${pics.length} photos together…` : 'Reading the photo…'}<div class="xs dim mt4">The picture is sent to the AI service set up for your account, only to be read.</div>` : shot.note ? `<span class="xs muted">${esc(shot.note)}</span>` : ''}${!shot.busy && shot.told ? `<div class="xs dim mt4">Your answers: ${esc(shot.told)}</div>` : ''}</div>
-      ${shot.off && !edit ? `<div class="kc-off" id="kcOff"><div class="small"><b>No signal.</b> ${shot.wait ? 'This photo keeps waiting. Open it again when the phone is online, or type the meal below.' : 'Keep this photo and it is read when you are back online, or type the meal below.'}</div>
+    A.openSheet(`<h2>${edit ? 'Change this meal' : shot.typed ? esc(shot.title || 'What you ate') : pics && pics.length > 1 ? `Meal photos · ${pics.length}` : 'Meal photo'}</h2>${head}${shot.typed && !edit && shot.meal && MEAL_N[shot.meal] ? `<div class="xs muted" style="margin:-4px 0 8px">${MEAL_N[shot.meal]}</div>` : ''}${!edit && !shot.t0 && !shot.busy && !shot.off ? whenRow(shot.meal || (window.Food && window.Food.mealFor ? window.Food.mealFor() : ''), true) : ''}
+      <div id="kcAi" class="kc-ai">${shot.busy ? A.aiWait(shot.again ? 'Reading it again with your answers…' : pics && pics.length > 1 ? `Reading the ${pics.length} photos together…` : 'Reading the photo…', 'The picture is sent to the AI service set up for your account, only to be read.') : shot.note ? `<span class="xs muted">${esc(shot.note)}</span>` : ''}${!shot.busy && shot.told ? `<div class="xs dim mt4">Your answers: ${esc(shot.told)}</div>` : ''}</div>
+      ${meAskHtml() || pchkHint()}${shot.off && !edit ? `<div class="kc-off" id="kcOff"><div class="small"><b>No signal.</b> ${shot.wait ? 'This photo keeps waiting. Open it again when the phone is online, or type the meal below.' : 'Keep this photo and it is read when you are back online, or type the meal below.'}</div>
         <div class="row mt8">${shot.wait ? `<button class="btn grow" data-act="kcWaitDrop" data-id="${esc(shot.wait)}">Remove this photo</button>` : `<button class="btn primary grow" data-act="kcShotLater">Read it when I’m online</button>`}</div></div>`
     : shot.wait && !edit ? `<div class="xs muted" id="kcWaited" style="margin:0 0 8px">Taken ${dayLabel(dayStart(shot.t0)).toLowerCase()} at ${clock(shot.t0)}; it is logged for that time. <button class="kc-lk" data-act="kcWaitDrop" data-id="${esc(shot.wait)}">Remove this photo</button></div>` : ''}
       <div id="kcRows">${shotRows()}</div>
-      <div class="row mt8"><button class="btn sm" data-act="kcRowAdd">+ Another line</button><div class="grow right small">Total <b id="kcSum">${n0(shotSum())}</b> kcal</div></div>
       ${shot.ai || edit || shot.typed ? `<p class="xs dim mt8">${shot.ai ? (shot.items.some(x => x.how === 'n' && x.per) ? 'Calories are calculated from each food’s nutrients: 4 kcal for a gram of protein or carbs, 9 for fat, 2 for fibre. ' : shot.items.some(x => x.how === 'l' && x.per) ? 'The numbers are the pack’s own, for the amount shown. ' : "The AI only saw what each food is and how much; every number is from the food list. ") : ''}Change a food or its amount and its numbers change with it; type calories, protein, carbs or fat to set them yourself.</p>` : ''}
       ${shot.ai && !edit && window.Safety ? window.Safety.aiLink('Meal photo', (shot.items || []).map(x => x.name).join(', ')) : ''}
       ${edit && window.Leftover ? `<button class="btn block mt12" data-act="lvOpen" data-meal="${esc((D.food.find(x => x.id === shot.editId) || {}).meal || '')}">🍽 Leftovers: what was left on the plate</button>` : ''}
-      <div class="row mt16">${edit ? `<button class="btn danger" data-act="kcShotDel">Remove</button>` : `<button class="btn" data-act="closeSheet">Cancel</button>`}<button class="btn primary grow" data-act="kcShotSave">${edit ? 'Save' : 'Save meal'}</button></div>`,
+      <div class="kc-foot"><div class="row"><button class="btn sm" data-act="kcRowAdd">+ Another line</button><div class="grow right small">Total <b id="kcSum">${n0(shotSum())}</b> kcal</div></div>
+      <div class="row mt12">${edit ? `<button class="btn danger" data-act="kcShotDel">Remove</button>` : `<button class="btn" data-act="closeSheet">Cancel</button>`}<button class="btn primary grow" data-act="kcShotSave">${edit ? 'Save' : 'Save meal'}</button></div></div>`,
       s => {
         const panel = s.querySelector('.panel');
         panel.addEventListener('focusin', e => { const t = e.target, k = t.dataset && t.dataset.kc, it = k && shot && shot.items[+t.dataset.i]; if (it && k !== 'name') it.ref = snap(it); });
@@ -489,8 +781,24 @@
   // ---------------------------------------------------------------- amounts in a name: "2 rotis", "1½ cups", "half katori"
   const QW = { half: 0.5, quarter: 0.25, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, a: 1, an: 1 };
   const UF = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+  // 1.40 (65): a number that is part of a dish's name is not an amount: "chicken 65" was 65 plates (13 kg, 33,020 kcal), and
+  // "gobi 65", "paneer 65", "chicken 555" the same. 65 or 555 after a word, with no unit after it, is the dish's name; and a number
+  // the matched food's own name has beside the same word ("7 up", "5 star") is its name too
+  const DISH_NUM = /([a-z])\s*(65|555)\b(?!\s*(?:g|gm|gms|gr|grams?|kg|ml|l|litres?|liters?|oz|%|pcs?|pieces?|nos?|plates?|bowls?|cups?|katoris?|x)\b)/g;
+  const nameNum = (t, fname) => {
+    t = String(t || '').toLowerCase().replace(DISH_NUM, '$1 ');
+    if (window.__calm !== false) t = t.replace(/\b([a-z]+)\d+([a-z]*)\b/g, (m, a, b) => (a === 'x' && !b ? m : a + b))          // 1.45: A2B, B12, K2: a number inside a word is its name ("a2b ghee pongal" was two plates)
+      .replace(/\d+(?:\.\d+)?\s*-?\s*(?:inch(?:es)?|"|”|″|cm)(?![a-z])/g, ' ');                                              // and a size is not how many ("6 inch" sub was six subs)
+    const f = ' ' + String(fname || '').toLowerCase().replace(/[^a-z0-9%.]+/g, ' ').trim() + ' ';
+    if (!/\d/.test(f)) return t;
+    return t.replace(/([a-z]+\s*)?(\d+(?:\.\d+)?)(\s*[a-z%]+)?/g, (m, a, n, b) => {
+      const pre = a ? a.trim() : '', post = b ? b.trim() : '';
+      const own = (pre && (f.includes(' ' + pre + ' ' + n + ' ') || f.includes(' ' + pre + n + ' '))) || (post && (f.includes(' ' + n + ' ' + post + ' ') || f.includes(' ' + n + post + ' ')));
+      return own ? (a || '') + ' ' + (b || '') : m;
+    });
+  };
   function qtyOf(s) {
-    const t = String(s || '').toLowerCase();
+    const t = nameNum(String(s || '').toLowerCase(), '');
     const m = /(\d+(?:\.\d+)?)?\s*([½¼¾⅓⅔])|(\d+(?:\.\d+)?)\s*\/\s*(\d+)|(\d+(?:\.\d+)?)|\b(half|quarter|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\b/.exec(t);
     if (!m) return null;
     let n = 0;
@@ -511,6 +819,7 @@
     const it = shot && shot.items[i]; if (!it) return;
     const now = String(it.name || '').trim(), was = it.b ? it.b.name : '';
     if (!now || fold(now) === fold(was)) return;
+    delete it.pkd;                                             // 1.46: other words: the pick was for the words before
     if (!it.b || !(it.b.kcal > 0) || !was) { it.b = snap(it); return; }           // a line typed from scratch: nothing to work out from
     const k = amountRatio(was, now);
     if (k) {
@@ -532,7 +841,7 @@
       const list = mine.items.map((x, i) => `${i + 1}) ${String(x.name || '').trim() || 'something else'}`).join('; ');
       const fixes = idx.map(i => `line ${i + 1} is "${String(mine.items[i].name).trim()}", not "${mine.items[i].from}"`).join('; ');
       const answers = [{ q: 'Are the foods and amounts right?', a: `The person corrected the list: ${fixes}. The meal is exactly these ${mine.items.length} items, in this order: ${list}. Give one item for each, in the same order; judge each portion from the photo unless the person gave an amount.` }];
-      try { got = itemsOf(await readPhoto(bigsOf(mine), answers, mine.out)); } catch (e) { got = null; }
+      try { got = itemsOf(await readPhoto(bigsOf(mine), answers, mine.out, mine.meal)); } catch (e) { got = null; }
     }
     if (shot !== mine) return;
     const F = window.Food; try { if (F && F.loadDb) await F.loadDb(); } catch (e) { /* the list is in the app: hardly ever */ }
@@ -543,6 +852,7 @@
       it.g = v && num(v.g) > 0 ? num(v.g) : 0;                         // the AI's grams for the new food, never the old food's
       nutOff(it);
       if (v && v.how && v.per) { for (const k of KEYS) it[k] = num(v[k]); it.how = v.how; it.per = v.per; if (v.lab) it.lab = v.lab; }      // v1.26: the new food, worked out from its nutrients
+      if (window.__calm !== false) { delete it.ag; delete it.pc; delete it.pn; delete it.wg; delete it.gw; if (v && num(it.g) > 0) sizeUp([it]); }      // 1.46: the new food's grams are the reader's again
       if (useNut(it, mine.out)) { /* its numbers are calculated from the new food's nutrients */ }
       else if (F && F.dbReady && F.dbReady()) useTable(it, mine.out);     // v1.16: the numbers are the food list's (with no AI: for the amount named)
       else { for (const k of KEYS) it[k] = 0; it.st = "Couldn't work this one out: type its calories"; delete it.fid; delete it.tb; }
@@ -567,6 +877,7 @@
     if (pick('alcohol', 'alc') > 0) o.per.alc = r1(pick('alcohol', 'alc'));
     if (how === 'n' && window.Cook && window.Cook.on() && Array.isArray(x.hidden)) { const h = window.Cook.tidy(x.hidden); if (h.length) o.hid = h; }      // v1.29: how it was made
     const l = x.label || x.lab;
+    if (how === 'l' && window.Food && window.Food.labelDoubt && window.Food.labelDoubt({ kcal: o.per.k, p: o.per.p, c: o.per.c, f: o.per.f, fib: o.per.fib, g: 100 })) o.ld = 1;      // 1.45: the label's numbers don't add up
     if (how === 'l' && l && typeof l === 'object') o.lab = { u: (l.unit || l.u) === 'ml' ? 'ml' : 'g', sv: Math.max(0, num(l.serving_g != null ? l.serving_g : l.sv)), pk: Math.max(0, num(l.pack_g != null ? l.pack_g : l.pk)), pr: l.printed || l.pr ? 1 : 0 };
     return o;
   }
@@ -574,19 +885,46 @@
   // home-made version, eaten out the restaurant one) and never uses the AI's. When it isn't sure which food in the list a line is,
   // it counts the closest one and marks the line "Check this" (chk), with the closest foods to pick from. A line with no food in the
   // list at all counts nothing until one is picked or its calories are typed.
+  // 1.65: a drink, soup or rasam from the list says its amount in ml
+  const amtOf = (fid, g) => { const F = window.Food, r = fid && F && F.rowById ? F.rowById(fid) : null; return r && F.drinkKind && F.drinkKind(r) ? `${Math.round(num(g) / (F.mlOf(r) || 1))} ml` : `${Math.round(num(g))} g`; };
   function useTable(x, out) {
     const F = window.Food, ai = num(x.kcal);
     if (!F || !F.lineFood || !(F.dbReady && F.dbReady())) { x.chk = 1; return false; }      // the list couldn't open (it is in the app, so hardly ever)
-    let t = F.lineFood(x.name, num(x.g), { out: !!out, ai });
-    delete x.pick; delete x.pk; delete x.fn;
+    // 1.46: the food the person picked for these words last time, for the amount named or read (else that food's usual amount)
+    const pkf = window.__calm !== false && !x.pkd ? pickFor(x.name) : '';
+    if (pkf && pkf !== 'n') {
+      const g0 = num(x.g) > 0 ? num(x.g) : gramsFromName(x.name, pkf, !!out), t0 = F.valuesAt(pkf, g0 > 0 ? g0 : 0);
+      if (t0) {
+        for (const k of KEYS) x[k] = k === 'kcal' ? Math.round(t0.v.kcal) : t0.v[k];
+        x.g = Math.round(t0.g); x.fid = t0.fid; x.tb = { name: t0.name, k: Math.round(t0.v.kcal) }; x.pk = 1; delete x.chk; delete x.pick; delete x.fn;
+        x.st = `Food list: ${t0.name}, ${amtOf(x.fid, x.g)} (your pick last time)`; x.b = snap(x); return true;
+      }
+    }
+    // 1.47: an everyday food named plainly ("2 idli", "1 katori dal", "chutney") is that staple, at the staple's own size: the
+    // list the AI is given, so a food counts the same with and without it
+    const sp = window.__calm !== false && x.tl && !(num(x.g) > 0) && window.Staples ? window.Staples.forLine(x.name) : null, spr = sp && (sp.unit === 'ml' || sp.unit === 'l') && F.rowById ? F.rowById(sp.fid) : null, ts = sp ? F.valuesAt(sp.fid, sp.guess ? 0 : spr ? Math.round(sp.g * gPerMl(F.dbFood(spr), spr, spr.name)) : sp.g) : null;          // (100 ml of ice cream weighs about 55 g)          // no amount named: the list's usual portion
+    if (ts) {
+      for (const k of KEYS) x[k] = k === 'kcal' ? Math.round(ts.v.kcal) : ts.v[k];
+      x.g = Math.round(ts.g); x.fid = ts.fid; x.tb = { name: ts.name, k: Math.round(ts.v.kcal) }; delete x.pick; delete x.pk; delete x.fn; delete x.chk;
+      x.st = `Food list: ${ts.name}, ${amtOf(x.fid, x.g)}`; x.b = snap(x); return true;
+    }
+    // 1.45: a typed line that names a chain ("A2B podi dosa") is eaten out; when the list hasn't that dish of the chain, the dish
+    // itself counts, at its restaurant size, and the line still asks to be checked
+    const ch = window.__calm !== false && x.tl && F.chainOf ? F.chainOf(x.name) : ''; if (ch) out = true;
+    let t = F.lineFood(x.name, num(x.g), { out: !!out, ai }), generic = false;
+    if (ch && (!t || !F.isChain(t.fid))) { const t2 = F.lineFood(F.sansChain(x.name, ch), num(x.g), { out: true, ai }); if (t2) { t = t2; generic = true; } }
+    delete x.pick; delete x.pk; delete x.fn; delete x.tw;
     // no grams from the AI: the amount in its name ("Rice, 1 cup"). 1.35.2 (59): a typed "2 rotis" whose food matched surely isn't
     // asked about just because it has an amount (every typed line with an amount said "Check this")
-    if (t && !(num(x.g) > 0)) { const gn = gramsFromName(x.name, t.fid); if (gn > 0) t = Object.assign(F.valuesAt(t.fid, gn), { sure: false, match: window.__calm !== false ? t.match : undefined }); }
+    if (t && !(num(x.g) > 0)) { const gn = gramsFromName(x.name, t.fid, !!out); if (gn > 0) t = Object.assign(F.valuesAt(t.fid, gn), { sure: false, match: window.__calm !== false ? t.match : undefined, tw: t.tw }); }
+    if (t && generic) { t.sure = false; t.match = false; }
+    if (!t && window.__calm !== false && F.dym) { const d = F.dym(x.name, 0); if (d) { const t2 = F.lineFood(d, num(x.g), { out: !!out, ai }); if (t2) { t = Object.assign(t2, { sure: false, match: false }); if (!(num(x.g) > 0)) { const gn = gramsFromName(d, t.fid, !!out); if (gn > 0) t = Object.assign(F.valuesAt(t.fid, gn), { sure: false, match: false }); } } } }      // 1.42: a slip in the spelling
     if (!t) { for (const k of KEYS) x[k] = 0; delete x.fid; delete x.tb; x.chk = 1; x.st = ''; x.b = snap(x); return false; }
     for (const k of KEYS) x[k] = k === 'kcal' ? Math.round(t.v.kcal) : t.v[k];
     x.g = Math.round(t.g); x.fid = t.fid; x.tb = { name: t.name, k: Math.round(t.v.kcal) };
     if (t.sure || (x.tl && t.match)) delete x.chk; else x.chk = 1;          // v1.20: a typed line whose words matched a food surely is not asked about
-    x.st = `Food list: ${t.name}, ${Math.round(x.g)} g`;
+    if (x.chk && t.tw && window.__v163 !== false) x.tw = t.tw;          // 1.63 (22): a guess from another name: what was typed
+    x.st = `Food list: ${t.name}, ${amtOf(x.fid, x.g)}`;
     x.b = snap(x);
     return true;
   }
@@ -594,13 +932,16 @@
   // (how 'l') keeps those numbers: its calories were calculated from them (4 kcal a gram of protein or carbs, 9 of fat, 2 of
   // fibre, 7 of alcohol), not guessed and not looked up. The food list stays one tap away ("Food list") for a line that looks
   // off, and still counts every line the server could not work out.
-  const nutText = x => (x.how === 'l' ? `From the pack's label: ${n0(x.per.k)} kcal in 100 ${x.lab && x.lab.u === 'ml' ? 'ml' : 'g'}` : `From its nutrients${x.per.alc > 0 ? ', with its alcohol' : ''}: ${n0(x.per.k)} kcal in 100 g`);
+  const nutText = x => (x.how === 'l' ? `From the pack's label: ${n0(x.per.k)} kcal in 100 ${x.lab && x.lab.u === 'ml' ? 'ml' : 'g'}${x.ld ? ' · ⚠️ these numbers don’t add up: check them against the pack' : ''}` : `From its nutrients${x.per.alc > 0 ? ', with its alcohol' : ''}: ${n0(x.per.k)} kcal in 100 g`);
   const nutOff = x => { delete x.how; delete x.per; delete x.lab; delete x.lk; };
   // The food list is the second opinion: when it is sure which food a line is and its calories for the same grams are far from
   // the worked-out ones (half as much again or more, either way, and at least 100 kcal), the line says "Check this" with the list's number (lk),
   // and the person picks. A packet's printed table is not second-guessed.
   function useNut(x, out) {
     if (!x.how || !x.per || !(num(x.g) > 0)) { nutOff(x); return false; }
+    // 1.46: the food picked for these words last time counts (useTable does it); 'n' = the nutrients' numbers were kept
+    const pkf = window.__calm !== false && !x.pkd && x.how === 'n' ? pickFor(x.name) : '';          // (a pack's own label is never swapped for a food of the list)
+    if (pkf && pkf !== 'n' && window.Food && window.Food.valuesAt && window.Food.valuesAt(pkf, num(x.g))) { nutOff(x); return false; }
     delete x.pick; delete x.pk; delete x.fn; delete x.fid; delete x.tb; delete x.chk; delete x.lk; delete x.kf;
     x.st = nutText(x);
     const F = window.Food;
@@ -609,7 +950,7 @@
       const hk = x.hid && window.Cook && window.Cook.hidKcal ? window.Cook.hidKcal(x.hid) : 0;
       const t = F.lineFood(x.name, num(x.g), { out: !!out, ai: num(x.kcal) + hk }), a = Math.round(num(x.kcal) + hk), b = t && t.sure && t.v ? Math.round(t.v.kcal) : 0;
       if (t && t.sure && t.fid) x.kf = t.fid;                 // v1.27: which food of the list this is, for "Your usual" 
-      if (b > 0 && Math.abs(a - b) >= 100 && (a > b * 1.5 || b > a * 1.5)) { x.chk = 1; x.lk = { fid: t.fid, name: t.name, k: b }; }
+      if (b > 0 && Math.abs(a - b) >= 100 && (a > b * 1.5 || b > a * 1.5)) { if (pkf === 'n') x.st = nutText(x) + ' · kept, as last time'; else { x.chk = 1; x.lk = { fid: t.fid, name: t.name, k: b }; } }
     }
     x.b = snap(x);
     return true;
@@ -631,20 +972,39 @@
     }
     const F = window.Food, us = F && F.usual && !x.gw && x.st !== 'busy' && (x.fid || x.kf) ? F.usual(x.fid || x.kf) : null, g = num(x.g);
     if (us && us.g > 0 && (!(g > 0) || Math.abs(us.g - g) / g > 0.15)) h += `<button class="chip" data-act="kcUsualAmt" data-i="${i}" data-g="${us.g}">Your usual · ${us.g} g</button>`;
+    // 1.46 Photo check: an amount typed on a line the photo reader sized can be marked as weighed
+    if (window.__calm !== false && shot && (shot.ai || shot.editId) && x.ag > 0 && x.gw && g > 0 && x.how !== 'l' && !st().pchkOff) h += `<button class="chip${x.wg ? ' on' : ''}" data-act="kcWeighed" data-i="${i}" aria-pressed="${x.wg ? 'true' : 'false'}">⚖️ ${x.wg ? 'Weighed' : 'I weighed it'}</button>`;
     return h;
   }
   // grams in a millilitre, roughly, for a spoon of a food the list gives no spoon for
   const densityOf = nm => { const t = String(nm || '').toLowerCase();
     return /\bghee\b/.test(t) ? 0.86 : /\boils?\b/.test(t) ? 0.9 : /^butter\b/.test(t) ? 0.94 : /\b(sugar|jaggery|gur)\b/.test(t) ? 0.84 : /\bsalt\b/.test(t) ? 1.2
-      : /\b(honey|syrup|jam)\b/.test(t) ? 1.4 : /\b(flour|atta|maida|besan|powder|oats)\b/.test(t) ? 0.55 : 1; };
+      : /\b(honey|syrup|jam)\b/.test(t) ? 1.4 : /\b(flour|atta|maida|besan|powder|oats)\b/.test(t) ? 0.55 : /\bice ?creams?\b/.test(t) ? 0.55 : 1; };          // 1.47: ice cream holds air (a cup of it is about 132 g)
+  // 1.45 (72): the grams of one millilitre of a food: its own ml measure (drinks), a fluid ounce, cup or spoon of the US, UK and
+  // Australian tables (measured: a cup of ice cream is about 135 g, of honey 340 g), else how heavy that kind of food is (oil 0.9)
+  function gPerMl(food, row, nm) {
+    const U = (food && food.units) || [], ml = U.find(u => u.ml && u.g > 0); if (ml) return ml.g;
+    const per = (re, vol) => { const o = U.find(x => re.test(x.label) && !x.gram && !x.ml && !x.mine && x.g > 0); if (!o) return 0; const m = /^\s*(\d+(?:\.\d+)?)\s/.exec(o.label); return o.g / (m && +m[1] > 0 ? +m[1] : 1) / vol; };
+    const tabled = row && [0, 2, 3, 4].includes(row.src);
+    const d = per(/^1 fl oz\b/i, 29.57) || (tabled && per(/^1 cup\b(?![^|]*\b(diced|chopped|sliced|pieces?|whole|shredded|cubes?|halves|crumbled|grated|mashed|packed)\b)/i, 240)) || per(/\b(tbsp|tablespoons?)\b/i, 15) || per(/\b(tsp|teaspoons?)\b/i, 5) || densityOf(nm);
+    return d > 0.15 && d < 1.6 ? d : 1;
+  }
+  const amtVal = s => { s = String(s || '').trim(); if (QW[s] != null) return QW[s]; const f = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+)$/.exec(s); if (f) return +f[1] / Math.max(1, +f[2]); const m = /^(\d+(?:\.\d+)?)?\s*([½¼¾⅓⅔])?$/.exec(s); return m ? (m[1] ? +m[1] : 0) + (m[2] ? UF[m[2]] : 0) : 0; };
+  const AMT_WU = /((?:\d+(?:\.\d+)?)?\s*[½¼¾⅓⅔]|\d+(?:\.\d+)?\s*\/\s*\d+|\d+(?:\.\d+)?|\b(?:half|quarter|one|two|three|four|five)\b|\ban?\b)\s*(kgs?|kilos?|g|gm|gms|gr|grams?|ml|l|ltrs?|litres?|liters?)\b/;
+  const SIZE_W = { small: /\b(small|mini)\b/i, mini: /\b(mini|small)\b/i, medium: /\b(medium|regular)\b/i, regular: /\b(regular|medium)\b/i, large: /\b(large|big|hotel|restaurant)\b/i, big: /\b(big|large|hotel|restaurant)\b/i, jumbo: /\b(jumbo|extra large|large|big)\b/i };
   // an amount named in a line ("Rice, 1 cup", "Roti, 3", "Dal, 150 g") in grams of the list's food: its matching portion × the count, or its usual one
-  function gramsFromName(name, fid) {
+  // 1.45: out = eaten out (a restaurant's size when no amount is named)
+  function gramsFromName(name, fid, out) {
     const F = window.Food, row = F && F.rowById ? F.rowById(fid) : null; if (!row || !F.dbFood) return 0;
-    const food = F.dbFood(row), t = String(name || '').toLowerCase(), q = qtyOf(name), n = q ? q.n : 1;
-    const gm = /(\d+(?:\.\d+)?)\s*(g|gm|gms|grams?|ml)\b/.exec(t); if (gm) return +gm[1];
+    const food = F.dbFood(row), t = nameNum(String(name || '').toLowerCase(), row.name || food.name), q = qtyOf(t), n = q ? q.n : 1;
+    const NWAY = window.__calm !== false;
+    if (NWAY) {                                                // 1.45: kg and litres too ("1 litre milk" was a glass), and a ml is what that food weighs
+      const am = AMT_WU.exec(t), v = am ? amtVal(am[1]) : 0;
+      if (am && v > 0) { const u = am[2], big = /^(k|l)/.test(u) && u !== 'l' ? 1000 : u === 'l' ? 1000 : 1, isMl = u === 'ml' || /^l/.test(u); return Math.max(1, Math.round(v * big * (isMl ? gPerMl(food, row, row.name || name) : 1))); }
+    } else { const gm = /(\d+(?:\.\d+)?)\s*(g|gm|gms|grams?|ml)\b/.exec(t); if (gm) return +gm[1]; }
     // 1.35.2: "a handful of almonds" was 1 almond (1 g); a handful is the food's own handful, else about 30 g
     if (/\b(handfuls?|fistfuls?|mutthi|mutthi bhar)\b/.test(t)) { const o = food.units.find(x => /handful/i.test(x.label) && !x.gram && !x.ml && x.g > 0); const one = o ? o.g / ((/^\s*(\d+(?:\.\d+)?)\s/.exec(o.label) || [0, 1])[1] || 1) : 30; return Math.max(1, Math.round(one * n)); }
-    const uw = /\b(katori|cup|bowl|plate|piece|slice|glass|roti|chapati|idli|dosa|egg|tbsp|tablespoon|tsp|teaspoon|serving|scoop)/.exec(t);
+    const uw = /\b(katori|cup|bowl|plate|piece|slice|glass|roti|chapati|idli|dosa|egg|tbsp|tablespoon|tsp|teaspoon|serving|scoop|cube|can|bottle|pack|sachet)/.exec(t);
     // 1.35: spoons are spoons. "2 tsp" of a food that has no teaspoon among its measures was counted as 2 of its first measure
     // (a cup of oil: 448 g); now it is worked out from its tablespoon (3 teaspoons) or cup (48), else a spoon's volume × how heavy
     // that food is (oil 0.9 g a ml, as the cooking answers count it: 4.5 g a teaspoon)
@@ -655,22 +1015,32 @@
       const one = per(sw) || (sw === 'tsp' ? per('tbsp') / 3 : per('tsp') * 3) || per('cup') / (sw === 'tsp' ? 48 : 16) || (sw === 'tsp' ? 5 : 15) * densityOf(food.name || row.name || name);
       return Math.max(1, Math.round(one * n));
     }
-    const d = food.units[food.def], u = (uw && food.units.find(x => new RegExp('\\b' + uw[1], 'i').test(x.label) && !x.gram && !x.ml)) || (d && !d.gram && !d.ml ? d : null);
-    if (!q && !uw) return 0;                                   // no amount named: the list's usual portion stays
+    const d = food.units[food.def], hh = x => !x.gram && !x.ml && x.label !== 'oz' && !x.junk;
+    // 1.40 (65): "2 slices" of a food the tables count in pieces (pizza) is 2 of its pieces (its usual one first), not 100 g in all
+    const pcs = uw && /^(slice|piece)$/.test(uw[1]) ? (food.units.find(x => hh(x) && /\b(piece|slice)\b.*\bmedium\b/i.test(x.label)) || (d && hh(d) && /\b(piece|slice)/i.test(d.label) ? d : food.units.find(x => hh(x) && /\b(piece|slice)/i.test(x.label)))) : null;
+    let u = (uw && food.units.find(x => new RegExp('\\b' + uw[1], 'i').test(x.label) && !x.gram && !x.ml)) || pcs || (d && !d.gram && !d.ml ? d : null);
+    // 1.45: small, large, big ("large podi dosa" was the medium one, "2 big idli" two usual ones): that size of the same measure,
+    // when the food has one; and eaten out with no amount named, its large or restaurant size
+    const noun = x => { const k = (/^\s*[\d.]*\s*(?:small|mini|medium|regular|large|big|jumbo)?\s*([a-z]+)/i.exec(String(x.label).replace(/,/g, ' ')) || [])[1] || ''; return /^(small|mini|medium|regular|large|big|jumbo|extra)$/i.test(k) ? '' : k; };
+    const sized = re => { const base = u || d, k = base ? noun(base).toLowerCase() : ''; return food.units.find(x => hh(x) && x.g > 0 && re.test(x.label) && (!k || new RegExp('\\b' + k, 'i').test(x.label))) || null; };
+    const szm = NWAY ? /\b(small|mini|medium|regular|large|big|jumbo)\b/.exec(t) : null, sz = szm && !new RegExp('\\b' + szm[1] + '\\b', 'i').test(row.name || '') ? sized(SIZE_W[szm[1]]) : null;
+    if (sz) u = sz;
+    if (!q && !sz && NWAY && out) { const big = sized(/\b(large|big|hotel|restaurant)\b/i); if (big && (!u || big.g > u.g) && (!d || big.g > d.g)) return Math.round(big.g); }
+    if (!q && !uw && !sz) return 0;                            // no amount named: the list's usual portion stays
     return u && u.g > 0 ? Math.round(u.g * n) : 0;
   }
   // the line's status: where its numbers come from, or "Check this" with the food it was counted as
   function stHtml(x, i) {
     if (x.st === 'busy') return '<span class="kc-spin"></span> Working out the new numbers…';
     if (x.chk && x.how && x.per && x.lk) return `<button class="kc-chk" data-act="kcLinePick" data-i="${i}">Check this: the food list says ${n0(x.lk.k)} kcal (${esc(x.lk.name)}) ›</button>`;
-    if (x.chk) return `<button class="kc-chk" data-act="kcLinePick" data-i="${i}">${x.fid ? `Check this: counted as ${esc(x.tb ? x.tb.name : x.fn || x.name)}` : 'Not in the food list: pick the food'} ›</button>`;
+    if (x.chk) return `<button class="kc-chk" data-act="kcLinePick" data-i="${i}">${x.fid ? `Check this: counted as ${esc(x.tb ? x.tb.name : x.fn || x.name)}${x.tw && window.__v163 !== false ? ` · you typed “${esc(x.tw)}”` : ''}` : 'Not in the food list: pick the food'} ›</button>`;
     if (x.how && x.per) return `${esc(x.st || nutText(x))} <button class="kc-lk" data-act="kcLinePick" data-i="${i}">Food list ›</button>`;
     return esc(x.st || '');
   }
   // the closest foods for a line, and the food list's search, under it
   function pickHtml(x, i) {
     const F = window.Food, alts = F && F.altsFor ? F.altsFor(x.name, { out: !!(shot && shot.out) }, x.fid) : [];
-    return `<div class="kc-pick" id="kcPick${i}"><div class="xs muted">Which food is it? ${num(x.g) > 0 ? `Counted for ${Math.round(x.g)} g.` : ''}</div>
+    return `<div class="kc-pick" id="kcPick${i}"><div class="xs muted">Which food is it? ${num(x.g) > 0 ? `Counted for ${amtOf(x.fid, x.g)}.` : ''}</div>
       ${alts.map(a => `<button class="kc-alt" data-act="kcLineUse" data-i="${i}" data-fid="${esc(a.id)}"><span class="grow">${esc(a.name)}</span><span class="xs muted">${a.kcal} kcal in 100 g</span></button>`).join('')}
       ${x.fid ? `<button class="kc-alt" data-act="kcLineUse" data-i="${i}" data-fid="${esc(x.fid)}"><span class="grow">Keep ${esc(x.tb ? x.tb.name : 'this')}</span><span class="xs accent">✓</span></button>` : x.how && x.per ? `<button class="kc-alt" data-act="kcLineKeep" data-i="${i}"><span class="grow">Keep the numbers from ${x.how === 'l' ? "the pack's label" : 'its nutrients'}${num(x.kcal) > 0 ? ` (${n0(Math.round(x.kcal))} kcal)` : ''}</span><span class="xs accent">✓</span></button>` : ''}
       <input class="input mt8" data-kc="pq" data-i="${i}" type="search" placeholder="Search the food list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
@@ -678,10 +1048,11 @@
   }
   // the AI's read, put into the lines to check and correct
   function useRead(mine, r, note) {
-    const items = itemsOf(r); mine.busy = false;
+    const items = itemsOf(r); mine.busy = false; if (window.__calm !== false) sizeUp(items);          // 1.46: the photo check
     if (items.length) {
       mine.items = items.map(x => Object.assign(x, { b: snap(x) })); mine.ai = true; mine.note = note || (r && r.note ? String(r.note).slice(0, 200) : '');
       const n = checkLines(mine);
+      if (window.__calm !== false) for (const x of mine.items) if (x.pc && x.st && x.st !== 'busy') x.st += ' · ' + pcText(x.pc, x.pn);
       const chk = items.filter(x => x.chk).length;
       const nn = items.filter(x => x.how === 'n').length, nl = items.filter(x => x.how === 'l').length, rest = items.length - nn - nl;
       const said = !nn && !nl ? "The AI saw the foods and their grams; every number is the food list's for those grams."
@@ -692,6 +1063,7 @@
   }
   ACT.kcPhoto = async (el, ev, opt) => {
     const o = opt || {}, pics = o.pics && o.pics.length ? o.pics.slice(0, 4) : await pickMeal(4); if (!pics.length) return;      // v1.27: o.pics = photos shared to GymDay
+    if (!o.old && !o.out && window.Read && window.Read.can()) { window.Read.photo(pics, { meal: o.meal || (el && el.dataset && el.dataset.meal) || '' }); return; }      // 1.47: the one read; o.old: it couldn't, the older read takes over
     const mine = shot = { pics, big: pics[0].big, thumb: pics[0].thumb, items: [{ name: '', kcal: 0 }], busy: true, note: '', ai: false, out: !!o.out, place: o.place || '', meal: o.meal || '' };
     readShot(mine);
   };
@@ -709,13 +1081,16 @@
   };
   // v1.29: a read with a dish to ask about goes to "How was it made?" first, then to the meal
   const cookFirst = mine => !!(window.Cook && window.Cook.wants(mine));
-  const afterRead = mine => { if (cookFirst(mine)) window.Cook.open(mine, () => { if (shot === mine || !shot) { shot = mine; shotSheet(); } }); else shotSheet(); };
+  // 1.43 (69): How was it made? doesn't open after every photo: each dish is counted with what was said last time for it, else the
+  // estimate, and its line in the meal shows that with ✎ to change it
+  const cookAuto = mine => { if (window.__calm !== false && cookFirst(mine) && window.Cook.auto) window.Cook.auto(mine); };
+  const afterRead = mine => { cookAuto(mine); if (cookFirst(mine)) window.Cook.open(mine, () => { if (shot === mine || !shot) { shot = mine; shotSheet(); } }); else shotSheet(); };
   async function readShot(mine) {
     Object.assign(mine, { big: mine.pics[0].big, thumb: mine.pics[0].thumb, busy: true, again: false, told: '', note: '', ai: false, bigOk: true, off: false, items: [{ name: '', kcal: 0 }] });
     shotSheet();
     const F0 = window.Food, dbP = F0 && F0.loadDb ? F0.loadDb().catch(() => null) : Promise.resolve(null);     // v1.13: the tables, to check the lines
     let r;
-    try { if (!online()) throw { offline: true }; r = await readPhoto(bigsOf(mine), null, mine.out); await dbP; }
+    try { if (!online()) throw { offline: true }; r = await readPhoto(bigsOf(mine), null, mine.out, mine.meal); await dbP; }
     catch (e) {
       if (shot !== mine) return; mine.busy = false; mine.bigOk = false;
       mine.off = !!(e && e.offline) || !online();                       // v1.27: no signal: the photo can wait and be read later
@@ -723,7 +1098,7 @@
     }
     if (shot !== mine) return;
     const F = window.Food, qs = F && F.askList ? F.askList(r) : [];
-    if (!qs.length) { useRead(mine, r); if (!cookFirst(mine) && quickOk(mine)) { quickSave(mine); return; } afterRead(mine); return; }
+    if (!qs.length) { useRead(mine, r); cookAuto(mine); if (!cookFirst(mine) && quickOk(mine)) { quickSave(mine); return; } afterRead(mine); return; }
     // v1.8.1: the AI couldn't tell something that matters, so it asks first, then reads the photo again with the answers
     mine.busy = false;
     F.ask({ qs, img: mine.big,
@@ -731,7 +1106,7 @@
         if (shot !== mine) return;
         mine.busy = true; mine.again = true; mine.told = answers.map(x => x.a).filter(a => a !== 'Not sure').join(' · '); shotSheet();
         let r2;
-        try { r2 = await readPhoto(bigsOf(mine), answers, mine.out); }
+        try { r2 = await readPhoto(bigsOf(mine), answers, mine.out, mine.meal); }
         catch (e) { if (shot !== mine) return; useRead(mine, r, "It couldn't read the photo again just now, so this is its first guess. Correct anything that looks off."); afterRead(mine); return; }
         if (shot !== mine) return;
         useRead(mine, itemsOf(r2).length ? r2 : r); afterRead(mine);
@@ -743,7 +1118,7 @@
   // ---------------- v1.27: photos without signal ----------------
   // A meal photo that cannot be read because the phone is offline is kept (its pictures in the phone's photo store, a line in
   // Store.meta.kcWait: phone only) and read when the person opens it from the Food tab once they are back online. It is never
-  // logged without a look (the owner's choice), and it is logged for the time the photo was taken.
+  // logged without a look, and it is logged for the time the photo was taken.
   const online = () => (window.__online != null ? !!window.__online : navigator.onLine !== false);
   const waits = () => (Array.isArray(S.meta.kcWait) ? S.meta.kcWait : (S.meta.kcWait = []));
   function waitDone(id) {
@@ -790,13 +1165,24 @@
     try { list = window.__shared ? window.__shared : JSON.parse((S.isAndroid && window.Android && window.Android.sharedPhotos && window.Android.sharedPhotos()) || '[]'); } catch (e) { list = []; }
     window.__shared = null;
     if (!Array.isArray(list) || !list.length) return false;
-    if (!on()) { toast('Switch on Calories first (Settings → More features → Food) to log a meal photo'); return false; }
+    if (!on()) { toast(window.__calm !== false && window.Use ? 'GymDay is set to workouts only. Settings → I use GymDay for → Both brings Food back.' : 'Switch on Calories first (Settings → Food) to log a meal photo'); return false; }
     const F = window.Food, pics = F && F.picsFrom ? await F.picsFrom(list.slice(0, 4), { side: 900, q: 0.8 }) : list.slice(0, 4).map(x => ({ big: x, thumb: x }));
     if (!pics.length) { toast("That picture couldn't be opened"); return false; }
-    A.closeSheet(); cur = dayStart(Date.now()); if (A.top().name !== 'calories' || A.depth() > 1) A.setRoot('calories');
-    setTimeout(() => (ACT.ordAsk ? ACT.ordAsk(pics, list) : ACT.kcPhoto(null, null, { pics })), 80);      // v1.28: a screenshot may be an order
+    A.closeSheet(); cur = foodToday(); if (A.top().name !== 'calories' || A.depth() > 1) A.setRoot('calories');
+    setTimeout(() => sharedSheet(pics), 80);      // 1.62 (A12): shown first; the AI reads it only after a tap
     return true;
   };
+  // 1.62 (A12): a photo sent to GymDay from another app is shown first, and goes to the AI to be read only when you tap "Read it"
+  // (before, it was read the moment it arrived). "Not now" throws it away: nothing was kept or sent.
+  let sharedPics = null;
+  function sharedSheet(pics) {
+    sharedPics = pics;
+    A.openSheet(`<h2>A photo was sent to GymDay</h2><p class="muted">Have a look first. It is sent to the AI to be read only when you tap <b>Read it</b>. Nothing is logged until you have checked the meal.</p>
+      <div class="row mt8" style="gap:8px;flex-wrap:wrap">${pics.map(p => `<img src="${esc(String(p.thumb || p.big || ''))}" alt="A photo sent to GymDay" style="width:96px;height:96px;object-fit:cover;border-radius:12px">`).join('')}</div>
+      <div class="row mt16"><button class="btn grow" data-act="sharedPicNo">Not now</button><button class="btn primary grow" data-act="sharedPicRead">Read it</button></div>`, null, () => { sharedPics = null; });
+  }
+  ACT.sharedPicRead = () => { const pics = sharedPics; sharedPics = null; A.closeSheet(); if (pics && pics.length) setTimeout(() => ACT.kcPhoto(null, null, { pics }), 60); };
+  ACT.sharedPicNo = () => { sharedPics = null; A.closeSheet(); };
   setTimeout(() => { try { window.onSharedPhotos(); } catch (e) { } }, 900);          // opened by a share: the photos are waiting
   // v1.23 Quick snap: a photo the reader was sure about (it asked nothing, every line was found in the food list with
   // its grams, none is marked "Check this") is logged at once, with Edit and Undo in the message. Anything less clear
@@ -821,16 +1207,33 @@
   // v1.26: where a meal photo's numbers come from. On (the start): the AI works out each food's weight and nutrients and the
   // calories are calculated from them. Off: as from 1.16 to 1.25, the AI only names the food and its weight and the food list gives every number.
   window.SettingsRows.push(() => (on() ? `<div class="row" style="padding:6px 0"><div class="grow">Meal photos: nutrients first<div class="xs dim">The photo AI works out each food’s weight and what it holds, and the calories are calculated from that; a packet’s printed table is copied. Off: the AI only names the food and its weight, and every number is from GymDay’s food list</div></div><input type="checkbox" data-bind="optNut" ${nutOn() ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
+  // 1.46: the photo reader may be told a little about the person; the photo check; part-logged days
+  window.SettingsRows.push(() => (on() && window.__calm !== false && window.Cloud && window.Cloud.configured ? `<div class="row" style="padding:6px 0"><div class="grow">Tell the photo reader about me<div class="xs dim">With a meal photo, GymDay also sends which meal it is, whether you eat vegetarian, your own bowl and glass sizes and the foods you log most, so look-alike foods and portions are read better</div></div><input type="checkbox" data-bind="optAiMe" ${st().aiMe === 1 ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
+  window.SettingsRows.push(() => { if (!on() || window.__calm === false) return ''; const n = (Array.isArray(st().pchk) ? st().pchk : []).length, K = photoK();
+    return `<div class="row" style="padding:6px 0"><div class="grow">Photo check<div class="xs dim">Photo sizes learn from foods you weighed: type a photo line’s grams and tap “I weighed it”. ${n ? `${n} check${n === 1 ? '' : 's'} so far${K ? `: new photos are ${pcText(K.k, K.n).replace(/ from your.*$/, '')}` : n < 4 ? ' (it starts at 4)' : ': your photos read about right'}. <button class="kc-lk" data-act="kcPchkReset">Start again</button>` : 'It starts after 4 checks.'}</div></div><input type="checkbox" data-bind="optPchk" ${st().pchkOff ? '' : 'checked'} style="width:22px;height:22px"></div>`; });
+  window.SettingsRows.push(() => (on() && window.__calm !== false ? `<div class="row" style="padding:6px 0"><div class="grow">Leave out part-logged days<div class="xs dim">A day that misses a meal you nearly always log, and is well under your usual, is left out of your averages and the smart target. Its own day says so, with a button to count it anyway</div></div><input type="checkbox" data-bind="optPart" ${st().kcPartOff ? '' : 'checked'} style="width:22px;height:22px"></div>` : ''));
   document.addEventListener('change', e => {
     const t = e.target, b = t && t.dataset ? t.dataset.bind : '';
+    if (b === 'optAiMe') { S.setPerm('aiMe', t.checked ? 1 : 0); S.save(true); toast(t.checked ? 'The photo reader is told a little about you' : 'The photo reader gets the photo only'); return; }
+    if (b === 'optPchk') { if (t.checked) delete st().pchkOff; else st().pchkOff = 1; S.save(true); toast(t.checked ? 'Photo check is on' : 'Photo check is off: photos are read as they are'); return; }
+    if (b === 'optPart') { if (t.checked) delete st().kcPartOff; else st().kcPartOff = 1; S.save(true); toast(t.checked ? 'Part-logged days are left out of your averages' : 'Every logged day counts in your averages'); return; }
     if (b === 'optNut') { st().kcNut = t.checked; S.save(true); toast(t.checked ? 'Meal photos: worked out from their nutrients' : 'Meal photos: every number from the food list'); return; }
     if (b === 'optSnap') { st().kcSnap = t.checked; S.save(true); toast(t.checked ? 'Quick snap is on' : 'Quick snap is off: every photo meal is shown first'); }
     else if (b === 'optUsual') { st().kcUsual = t.checked; S.save(true); toast(t.checked ? 'Usual meals are offered' : 'Usual meals are not offered'); }
   });
   ACT.kcRowAdd = () => { if (!shot) return; shot.items.push({ name: '', kcal: 0 }); $('#kcRows').innerHTML = shotRows(); };
-  ACT.kcRowDel = el => { if (!shot) return; shot.items.splice(+el.dataset.i, 1); $('#kcRows').innerHTML = shotRows(); $('#kcSum').textContent = n0(shotSum()); };
+  ACT.kcRowDel = el => {
+    if (!shot) return; const mine = shot, was = shot.items.slice(), x = shot.items[+el.dataset.i];
+    shot.items.splice(+el.dataset.i, 1); $('#kcRows').innerHTML = shotRows(); $('#kcSum').textContent = n0(shotSum());
+    // 1.54: Undo puts the line back (with a dish's How-it-was-made lines, which cook.js takes out after this), keeping lines added since
+    const nm = x ? String(x.name || '').trim() : '', U = window.Motion && window.Motion.undoToast;
+    if (window.__v154 !== false && U && x && (nm || x.kcal)) U(`${nm ? (nm.length > 40 ? nm.slice(0, 39) + '…' : nm) : 'Line'} removed`, () => {
+      if (shot !== mine) return; mine.items = was.concat(mine.items.filter(y => !was.includes(y)));
+      const r = $('#kcRows'), t = $('#kcSum'); if (r) r.innerHTML = shotRows(); if (t) t.textContent = n0(shotSum());
+    });
+  };
   ACT.kcRowMac = el => { if (!shot) return; const it = shot.items[+el.dataset.i]; if (!it) return; it.open = !it.open; $('#kcRows').innerHTML = shotRows(); };
-  const lineOut = x => { const o = { name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 600), kcal: Math.max(0, Math.round(num(x.kcal))) }; for (const k of ['p', 'c', 'f', 'fib']) { const v = r1(num(x[k])); if (v > 0) o[k] = v; } if (num(x.g) > 0) o.g = Math.round(num(x.g)); if (x.fid) o.fid = x.fid; if (x.pk) o.pk = 1; if (x.chk) { o.chk = 1; if (x.tb && x.tb.name) o.fn = x.tb.name; else if (x.fn) o.fn = x.fn; } if (x.how && x.per && !x.fid) { o.how = x.how; o.per = x.per; if (x.lab) o.lab = x.lab; if (x.chk && x.lk) o.lk = x.lk; } if (x.gw && num(x.g) > 0) o.gw = 1; if (x.kf && !x.fid) o.kf = x.kf; if (x.hid) { o.hid = x.hid; if (x.lid) o.lid = x.lid; if (x.ca) o.ca = x.ca; } if (x.ck) o.ck = x.ck; return o; };
+  const lineOut = x => { const o = { name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 600), kcal: Math.max(0, Math.round(num(x.kcal))) }; for (const k of ['p', 'c', 'f', 'fib']) { const v = r1(num(x[k])); if (v > 0) o[k] = v; } if (num(x.g) > 0) o.g = Math.round(num(x.g)); if (x.fid) o.fid = x.fid; if (x.pk) o.pk = 1; if (x.chk) { o.chk = 1; if (x.tb && x.tb.name) o.fn = x.tb.name; else if (x.fn) o.fn = x.fn; if (x.tw) o.tw = String(x.tw).slice(0, 80); } if (x.how && x.per && !x.fid) { o.how = x.how; o.per = x.per; if (x.lab) o.lab = x.lab; if (x.chk && x.lk) o.lk = x.lk; } if (x.gw && num(x.g) > 0) o.gw = 1; if (x.kf && !x.fid) o.kf = x.kf; if (x.hid) { o.hid = x.hid; if (x.lid) o.lid = x.lid; if (x.ca) o.ca = x.ca; } if (x.ck) o.ck = x.ck; if (window.__calm !== false) { if (x.ag > 0) o.ag = Math.round(x.ag); if (x.wg) o.wg = 1; if (x.wk) o.wk = 1; } return o; };
   // v1.27 Save a pack once: a packet read off its label is kept in My foods (for one serving when the label gave its size, else
   // for 100 g or ml, with the pack's size), so next time it is one tap and no photo. Never twice under one name. Returns what
   // was kept, for the Undo.
@@ -855,6 +1258,7 @@
     const items = shot.items.filter(x => String(x.name || '').trim() || num(x.kcal) > 0), total = shotSum();
     if (!(total > 0)) { toast('Type the calories first'); return; }
     const name = items.map(x => String(x.name || '').trim()).filter(Boolean).join(', ') || 'Meal', sum = k => items.reduce((a, x) => a + num(x[k]), 0);
+    if (window.__calm !== false) { keepChecks(items); keepPicks(items); }          // 1.46: what was weighed, and what was picked
     const F0 = window.Food, lines = items.map(lineOut).map(o => (F0 && F0.matchLine ? F0.matchLine(o) : o)), done = !!(F0 && F0.dbReady && F0.dbReady());
     if (shot.editId) {
       const e = D.food.find(x => x.id === shot.editId);
@@ -879,8 +1283,10 @@
     S.save(true);
     const after = shot.saved, unkeep = () => { D.myFoods = D.myFoods.filter(m => !packs.includes(m)); S.save(true); };
     shot = null; A.closeSheet();
-    if (packs.length && !after) undoToast(`Meal added · ${n0(total)} kcal · ${packs.length === 1 ? packs[0].name : packs.length + ' packs'} kept in My foods`, () => { unkeep(); toast('Not kept in My foods'); });
-    else toast(`Meal added · ${n0(total)} kcal`);
+    // 1.39 (64): a meal saved to another day says which day and meal ("Meal added to yesterday's dinner")
+    const F1 = window.Food, onDay = F1 && F1.mealOn && f.t && new Date(f.t).toDateString() !== new Date().toDateString() ? ' to ' + F1.mealOn(f.meal, f.t) : '';
+    if (packs.length && !after) undoToast(`Meal added${onDay} · ${n0(total)} kcal · ${packs.length === 1 ? packs[0].name : packs.length + ' packs'} kept in My foods`, () => { unkeep(); toast('Not kept in My foods'); });
+    else toast(`Meal added${onDay} · ${n0(total)} kcal`);
     if (after) after(f, packs, unkeep); redraw();
   };
   // v1.20: lines without a photo: typed ("2 rotis, dal, rice"), a thali, a planned meal. A line given its food from the list (fid and
@@ -888,12 +1294,12 @@
   // o: { items: [{ name, fid?, g? }], meal, title, note, saved (called with the saved entry) }
   async function linesSheet(o) {
     const F = window.Food; try { if (F && F.loadDb) await F.loadDb(); } catch (e) { /* the list is in the app */ }
-    const mine = shot = { pics: null, big: '', thumb: '', items: [], busy: false, note: o.note || '', ai: false, out: false, meal: o.meal || '', typed: true, title: o.title || '', saved: o.saved || null };
+    const mine = shot = { pics: null, big: '', thumb: '', items: [], busy: false, note: o.note || '', ai: false, out: !!o.out, meal: o.meal || '', typed: true, title: o.title || '', saved: o.saved || null };
     for (const l of o.items || []) {
       const x = { name: String(l.name || '').replace(/\s+/g, ' ').trim().slice(0, 600), kcal: 0 }; if (!x.name) continue;
       const t = l.fid && num(l.g) > 0 && F && F.valuesAt ? F.valuesAt(l.fid, num(l.g)) : null;
       if (t) { for (const k of KEYS) x[k] = k === 'kcal' ? Math.round(t.v.kcal) : t.v[k]; x.g = Math.round(t.g); x.fid = t.fid; x.tb = { name: t.name, k: Math.round(t.v.kcal) }; x.pk = 1; x.st = `Food list: ${t.name}, ${Math.round(x.g)} g`; x.b = snap(x); }
-      else { x.tl = 1; useTable(x, false); }
+      else { x.tl = 1; useTable(x, !!o.out); }
       mine.items.push(x);
     }
     if (!mine.items.length) mine.items = [{ name: '', kcal: 0 }];
@@ -913,14 +1319,14 @@
     const t = F.valuesAt(el.dataset.fid, num(it.g)); if (!t) return;
     for (const k of KEYS) it[k] = k === 'kcal' ? Math.round(t.v.kcal) : t.v[k];
     it.g = Math.round(t.g); it.fid = t.fid; it.tb = { name: t.name, k: Math.round(t.v.kcal) }; it.pk = 1; delete it.chk; delete it.pick; delete it.fn; nutOff(it);
-    it.st = `Food list: ${t.name}, ${Math.round(it.g)} g (you picked it)`; it.b = snap(it); it.ref = null; it.typed = null;
+    it.st = `Food list: ${t.name}, ${amtOf(it.fid, it.g)} (you picked it)`; it.b = snap(it); it.ref = null; it.typed = null; it.pkd = 1;
     const rows = $('#kcRows'); if (rows) rows.innerHTML = shotRows();
     const sum = $('#kcSum'); if (sum) sum.textContent = n0(shotSum());
     try { if (S.isAndroid && window.Android && window.Android.vibrate) window.Android.vibrate(8); } catch (x) { }
   };
   ACT.kcLineKeep = el => {                                    // v1.26: the worked-out numbers stay, and the line is not asked about again
     if (!shot) return; const i = +el.dataset.i, it = shot.items[i]; if (!it) return;
-    delete it.chk; delete it.lk; delete it.pick; if (it.how && it.per) it.st = nutText(it);
+    delete it.chk; delete it.lk; delete it.pick; if (it.how && it.per) { it.st = nutText(it); it.pkd = 'n'; }
     const rows = $('#kcRows'); if (rows) rows.innerHTML = shotRows();
   };
   ACT.kcUsualAmt = el => {                                    // v1.27: the amount of this food the person usually has (kcUsual is the usual meals’ button)
@@ -942,6 +1348,7 @@
   };
   ACT.kcShotEdit = e => {
     if (!e || !Array.isArray(e.items) || !e.items.length) return false;
+    if (e.rd && window.__calm !== false && window.Read && window.Read.edit(e)) return true;          // 1.47: a meal the one read saved opens in its own screen
     const F0 = window.Food; if (F0 && F0.loadDb) F0.loadDb().catch(() => { });          // v1.14: the list, for the lines' foods
     const big = e.big ? S.loadPhoto(e.big) : '', thumb = e.pic ? S.loadPhoto(e.pic) : '';
     const others = big && Array.isArray(e.more) ? e.more.map(id => S.loadPhoto(id)).filter(Boolean) : [];
@@ -972,7 +1379,7 @@
     const b = burnOf(s), m = s.man || {};
     const hr = m.avg || m.lo || m.hi ? `<p class="small mt8">♥ ${m.avg ? `${m.avg} on average` : ''}${m.avg && (m.lo || m.hi) ? ' · ' : ''}${m.lo && m.hi ? `${m.lo}–${m.hi}` : m.hi ? `up to ${m.hi}` : m.lo ? `from ${m.lo}` : ''} <span class="xs dim">typed by you</span></p>` : '';
     return `<div class="card" id="kcBurn"><div class="row"><div class="grow" style="min-width:0"><div class="k2">Calories burnt</div><div class="title">${b.src === 'none' ? '–' : (b.src === 'est' ? '≈ ' : '') + n0(b.kcal) + ' kcal'}</div><div class="xs muted">${esc(srcText(b))}</div></div>
-      <button class="btn sm" data-act="kcStats" data-id="${esc(s.id)}">${s.man ? 'Change' : 'Type it'}</button></div>${addLine(s, b)}${hr}${wkCardPart(s)}</div>`;
+      <button class="btn sm" data-act="kcStats" data-id="${esc(s.id)}">${s.man ? 'Change' : 'Type it'}</button></div>${addLine(s, b)}${hr}${wkCardPart(s)}${b.src === 'none' ? '' : srcLine('burn')}</div>`;
   }
   // v1.21.8: what a workout adds to its day's Burnt, and why (the everyday burn already counts its time; a watch's day total has it)
   const minText = m => { m = Math.round(m); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
@@ -991,11 +1398,11 @@
   let statsId = null;
   ACT.kcStats = el => {
     const s = D.sessions.find(x => x.id === el.dataset.id); if (!s) return; statsId = s.id;
-    const m = s.man || {}, hc = s.hc && !s.hc.none ? s.hc : s.shot ? { kcal: s.shot.kcal, avg: s.shot.avg, min: s.shot.min, max: s.shot.max } : {}, from = s.hc && !s.hc.none ? 'watch: ' : 'screenshots: ', f = (id, label, v, ph) => `<div class="grow"><label class="lbl">${label}</label><input class="input" id="${id}" type="number" inputmode="numeric" value="${v > 0 ? v : ''}" placeholder="${ph || '–'}"></div>`;
+    const m = s.man || {}, hc = s.hc && !s.hc.none ? s.hc : s.shot ? { kcal: s.shot.kcal, avg: s.shot.avg, min: s.shot.min, max: s.shot.max } : {}, from = s.hc && !s.hc.none ? 'watch: ' : 'screenshots: ', f = (id, label, v, ph, unit) => `<div class="grow">${A.fl({ id, label: label + (ph ? ' · ' + ph : ''), kind: 'num', mode: 'numeric', value: v > 0 ? v : '', suffix: unit })}</div>`;
     A.openSheet(`<h2>Calories and heart rate</h2><p class="muted small">${wOn() ? 'Type what your watch or the machine showed for this workout.' : 'Type what the machine or your app showed for this workout.'} Leave a box empty if you don't have it.</p>
-      <div class="field mt12">${f('kcMK', 'Calories burnt (kcal)', m.kcal, hc.kcal ? from + hc.kcal : '')}</div>
-      <div class="field">${f('kcMA', 'Average heart rate', m.avg, hc.avg ? from + hc.avg : '')}</div>
-      <div class="row" style="gap:10px">${f('kcML', 'Lowest', m.lo, hc.min ? from + hc.min : '')}${f('kcMH', 'Highest', m.hi, hc.max ? from + hc.max : '')}</div>
+      <div class="row fl-row mt12">${f('kcMK', 'Calories burnt', m.kcal, hc.kcal ? from + hc.kcal : '', 'kcal')}</div>
+      <div class="row fl-row">${f('kcMA', 'Average heart rate', m.avg, hc.avg ? from + hc.avg : '', 'bpm')}</div>
+      <div class="row fl-row">${f('kcML', 'Lowest', m.lo, hc.min ? from + hc.min : '', 'bpm')}${f('kcMH', 'Highest', m.hi, hc.max ? from + hc.max : '', 'bpm')}</div>
       ${wOn() ? `<p class="xs dim mt8">What you type here is used instead of the watch's numbers for this workout.</p>
       <button class="btn block mt12" data-act="kcWkShots" data-id="${esc(s.id)}">📷 Read screenshots from your watch instead</button>` : ''}
       ${wOn() && window.Health && S.isAndroid ? `<button class="btn block mt12" data-act="kcFromWatch">Get them from my watch instead</button>` : ''}
@@ -1004,8 +1411,10 @@
   ACT.kcStatsSave = () => {
     const s = D.sessions.find(x => x.id === statsId); if (!s) return;
     const v = id => Math.round(num(($('#' + id) || {}).value)), m = { kcal: v('kcMK'), avg: v('kcMA'), lo: v('kcML'), hi: v('kcMH') };
-    if (m.kcal < 0 || m.kcal > 5000) { toast("That calorie number doesn't look right"); return; }
-    for (const k of ['avg', 'lo', 'hi']) if (m[k] && (m[k] < 30 || m[k] > 240)) { toast('A heart rate is between 30 and 240'); return; }
+    const bad = [];
+    if (m.kcal < 0 || m.kcal > 5000) bad.push(['kcMK', "That calorie number doesn't look right."]);
+    for (const [k, id] of [['avg', 'kcMA'], ['lo', 'kcML'], ['hi', 'kcMH']]) if (m[k] && (m[k] < 30 || m[k] > 240)) bad.push([id, 'A heart rate is between 30 and 240.']);
+    if (bad.length) { A.fieldErrs(bad); return; }
     if (m.lo && m.hi && m.lo > m.hi) { const t = m.lo; m.lo = m.hi; m.hi = t; }
     Object.keys(m).forEach(k => { if (!(m[k] > 0)) delete m[k]; });
     if (Object.keys(m).length) s.man = m; else delete s.man;
@@ -1036,6 +1445,20 @@
   const effortOf = p => EFFORT.find(e => p >= e[0])[1];
   const effortName = p => (p >= 96 ? 'Near-maximal' : effortOf(p));                                    // v1.13: in "... effort"
   const effortA = p => 'A ' + effortName(p).toLowerCase();                                             // as in: A moderate workout
+  // 1.37 (4): those levels are for steady exercise (a run, a ride). In weight training the heart rate climbs in each set and falls
+  // in the rests, so the average is low however hard the lifting was: "A light workout" after heavy squats. For a weights workout
+  // (most ticked sets are lifts, not cardio or timed) the words are about the heart only, and say why the average is low
+  function isWeights(s) {
+    let lift = 0, other = 0;
+    for (const it of (s && s.items) || []) {
+      if (it.skipped) continue;
+      const ex = S.getEx(it.ex) || {}, n = (it.sets || []).filter(S.work).length;
+      if (ex.group === 'Cardio' || ex.track === 'time') other += n; else lift += n;
+    }
+    return lift > 0 && lift >= other;
+  }
+  const heartName = (s, p) => (isWeights(s) ? `Heart rate: ${effortName(p).toLowerCase()}` : `${effortName(p)} effort`);
+  const LIFT_NOTE = 'With weights your heart rate rises in each set and falls in the rests, so the average is low even when the lifting was hard. It doesn\'t say how hard you lifted.';
   // zones from the easiest to the hardest: by their heart rates, or the number in their name
   function sortZones(zs) {
     const z = (zs || []).filter(x => x && x.n && x.m >= 0);
@@ -1064,7 +1487,7 @@
   function wkAnalysis(s, w) {
     const out = [], ref = w.avg || w.max ? hrMaxOf(s.id, w.max || 0) : { v: 0 }, gym = S.gymMs(s) / 60000;
     let p = 0;
-    if (w.avg && ref.v) { p = pctOf(w.avg, ref.v); out.push({ h: `${effortOf(p)} effort`, t: `Your heart rate averaged ${w.avg} bpm: ${p}% of your maximum of about ${ref.v} (${ref.how}).` }); }
+    if (w.avg && ref.v) { p = pctOf(w.avg, ref.v); out.push({ h: isWeights(s) ? `Heart rate: ${effortOf(p).toLowerCase()}` : `${effortOf(p)} effort`, t: `Your heart rate averaged ${w.avg} bpm: ${p}% of your maximum of about ${ref.v} (${ref.how}).${isWeights(s) ? ' ' + LIFT_NOTE : ''}` }); }
     else if (w.avg) out.push({ h: 'Average heart rate', t: `${w.avg} bpm. Add your age in About me to see how hard that was for you.` });
     if (w.max && ref.v) { const q = pctOf(w.max, ref.v); out.push({ h: 'Hardest moment', t: `${w.max} bpm at the top: ${q}% of your maximum${q >= 90 ? ', so your hardest sets came close to your limit' : q >= 77 ? ', a vigorous moment' : ''}.` }); }
     const zs = sortZones(w.zones), zt = zs.reduce((a, z) => a + z.m, 0);
@@ -1101,7 +1524,7 @@
     const w = s.shot;
     if (!w) return wOn() ? `<button class="btn block mt12" data-act="kcWkShots" data-id="${esc(s.id)}">📷 Screenshots from your watch or app</button>` : '';
     const ref = w.avg ? hrMaxOf(s.id, w.max || 0) : { v: 0 }, p = ref.v ? pctOf(w.avg, ref.v) : 0;
-    return `<div class="kc-wsum tap" data-act="kcWkView" data-id="${esc(s.id)}"><div class="row" style="gap:10px">${p ? effortSvg(p, true) : ''}<div class="grow" style="min-width:0"><div class="small"><b>${p ? effortName(p) + ' effort' : 'From your screenshots'}</b></div>
+    return `<div class="kc-wsum tap" data-act="kcWkView" data-id="${esc(s.id)}"><div class="row" style="gap:10px">${p && !isWeights(s) ? effortSvg(p, true) : ''}<div class="grow" style="min-width:0"><div class="small"><b>${p ? heartName(s, p) : 'From your screenshots'}</b></div>
       <div class="xs muted">${[w.avg ? `♥ ${w.avg} average` : '', w.min && w.max ? `${w.min}–${w.max}` : w.max ? `up to ${w.max}` : '', w.mins ? fmtMin(w.mins) : ''].filter(Boolean).join(' · ')}</div>${w.kcal ? `<div class="xs muted">${n0(w.kcal)} kcal: ${esc(equivOf(w.kcal))}</div>` : ''}</div></div>
       ${zonesHtml(w, true)}<div class="row mt4"><span class="xs muted grow">${p ? `${p}% of your maximum heart rate` : ''}</span><span class="xs accent">What it says ›</span></div></div>`;
   }
@@ -1126,9 +1549,9 @@
     const F = window.Food, w = o.view ? s.shot : o.res ? shotOf(o.res.workout, o.pics.length) : null, n = (o.pics || []).length;
     const strip = n && F && F.photoStrip ? F.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'kcWkPicDel', add: o.busy ? '' : 'kcWkMore', addText: 'Add a screenshot' }) : '';
     let body;
-    if (o.busy) body = `<div class="kc-ai"><span class="kc-spin"></span> Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…<div class="xs dim mt4">Calories, heart rate, zones, time, steps and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.</div></div>`;
+    if (o.busy) body = `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`, 'Calories, heart rate, zones, time, steps and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.')}</div>`;
     else if (o.err) body = `<p class="small mt8">${esc(o.err)}</p><div class="row mt12" style="gap:8px"><button class="btn grow" data-act="kcWkType">Type it instead</button><button class="btn primary grow" data-act="kcWkAgain">Try again</button></div>`;
-    else if (w) body = wkPicture(s, w) + `<details class="kc-more-d mt12"><summary>All the numbers</summary>${wkNumbers(w)}${wkLines(s, w)}</details>` + (o.res && o.res.note ? `<p class="xs dim mt8">What the AI saw: ${esc(String(o.res.note).slice(0, 200))}</p>` : '')
+    else if (w) body = wkPicture(s, w) + `<details class="kc-more-d mt12"><summary>All the numbers</summary>${wkNumbers(w)}${wkLines(s, w)}</details>${srcRows('effort')}` + (o.res && o.res.note ? `<p class="xs dim mt8">What the AI saw: ${esc(String(o.res.note).slice(0, 200))}</p>` : '')
       + (o.view ? `<div class="row mt16" style="gap:8px"><button class="btn danger" data-act="kcWkDel">Remove</button><button class="btn grow" data-act="kcWkNew">New screenshots</button><button class="btn primary grow" data-act="closeSheet">Done</button></div>`
         : `${s.man ? `<p class="xs muted mt8">Saving these replaces the numbers you typed for this workout.</p>` : ''}<div class="row mt16"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="kcWkSave">Save to this workout</button></div>`);
     else body = '';
@@ -1206,12 +1629,12 @@
     const ref = w.avg || w.max ? hrMaxOf(s.id, w.max || 0) : { v: 0 }, p = w.avg && ref.v ? pctOf(w.avg, ref.v) : 0;
     const zs = sortZones(w.zones), zt = zs.reduce((a, z) => a + z.m, 0), top = zt > 0 ? zs.slice().sort((a, b) => b.m - a.m)[0] : null;
     const words = [];
-    if (p) words.push(`${effortA(p)} workout: your heart averaged ${w.avg} beats a minute, ${p}% of your maximum.`);
+    if (p) words.push(isWeights(s) ? `Your heart averaged ${w.avg} beats a minute, ${p}% of your maximum. ${LIFT_NOTE}` : `${effortA(p)} workout: your heart averaged ${w.avg} beats a minute, ${p}% of your maximum.`);
     if (top) words.push(`Most of it was in ${top.n}: ${fmtMin(top.m)} of ${fmtMin(zt)}.`);
     if (w.kcal) words.push(`You burnt ${n0(w.kcal)} kcal${w.kind === 'total' ? ' (with what your body burns at rest)' : ''}: ${equivOf(w.kcal)}.`);
     if (w.max && ref.v) { const q = pctOf(w.max, ref.v); words.push(q >= 90 ? `Your hardest sets took you to ${w.max}, close to your limit.` : `At its hardest your heart reached ${w.max}.`); }
     const big = [w.kcal ? bigNum(n0(w.kcal), 'kcal') : '', w.mins ? bigNum(fmtMin(w.mins), 'time') : '', w.avg ? bigNum(w.avg, '♥ average') : ''].filter(Boolean).join('');
-    return `<div class="kc-pic">${p ? `<div class="kc-gwrap">${effortSvg(p)}<div class="kc-glab"><b>${effortName(p)} effort</b><span class="xs muted">${p}% of your maximum heart rate</span></div></div>` : ''}${big ? `<div class="kc-nums">${big}</div>` : ''}${zonesHtml(w, true)}</div>
+    return `<div class="kc-pic">${p ? `<div class="kc-gwrap">${isWeights(s) ? '' : effortSvg(p)}<div class="kc-glab"><b>${heartName(s, p)}</b><span class="xs muted">${p}% of your maximum heart rate</span></div></div>` : ''}${big ? `<div class="kc-nums">${big}</div>` : ''}${zonesHtml(w, true)}</div>
       <div class="kc-words">${words.map(t => `<p>${esc(t)}</p>`).join('')}</div>`;
   }
 
@@ -1276,9 +1699,9 @@
     const F = window.Food, n = (o.pics || []).length, key = keyDay(o.t0), rec = o.view ? actOf(o.t0) : o.res ? actRec(o.res.day, n, key) : null;
     const strip = n && F && F.photoStrip ? F.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'acPicDel', add: o.busy ? '' : 'acMore', addText: 'Add a screenshot' }) : '';
     let body = '';
-    if (o.busy) body = `<div class="kc-ai"><span class="kc-spin"></span> Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…<div class="xs dim mt4">Steps, calories, heart rate, sleep and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.</div></div>`;
+    if (o.busy) body = `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`, 'Steps, calories, heart rate, sleep and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.')}</div>`;
     else if (o.err) body = `<p class="small mt8">${esc(o.err)}</p><div class="row mt12" style="gap:8px"><button class="btn grow" data-act="closeSheet">Close</button><button class="btn primary grow" data-act="acAgain">Try again</button></div>`;
-    else if (o.workout) body = `<p class="small mt8">These look like one workout's summary, not a whole day. Open that workout (History) and add them on its Calories burnt card.</p><button class="btn block mt12" data-act="closeSheet">Close</button>`;
+    else if (o.workout) body = `<p class="small mt8">These look like one workout's summary, not a whole day. Open that workout (Progress) and add them on its Calories burnt card.</p><button class="btn block mt12" data-act="closeSheet">Close</button>`;
     else if (rec) {
       const d = dayOf(o.t0), dd = o.view ? d : Object.assign({}, d, { burnt: rec.kt || d.burnt }), other = o.res && o.res.day && o.res.day.date && o.res.day.date !== key ? o.res.day.date : '';
       const all = [rec.km ? ['Distance', `${rec.km} km`] : null, rec.amin ? ['Active time', fmtMin(rec.amin)] : null, rec.floors ? ['Floors', rec.floors] : null, rec.ka && rec.kt ? ['Active calories', `${n0(rec.ka)} kcal`] : null,
@@ -1336,18 +1759,19 @@
   ACT.acOtherDay = el => { const o = ac, k = el.dataset.d; if (!o || !o.res || !/^\d{4}-\d\d-\d\d$/.test(k)) return; const [y, m, dd] = k.split('-').map(Number); cur = new Date(y, m - 1, dd).getTime(); acStore(o, k); };
   // v1.17: the day's calories typed from the watch or its app, instead of screenshots
   ACT.acType = () => {
-    const a = actOf(cur) || {}, f = (id, label, v, ph) => `<div class="field"><label class="lbl" for="${id}">${label}</label><input class="input" id="${id}" type="number" inputmode="numeric" min="0" value="${v || ''}" placeholder="${ph}"></div>`;
+    const a = actOf(cur) || {}, f = (id, label, v, ph, unit) => A.fl({ id, label, kind: 'num', mode: 'numeric', value: v || '', ph, suffix: unit, attrs: 'min="0"' });
     A.openSheet(`<h2>Your day's calories</h2><div class="xs muted mb8">${esc(dateText(keyDay(cur)))}</div>
       <p class="small muted">Type what your watch or its app shows for the whole day. The total (with what your body burns at rest) is best; only active calories work too.</p>
-      ${f('acKt', 'Calories burnt, total (kcal)', a.kt, 'For example 2,400')}${f('acKa', 'or only active calories (kcal)', a.kt ? '' : a.ka, 'For example 600')}${f('acSt', 'Steps (if you like)', a.steps, '')}
+      ${f('acKt', 'Calories burnt, total', a.kt, 'For example 2400', 'kcal')}${f('acKa', 'or only active calories', a.kt ? '' : a.ka, 'For example 600', 'kcal')}${f('acSt', 'Steps (if you like)', a.steps, '', '')}
       <p class="xs dim">Saved, Burnt for the day is this total (your workouts are in it), or your resting burn plus the active calories. Activities you add for the day ask whether your watch was on, so nothing is counted twice.</p>
       <div class="row mt12"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="acTypeSave">Save</button></div>`);
   };
   ACT.acTypeSave = () => {
     const v = id => Math.round(num(($('#' + id) || {}).value)), kt = v('acKt'), ka = v('acKa'), steps = v('acSt'), key = keyDay(cur);
-    if (!(kt > 0) && !(ka > 0)) { toast("Type the day's total or its active calories"); return; }
-    if (kt > 9000 || ka > 7000 || (kt > 0 && kt < 800)) { toast("That calorie number doesn't look like a whole day's"); return; }
-    if (!(kt > 0) && rest(cur) == null) { toast('Active calories need your height and age (About me), or type the total'); return; }
+    if (!(kt > 0) && !(ka > 0)) { A.fieldErr('acKt', "Type the day's total or its active calories."); return; }
+    if (kt > 9000 || (kt > 0 && kt < 800)) { A.fieldErr('acKt', "That calorie number doesn't look like a whole day's."); return; }
+    if (ka > 7000) { A.fieldErr('acKa', "That calorie number doesn't look like a whole day's."); return; }
+    if (!(kt > 0) && rest(cur) == null) { A.fieldErr('acKa', 'Active calories need your height and age (About me), or type the total.'); return; }
     const old = actOf(cur), rec = Object.assign({}, old || {}, { id: 'act-' + key.replace(/-/g, ''), d: key, typed: 1, at: Date.now() });
     delete rec.upto; delete rec.whole;                                     // v1.21.8: new numbers, taken now
     delete rec.kt; delete rec.ka; if (kt > 0) rec.kt = kt; else rec.ka = ka; if (steps > 0) rec.steps = steps;
@@ -1366,33 +1790,37 @@
   // About me, Settings, the card on the Days screen
   // =====================================================================================================
   ACT.kcMe = () => {
-    const m = me(), w = weightKg(Date.now()), sex = m.sex || '';
-    A.openSheet(`<h2>About me</h2><p class="muted small">Used only to estimate your everyday burn (ICMR-NIN 2020, for ages 10 to 100). It stays with your own data.</p>
-      <div class="row mt12" style="gap:10px"><div class="grow"><label class="lbl">Height (cm)</label><input class="input" id="kcH" type="number" inputmode="decimal" value="${m.h > 0 ? m.h : ''}" placeholder="e.g. 172"></div>
-      <div class="grow"><label class="lbl">Age</label><input class="input" id="kcA" type="number" inputmode="numeric" value="${ageNow() || ''}" placeholder="years"></div></div>
+    const m = me(), w = weightU(Date.now()), sex = m.sex || '';
+    A.openSheet(`<h2>About me</h2><p class="muted small">Used to estimate your everyday burn and your daily target (ICMR-NIN 2020, for ages 10 to 100). It stays with your own data.</p>
+      <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'kcH', label: 'Height', kind: 'num', value: m.h > 0 ? m.h : '', suffix: 'cm', ph: 'e.g. 172' })}</div>
+      <div class="grow">${A.fl({ id: 'kcA', label: 'Age', kind: 'num', mode: 'numeric', value: ageNow() || '', suffix: 'years' })}</div></div>
       <label class="lbl mt12">Body</label><div class="row" style="gap:8px"><button class="chip ${sex === 'm' ? 'on' : ''}" data-act="kcSex" data-v="m">Male</button><button class="chip ${sex === 'f' ? 'on' : ''}" data-act="kcSex" data-v="f">Female</button><button class="chip ${!sex ? 'on' : ''}" data-act="kcSex" data-v="">Rather not say</button></div>
       <label class="lbl mt12">Outside the gym I am</label><div class="row kc-acts" style="gap:8px;flex-wrap:wrap">${ACTS.map((a, i) => `<button class="chip ${String(actK()) === a[0] ? 'on' : ''}" data-act="kcAct" data-v="${a[0]}">${a[1]}<span class="sub">${ACT_SUB[i]}</span></button>`).join('')}</div>
       <p class="xs dim">Your workouts and activities are added on top, so leave them out here.</p>
-      <div class="field mt12"><label class="lbl">Daily calorie goal · optional</label><input class="input" id="kcG" type="number" inputmode="numeric" value="${st().kcGoal > 0 ? st().kcGoal : ''}" placeholder="leave empty for none"></div>
-      <p class="xs dim">${w ? `Body weight: ${A.fmtW(Math.round(w * 10) / 10)} kg, from your last entry.` : 'Log your body weight too (History → Body weight); until then 70 kg is assumed.'}</p>
-      ${ACT.rvPrefs ? `<button class="btn block mt12 kc-me-eat" data-act="rvPrefs">What I eat, oil and salt in my cooking ›</button>` : ''}
-      <div class="row mt12" style="padding:6px 0"><div class="grow">Count everyday burn<div class="xs dim">Off = Burnt shows workouts only</div></div><input type="checkbox" id="kcAll" ${mode() === 'all' ? 'checked' : ''} style="width:22px;height:22px"></div>
+      <div class="row mt12 kc-me-tg" style="gap:10px"><div class="grow" style="min-width:0">Daily calorie target<div class="xs dim">${goalKcal(Date.now()) > 0 ? `${n0(goalKcal(Date.now()))} kcal a day, set on the Food tab` : 'None yet: GymDay can work one out from these'}</div></div><button class="btn sm" data-act="kcMePlan">${goalKcal(Date.now()) > 0 ? 'Change ›' : 'Set ›'}</button></div>
+      <p class="xs dim mt8">${w ? `Body weight: ${A.fmtW(Math.round(w * 10) / 10)} ${window.__v1651 === false ? 'kg' : A.unit()}, from your last entry.` : 'Log your body weight too (Progress → Body); until then 70 kg is assumed.'}</p>
+      ${ACT.rvPrefs ? `<button class="btn block mt12 kc-me-eat" data-act="rvPrefs">What I eat, oil and salt in my cooking ›</button>` : ''}${window.__calm !== false && ACT.kcDrinks ? `<button class="btn block mt8 kc-me-eat" data-act="kcDrinks">Your tea and coffee ›</button>` : ''}
+      <label class="lbl mt12">Calories burnt counts</label><div class="row" style="gap:8px;flex-wrap:wrap"><button class="chip ${mode() === 'all' ? '' : 'on'}" data-act="kcMode2" data-v="workouts">Workouts only</button><button class="chip ${mode() === 'all' ? 'on' : ''}" data-act="kcMode2" data-v="all">+ Everyday burn</button></div>
+      <p class="xs dim">With everyday burn, Burnt is what your body uses in a day plus your workouts; it needs your height and age.</p>${srcLine('kcal')}
       <div class="row mt12"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="kcMeSave">Save</button></div>`,
-      s => { s.dataset.sex = sex; s.dataset.act2 = String(actK()); });
+      s => { s.dataset.sex = sex; s.dataset.act2 = String(actK()); s.dataset.mode = mode() === 'all' ? 'all' : 'workouts'; });
   };
   const chipPick = (el, key) => { const s = $('#sheet'); s.dataset[key] = el.dataset.v; el.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); };
-  ACT.kcSex = el => chipPick(el, 'sex'); ACT.kcAct = el => chipPick(el, 'act2');
-  ACT.kcMeSave = () => {
-    const s = $('#sheet'), h = num(($('#kcH') || {}).value), a = Math.round(num(($('#kcA') || {}).value)), g = Math.round(num(($('#kcG') || {}).value));
-    if (h && (h < 90 || h > 250)) { toast('Height is in centimetres, e.g. 172'); return; }
-    if (a && (a < 10 || a > 100)) { toast("That age doesn't look right"); return; }
-    if (g && (g < 500 || g > 10000)) { toast('A daily goal is usually between 500 and 10,000'); return; }
-    const all = ($('#kcAll') || {}).checked;
-    if (all && !(h && a)) { toast('Everyday burn needs your height and age'); return; }
+  ACT.kcSex = el => chipPick(el, 'sex'); ACT.kcAct = el => chipPick(el, 'act2'); ACT.kcMode2 = el => chipPick(el, 'mode');
+  // keeps what the About me sheet says; false (with a toast) when something doesn't look right
+  function meKeep() {
+    const s = $('#sheet'), h = num(($('#kcH') || {}).value), a = Math.round(num(($('#kcA') || {}).value));
+    const bad = [], all = s.dataset.mode === 'all';
+    if (h && (h < 90 || h > 250)) bad.push(['kcH', 'Height is in centimetres, e.g. 172.']);
+    if (a && (a < 10 || a > 100)) bad.push(['kcA', "That age doesn't look right."]);
+    if (all && !bad.length && !(h && a)) { if (!h) bad.push(['kcH', 'Everyday burn needs your height and age.']); if (!a) bad.push(['kcA', 'Everyday burn needs your height and age.']); }
+    if (bad.length) { A.fieldErrs(bad); return false; }
     st().me = { h: h || 0, age: a || 0, ageAt: Date.now(), sex: s.dataset.sex || '' };
-    st().kcAct = s.dataset.act2 || '1.2'; st().kcGoal = g || 0; st().kcMode = all ? 'all' : 'workouts';
-    S.save(true); A.closeSheet(); toast('Saved'); redraw();
-  };
+    st().kcAct = s.dataset.act2 || '1.2'; st().kcMode = all ? 'all' : 'workouts';
+    S.save(true); return true;
+  }
+  ACT.kcMeSave = () => { if (!meKeep()) return; A.closeSheet(); toast('Saved'); redraw(); };
+  ACT.kcMePlan = () => { if (!meKeep()) return; A.closeSheet(); redraw(); if (ACT.kcPlan) setTimeout(() => ACT.kcPlan(), 0); };
   // v1.13: a workout's screenshots are easy to add later: a card on Days for 12 hours after a workout with no calories yet,
   // and a 📷 on such workouts in History
   const noBurn = s => !!s && !(s.man && s.man.kcal > 0) && !(s.shot && s.shot.kcal > 0) && !(s.hc && !s.hc.none && s.hc.kcal > 0);
@@ -1405,7 +1833,7 @@
   }
   ACT.kcShotSkip = el => { S.meta.shotSkip = { [el.dataset.id]: 1 }; S.saveMeta(); A.rerender(); };
   // 1.35.2: only on the last 3 days' workouts (an old workout's screenshots are rarely added; a 📷 on every row was noise)
-  const shotBtn = s => (on() && wOn() && noBurn(s) && (window.__calm === false || Date.now() - (s.start || 0) < 3 * DAY) ? `<button class="btn sm ghost hist-shot" data-act="kcWkShots" data-id="${esc(s.id)}" aria-label="Add screenshots from your watch">📷</button>` : '');
+  const shotBtn = s => (on() && wOn() && noBurn(s) && (window.__calm === false || Date.now() - (s.start || 0) < 3 * DAY) ? `<button class="btn sm ghost hist-shot" data-act="kcWkShots" data-id="${esc(s.id)}" aria-label="Add screenshots from your watch">${window.N166 && window.N166.on() ? window.N166.ic('camera', 22, 1.9) : '📷'}</button>` : '');
   function homeCard() {
     if (!on() || window.Today) return '';          // v1.22: the Today page's rings show the day's food and burn (today.js, the same #kcCard)
     const d = dayOf(dayStart(Date.now()));
@@ -1420,10 +1848,10 @@
     const feel0 = ACT.feelSet; if (feel0) ACT.feelSet = (el, e) => { feel0(el, e); const c = $('#kcBurn'), x = D.sessions.find(y => y.id === el.dataset.id); if (c && x) c.outerHTML = burnCard(x); };
   }
   window.SettingsRows = window.SettingsRows || [];
-  window.SettingsRows.push(() => `<div class="row" style="padding:6px 0"><div class="grow">Calories<div class="xs dim">Food log, calories burnt and the chart; the rings on the Today page</div></div><input type="checkbox" data-bind="optKcal" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>`
-    + (on() ? `<div class="row" style="padding:6px 0"><div class="grow">Calories burnt counts<div class="xs dim">${mode() === 'all' && rest() == null ? 'Everyday burn needs your height and age: tap About me' : 'Everyday burn: ICMR-NIN 2020, from your weight, age and activity'}</div></div>${window.SetKit ? window.SetKit.seg('kcMode', mode() === 'all' ? 'all' : 'workouts', [['workouts', 'Workouts only'], ['all', '+ Everyday burn', 'Workouts and everyday burn']], 'Calories burnt counts', { wide: true }) : `<select class="input" data-bind="kcMode"><option value="workouts" ${mode() === 'workouts' ? 'selected' : ''}>Workouts only</option><option value="all" ${mode() === 'all' ? 'selected' : ''}>Workouts + everyday burn</option></select>`}</div>
-      <div class="row set-wrap" style="padding:6px 0"><div class="grow">Activities you add<div class="xs dim">${st().actShow === 'goal' ? 'Each one of 20 minutes or more counts as a workout toward your weekly goal' : "Sports, walks, swims… added on the Food tab's Burnt card"}</div></div><select class="input" data-bind="actShow">${[['cal', 'On the Food tab only'], ['hist', 'Also in History'], ['goal', 'History + weekly goal']].map(([v, l]) => `<option value="${v}" ${(st().actShow || 'cal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="row" style="padding:6px 0"><div class="grow">About me and my goal<div class="xs dim">${me().h > 0 && ageNow() ? `${me().h} cm, ${ageNow()} years${st().kcGoal > 0 ? `, goal ${n0(st().kcGoal)} kcal` : ''}` : 'Height, age and an optional daily goal'}</div></div><button class="btn sm" data-act="kcMe">Open</button></div>` : ''));
+  window.SettingsRows.push(() => (window.__calm !== false && window.Use ? '' : `<div class="row" style="padding:6px 0"><div class="grow">Calories<div class="xs dim">Food log, calories burnt and the chart; the rings on the Today page</div></div><input type="checkbox" data-bind="optKcal" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>`)          // 1.48: "I use GymDay for" on Settings takes its place (use.js)
+    + (on() ? `<div class="row" style="padding:6px 0"><div class="grow">Calories burnt counts<div class="xs dim">${mode() === 'all' && rest() == null ? 'Everyday burn needs your height and age: tap About me' : 'Everyday burn: what your body uses in a day (ICMR-NIN 2020), also in About me'}</div></div>${window.SetKit ? window.SetKit.seg('kcMode', mode() === 'all' ? 'all' : 'workouts', [['workouts', 'Workouts only'], ['all', '+ Everyday burn', 'Workouts and everyday burn']], 'Calories burnt counts', { wide: true }) : `<select class="input" data-bind="kcMode"><option value="workouts" ${mode() === 'workouts' ? 'selected' : ''}>Workouts only</option><option value="all" ${mode() === 'all' ? 'selected' : ''}>Workouts + everyday burn</option></select>`}</div>
+      <div class="row set-wrap" style="padding:6px 0"><div class="grow">Activities you add<div class="xs dim">${st().actShow === 'goal' ? 'Each one of 20 minutes or more counts as a workout toward your weekly goal' : "Sports, walks, swims… added on the Food tab's Burnt card"}</div></div><select class="input" data-bind="actShow">${[['cal', 'On the Food tab only'], ['hist', 'Also in Progress'], ['goal', 'Progress + weekly goal']].map(([v, l]) => `<option value="${v}" ${(st().actShow || 'cal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="row" style="padding:6px 0"><div class="grow">About me and my goal<div class="xs dim">${me().h > 0 && ageNow() ? `${me().h} cm, ${ageNow()} years${goalKcal(Date.now()) > 0 ? `, target ${n0(goalKcal(Date.now()))} kcal` : ''}` : 'Height, age, and your daily calorie target'}</div></div><button class="btn sm" data-act="kcMe">Open</button></div>` : ''));
   document.addEventListener('change', e => {
     const t = e.target, b = t && t.dataset && t.dataset.bind;
     if (b === 'optKcal') { st().kcal = t.checked; S.save(); A.rerender(); }
@@ -1436,10 +1864,12 @@
     }
   });
 
-  window.Calories = { rollDay, linesSheet, FOODS, burnOf, shotBtn, dayOf, dayLabel, everyday, rest, weightKg, addFood, homeCard, burnCard, on, ageNow, prevDay,
-    day: () => cur, toToday: () => { cur = dayStart(Date.now()); }, stampFor,
+  window.Calories = { rollDay, linesSheet, FOODS, burnOf, shotBtn, dayOf, dayLabel, everyday, rest, weightKg, weightU, wText, addFood, homeCard, burnCard, on, ageNow, prevDay,
+    day: () => cur, toToday: () => { cur = foodToday(); }, setDay: t => { const d = dayStart(t); if (isFinite(d) && d <= foodToday()) cur = d; },          // 1.65: Do it for me logs food on a day it was told
+    stampFor, foodToday, lateStamp, whenT, whenRow, whenNow, whenOn, whenReset: () => { when = null; }, whenHook: f => { whenHook = f || null; }, lateNight: t0 => lateNight() && t0 === foodToday(),
     // v1.29 (cook.js): the photo being looked at, kept while another sheet is up, its sheet and its lines
     shot: () => shot, keep: m => { shot = m; }, shotSheet: () => { if (shot) shotSheet(); }, snap,
     rows: () => { const r = $('#kcRows'); if (r && shot) r.innerHTML = shotRows(); const t = $('#kcSum'); if (t && shot) t.textContent = n0(shotSum()); },
+    partOf, keyDay, photoK, pickKey, pickFor, aboutMe, topFoods, estKcal, youthOf, tsSlope, dupOff, stepsAdj, watchK, STEP_BASE, known,          // 1.46
     actBurn, addOf, cutOf, actOf, everydayParts, ACTS, ACT_SUB, actLevel, bmrOf, needOf, readWorkout, shotOf, wkNumbers, fmtMin, restPerMin, everyPerMin, mode, redraw, setDay: t0 => { cur = dayStart(t0); } };
 })();

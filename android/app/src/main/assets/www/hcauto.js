@@ -1,6 +1,6 @@
 /* GymDay 1.24 · automatic from your watch (hcauto.js).
    Last night's sleep with its stages, the night's resting heart rate, HRV, blood oxygen and breathing, and the day's steps and
-   calories come in from Health Connect by themselves: no screenshots. Off until switched on in Settings → Watch & Google Health;
+   calories come in from Health Connect by themselves: no screenshots. Off until switched on in Settings → Watch & Health Connect;
    it only ever reads. Three rules keep it honest:
    1. What the person typed, or read from screenshots, always wins: a night's number is only filled in or refreshed while it is
       still the one Health Connect put there (`hcv` on the night keeps what it wrote), and a day's numbers only while the day's
@@ -33,7 +33,7 @@
   const minOfDay = ms => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
   const hm = m => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? `${h} h${r ? ' ' + r + ' min' : ''}` : `${r} min`; };
   const clock24 = ts => (A.fmtClock ? A.fmtClock(ts) : new Date(ts).toTimeString().slice(0, 5));         // as the Settings card's other lines
-  const clock = ts => { const d = new Date(ts); let h = d.getHours(); const m = d.getMinutes(), ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return `${h}:${m < 10 ? '0' : ''}${m} ${ap}`; };   // as the Food tab says times
+  const clock = ts => A.fmtClock(ts, 12);          // 1.42: the phone's way (12 or 24 hours); this place's own (12) off a phone   // as the Food tab says times
   // the apps that are known by their package name; any other shows as Health Connect alone
   const APPS = { 'com.sec.android.app.shealth': 'Samsung Health', 'com.fitbit.FitbitMobile': 'Fitbit', 'com.google.android.apps.fitness': 'Google Fit', 'com.garmin.android.apps.connectmobile': 'Garmin Connect',
     'com.huami.watch.hmwatchmanager': 'Zepp', 'com.xiaomi.wearable': 'Mi Fitness', 'com.whoop.android': 'WHOOP', 'com.withings.wiscale2': 'Withings', 'fi.polar.polarflow': 'Polar Flow', 'com.urbandroid.sleep': 'Sleep as Android', 'com.heytap.health.international': 'OHealth', 'com.heytap.health': 'OHealth' };
@@ -210,7 +210,7 @@
     ask();
   });
   ACT.hcAutoNow = async () => {
-    if (!on()) { toast('Automatic from your watch is off (Settings → Watch & Google Health)'); return; }
+    if (!on()) { toast('Automatic from your watch is off (Settings → Watch & Health Connect)'); return; }
     toast('Asking Health Connect…');
     const r = await sync({ force: true });
     toast(!r || !r.ok ? 'Health Connect did not answer' : r.changed ? 'Brought in from your watch' : r.got ? 'Already up to date' : 'Nothing from your watch in Health Connect yet');
@@ -227,7 +227,7 @@
   };
 
   // ---------------------------------------------------------------- what the screens show
-  /** The row on Settings → Watch & Google Health. */
+  /** The row on Settings → Watch & Health Connect. */
   function row() {
     if (!can()) return '';
     const live = on(), p = perm(), miss = live ? KINDS.filter(([k]) => p[k] !== true && k !== 'hr' && k !== 'total' && k !== 'active').map(x => x[1]) : [];

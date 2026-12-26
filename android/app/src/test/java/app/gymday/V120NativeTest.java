@@ -59,37 +59,17 @@ public class V120NativeTest {
         Application c = RuntimeEnvironment.getApplication();
         String today = Nudges.dayKey(System.currentTimeMillis());
         c.getSharedPreferences("gymday", Context.MODE_PRIVATE).edit().putString("fData", "{\"day\":\"" + today + "\",\"kcal\":1820,\"kt\":2960,\"p\":62.4,\"pt\":95}").apply();
-        View v = FoodWidget.views(c).apply(c, new FrameLayout(c));
-        assertEquals("1,820 / 2,960 kcal", text(v, R.id.f_kcal).getText().toString());
-        assertEquals("1,140 left", text(v, R.id.f_left).getText().toString());
-        assertEquals("Protein 62 / 95 g", text(v, R.id.f_prot).getText().toString());
-        assertEquals("33 g to go", text(v, R.id.f_pleft).getText().toString());
+        long now = System.currentTimeMillis();
+        View v = FoodWidget.views(c, FoodWidget.FULL, 340, now).apply(c, new FrameLayout(c));
+        assertEquals("1,820", text(v, R.id.f_kcal).getText().toString());                   // 1.66: the number and its target beside the rings
+        assertEquals("of 2,960 kcal", text(v, R.id.f_kcalt).getText().toString());
+        assertEquals("62 g", text(v, R.id.f_prot).getText().toString());
+        assertEquals("of 95 g protein", text(v, R.id.f_prott).getText().toString());
+        assertEquals("1,820 calories eaten, 1,140 left, 62 of 95 grams of protein", String.valueOf(v.findViewById(R.id.f_ring).getContentDescription()));
         c.getSharedPreferences("gymday", Context.MODE_PRIVATE).edit().putString("fData", "{\"day\":\"2020-01-01\",\"kcal\":1820,\"kt\":2960,\"p\":62,\"pt\":95}").apply();
-        v = FoodWidget.views(c).apply(c, new FrameLayout(c));
-        assertEquals("yesterday's numbers are not today's", "0 / 2,960 kcal", text(v, R.id.f_kcal).getText().toString());
-        assertEquals("Protein 0 / 95 g", text(v, R.id.f_prot).getText().toString());
-    }
-
-    @Test
-    @Config(sdk = 34, qualifiers = "w411dp-h891dp-xxhdpi")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    public void foodWidgetPicture() throws Exception {
-        Application c = RuntimeEnvironment.getApplication();
-        c.getSharedPreferences("gymday", Context.MODE_PRIVATE).edit().putString("fData", "{\"day\":\"" + Nudges.dayKey(System.currentTimeMillis()) + "\",\"kcal\":1820,\"kt\":2960,\"p\":62.4,\"pt\":95}").apply();
-        float d = c.getResources().getDisplayMetrics().density;
-        int w = Math.round(320 * d), h = Math.round(130 * d);
-        FrameLayout host = new FrameLayout(c);
-        View v = FoodWidget.views(c).apply(c, host);
-        host.addView(v, new FrameLayout.LayoutParams(w, h));
-        host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
-        host.layout(0, 0, w, h);
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bmp);
-        canvas.drawColor(0xFF2A3345);
-        host.draw(canvas);
-        try (FileOutputStream f = new FileOutputStream(new File("build/widget-food.png"))) {
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, f);
-        }
+        v = FoodWidget.views(c, FoodWidget.FULL, 340, now).apply(c, new FrameLayout(c));
+        assertEquals("yesterday's numbers are not today's", "0", text(v, R.id.f_kcal).getText().toString());
+        assertEquals("0 g", text(v, R.id.f_prot).getText().toString());
     }
 
     @Test

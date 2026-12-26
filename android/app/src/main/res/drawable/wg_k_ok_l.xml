@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp" android:shape="oval">
+    <stroke android:width="2.4dp" android:color="#1DA578" />
+    <size android:width="10dp" android:height="10dp" />
+</shape>

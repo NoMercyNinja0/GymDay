@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,6 +18,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 
 import androidx.core.graphics.Insets;
+import androidx.webkit.WebViewAssetLoader;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -25,6 +27,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -61,6 +64,9 @@ public class MainActivity extends Activity {
     private static final int REQ_HEALTH_AUTO = 9;     // 1.24: the readings for "automatic from your watch"
     private static final int REQ_VOICE = 8;
     private static final int REQ_HEALTH_EXER = 10;    // 1.28: workouts from the watch, for "forgot to log?"
+    private static final int REQ_SCAN = 11;           // 1.44: GymDay's own barcode screen (ScanActivity)
+    private static final int REQ_PHOTO_CAMERA = 12;   // 1.46.1: the camera permission, asked before a photo picker that offers the camera
+    private static final int REQ_MIC = 13;            // 1.51: the microphone, for GymDay listening itself (Speech)
 
     private WebView web;
     /** 1.30 (Android 16): the page sits in this frame, which keeps it clear of the status bar, the phone's own buttons, a camera
@@ -74,10 +80,30 @@ public class MainActivity extends Activity {
     /** Where the camera puts a photo asked for by the page (in this app's own cache, shared through FileProvider). */
     private Uri cameraShot;
     private File cameraShotFile;
+    /** 1.46.1: the photo picker waiting for the answer to the camera permission. */
+    private WebChromeClient.FileChooserParams pendingChooser;
+    /** 1.44: a scan's answer {why, code, error}, kept until the page has taken it (Android may have restarted the page meanwhile). */
+    private String[] pendingScan;
+    /** 1.51: GymDay listening itself (made when first needed), and what to start with once the microphone is allowed. */
+    private Speech speech;
+    private String speechLang, speechWords;
+    private boolean speechCont;          // 1.58: keep listening until Stop or Send
+    private Ears ears;                   // 1.59: GymDay's own listener (its speech model, downloaded once)
+    /** 1.65: speaking (Do it for me reads its questions and answers aloud): the phone's own text-to-speech, made when first
+     *  needed. ttsState: 0 not made, 1 starting, 2 ready, -1 the phone can't speak. What was asked for before it was ready waits. */
+    private android.speech.tts.TextToSpeech tts;
+    private volatile int ttsState;
+    private String ttsWaitText, ttsWaitId;
+    private final java.util.concurrent.atomic.AtomicInteger ttsN = new java.util.concurrent.atomic.AtomicInteger();
+    private boolean earsWaiting;         // 1.59: the microphone was asked for on behalf of Ears
+    private boolean micWanted;           // 1.59.1: the page still wants the microphone it asked for (Stop or Cancel while asked: not started)
+    private String earsText;
+    private int earsMax;
     private String pendingExport;
     private String pendingExportDone = "Backup saved";
     /** The screen that is open now, if any: the buttons on the workout card and the widget are handed to its page. */
     private static java.lang.ref.WeakReference<MainActivity> live = new java.lang.ref.WeakReference<>(null);
+    private BotCheck bot;          // 1.62: the bot check while it is open
 
     static MainActivity live() {
         return live.get();
@@ -92,6 +118,12 @@ public class MainActivity extends Activity {
                 });
         return true;
     }
+
+    /** 1.66: something was logged from a widget or a notification: the page adds it now (else when it next runs). */
+    void logs() {
+        if (web != null) web.evaluateJavascript("(function(){try{if(window.onWidgetLogs)window.onWidgetLogs()}catch(e){}})()", null);
+    }
+
     private HealthSource health;       // Android 14+: the phone's own Health Connect; older: the Health Connect app. Made when first needed.
 
     @Override
@@ -102,26 +134,43 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(true);
-        s.setAllowContentAccess(true);
-        // The app's own pages are local files; this lets them talk to the GymDay server (sign-in, sync, clubs).
-        // Nothing from the internet is ever loaded into this WebView: other links open in the browser.
-        s.setAllowUniversalAccessFromFileURLs(true);
+        // 1.55: the page comes from https://appassets.androidplatform.net/assets/www/ (WebViewAssetLoader reads it from the APK),
+        // not from file://, so the WebView needs no file access and no "universal access" for file pages any more
+        // (https://developer.android.com/privacy-and-security/risks/webview-unsafe-file-inclusion). The GymDay server, Open Food
+        // Facts and the rest are reached as from any https page. Nothing from the internet is ever loaded into this WebView:
+        // other links open in the browser.
+        s.setAllowFileAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);           // (the defaults since Android 4.1, said out loud)
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setAllowContentAccess(true);           // a photo picked or taken comes back as a content:// address
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(100);          // GymDay scales its text itself, by the phone's font size or the size picked in Settings (1.21)
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
-        web.setBackgroundColor(0xFF0F1115);
+        // 1.66: the background GymDay had when it was last open, so a light GymDay doesn't start with a dark flash
+        final boolean light0 = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("light", false);
+        barBg = light0 ? 0xFFF2F6FC : 0xFF05080F;
+        web.setBackgroundColor(barBg);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Android");
 
+        final WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if (!AssetRange.HOST.equals(u.getHost())) return null;           // the server and the rest of the internet, as usual
+                WebResourceResponse clip = AssetRange.serve(MainActivity.this, u, request.getRequestHeaders());       // a clip, in byte ranges
+                return clip != null ? clip : assets.shouldInterceptRequest(u);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
-                String scheme = u.getScheme();
-                if ("file".equals(scheme)) return false;
+                if ("https".equals(u.getScheme()) && AssetRange.HOST.equals(u.getHost())) return false;
                 openExternal(u);
                 return true;
             }
@@ -133,32 +182,14 @@ public class MainActivity extends Activity {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
                 cameraShot = null;
-                Intent camera = cameraIntent();
-                // <input capture>: straight to the camera (a packet's label); otherwise the gallery, with the camera offered too
-                if (params != null && params.isCaptureEnabled() && camera != null) {
-                    try {
-                        startActivityForResult(camera, REQ_FILE_CHOOSER);
-                        return true;
-                    } catch (Exception e) {
-                        cameraShot = null;
-                    }
+                // 1.46.1: the manifest has the camera permission (for ScanActivity), so the camera app is only allowed once it is
+                // granted: ask first, and open the picker with the answer (onRequestPermissionsResult)
+                if (cameraAsk()) {
+                    pendingChooser = params;
+                    requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_PHOTO_CAMERA);
+                    return true;
                 }
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("image/*");
-                boolean many = params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
-                if (many) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                Intent chooser = Intent.createChooser(i, "Choose a photo");
-                // several photos (v1.12: a meal, a packet's front and back): picked together from the gallery, or taken one at a time
-                if (camera != null) chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
-                try {
-                    startActivityForResult(chooser, REQ_FILE_CHOOSER);
-                } catch (Exception e) {
-                    fileCallback = null;
-                    cameraShot = null;
-                    return false;
-                }
-                return true;
+                return openChooser(params);
             }
         });
 
@@ -167,18 +198,66 @@ public class MainActivity extends Activity {
         frame.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(frame);
         edgeToEdge();
+        if (light0) {
+            getWindow().getDecorView().setBackgroundColor(barBg);
+            barIcons(true);
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             android.window.OnBackInvokedCallback cb = this::goBack;
             backCb = cb;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
         }
-        web.loadUrl("file:///android_asset/www/index.html");
+        web.loadUrl(AssetRange.START);
+        BarcodeScan.warm(this);      // 1.44: Play services' scanner fetched ahead, for phones where GymDay's own screen can't run
         healthPrivacy(getIntent());
         if (savedInstanceState == null) joinLink(getIntent());      // not again when the screen is merely rebuilt
+        if (savedInstanceState == null) daysLink(getIntent());      // 1.57: shared days
         if (savedInstanceState == null) startLink(getIntent());
         if (savedInstanceState == null) goLink(getIntent());
         if (savedInstanceState == null) shareLink(getIntent());      // v1.27: opened by "Share" from another app
         live = new java.lang.ref.WeakReference<>(this);
+    }
+
+    private boolean cameraGranted() {
+        return checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** 1.46.1: true when the camera permission should be asked for before a photo picker: not granted yet and a camera app is
+     *  there (Android refuses ACTION_IMAGE_CAPTURE to an app that declares CAMERA without having it). */
+    private boolean cameraAsk() {
+        if (cameraGranted()) return false;
+        return new Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getPackageManager()) != null;
+    }
+
+    /** The photo picker for the page: <input capture> goes straight to the camera (a packet's label); otherwise the gallery,
+     *  with the camera offered too (only when GymDay may use it). False when nothing could be opened. */
+    private boolean openChooser(WebChromeClient.FileChooserParams params) {
+        cameraShot = null;
+        Intent camera = cameraGranted() ? cameraIntent() : null;
+        if (params != null && params.isCaptureEnabled() && camera != null) {
+            try {
+                startActivityForResult(camera, REQ_FILE_CHOOSER);
+                return true;
+            } catch (Exception e) {
+                cameraShot = null;
+            }
+        }
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        boolean many = params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+        if (many) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        Intent chooser = Intent.createChooser(i, "Choose a photo");
+        // several photos (v1.12: a meal, a packet's front and back): picked together from the gallery, or taken one at a time
+        if (camera != null) chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
+        try {
+            startActivityForResult(chooser, REQ_FILE_CHOOSER);
+        } catch (Exception e) {
+            fileCallback = null;
+            cameraShot = null;
+            return false;
+        }
+        return true;
     }
 
     /** A camera app that saves its photo where the page can read it; null when the phone has no camera app. */
@@ -266,6 +345,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (bot != null) {
+            bot.close();
+            bot = null;
+        }
+        if (speech != null) speech.stop(true);
+        if (ears != null) ears.release();
+        if (tts != null) { try { tts.shutdown(); } catch (Exception e) { /* gone */ } tts = null; ttsState = 0; }
         if (live.get() == this) live = new java.lang.ref.WeakReference<>(null);
         if (Build.VERSION.SDK_INT >= 33 && backCb != null) {
             try {
@@ -285,6 +371,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         healthPrivacy(intent);
         joinLink(intent);
+        daysLink(intent);
         startLink(intent);
         goLink(intent);
         shareLink(intent);
@@ -319,7 +406,8 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 JSONArray out = new JSONArray();
                 for (int i = 0; i < uris.size() && out.length() < 4; i++) {
-                    String d = SharedPhoto.dataUrl(getContentResolver(), uris.get(i), 1600);
+                    if (ownProvider(uris.get(i))) continue;          // 1.62: never one of GymDay's own providers, whatever its name
+                    String d = SharedPhoto.dataUrl(getContentResolver(), uris.get(i), 1600, getPackageName());
                     if (d != null) out.put(d);
                 }
                 runOnUiThread(() -> {
@@ -335,8 +423,64 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 1.62: true when an address names a content provider that belongs to GymDay itself (asked of the system, so a
+     *  provider whose name does not start with the package name is caught too). */
+    boolean ownProvider(Uri u) {
+        try {
+            String a = SharedPhoto.bareAuthority(u);
+            if (a.isEmpty()) return false;
+            android.content.pm.ProviderInfo pi = getPackageManager().resolveContentProvider(a, 0);
+            return pi != null && getPackageName().equals(pi.packageName);
+        } catch (Exception e) {
+            return true;          // when in doubt, not read
+        }
+    }
+
     static final String ACTION_START = "app.gymday.START";
     private String startDay = "";
+
+    /** 1.62 (29): the first run of 6 to 10 digits in a text (spaces or dashes between them allowed), as digits only; "" if none. */
+    static String codeOf(String text) {
+        if (text == null) return "";
+        String t = text.length() > 200 ? text.substring(0, 200) : text;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d(?:[ -]?\\d){5,9}(?!\\d)").matcher(t);
+        while (m.find()) {
+            if (m.start() > 0 && Character.isDigit(t.charAt(m.start() - 1))) continue;
+            String d = m.group().replaceAll("\\D", "");
+            if (d.length() >= 6 && d.length() <= 10) return d;
+        }
+        return "";
+    }
+
+    /** 1.62 (B4): the spreadsheet to share, in cache/exports/, with every older export there deleted first. */
+    static File exportFile(File cacheDir, String name, String text) throws java.io.IOException {
+        File dir = new File(cacheDir, "exports");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no exports folder");
+        File[] old = dir.listFiles();
+        if (old != null) for (File o : old) //noinspection ResultOfMethodCallIgnored
+            o.delete();
+        File f = new File(dir, name);
+        try (OutputStream os = new FileOutputStream(f)) {
+            os.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+        return f;
+    }
+
+    /** 1.62 (B4): a secret made once on this phone. GymDay's own widgets put it in their Start button, so another app can't open a
+     *  chosen day ready to start. ("today" without it is the app icon's own shortcut: it only opens today's day, ready to start.) */
+    static String widgetToken(android.content.Context c) {
+        SharedPreferences p = c.getSharedPreferences("gymday_widget", MODE_PRIVATE);
+        String t = p.getString("tok", "");
+        if (t == null || t.length() < 32) {
+            byte[] b = new byte[16];
+            new java.security.SecureRandom().nextBytes(b);
+            StringBuilder sb = new StringBuilder();
+            for (byte x : b) sb.append(String.format(Locale.ROOT, "%02x", x));
+            t = sb.toString();
+            p.edit().putString("tok", t).apply();
+        }
+        return t;
+    }
 
     /** The widget's Start button: hand the day to the page ("-" = just the list of days), or keep it until the page asks. */
     private void startLink(Intent intent) {
@@ -346,6 +490,8 @@ public class MainActivity extends Activity {
             String id = intent.getStringExtra("day");
             id = id == null ? "" : id.replaceAll("[^A-Za-z0-9_-]", "");
             if (id.isEmpty() || id.length() > 40) id = "-";
+            boolean own = widgetToken(this).equals(intent.getStringExtra("tok"));
+            if (!own && !"today".equals(id) && !"-".equals(id)) return;          // a chosen day only from GymDay's own widget
             startDay = id;
             if (web != null) web.evaluateJavascript("window.onWidgetStart&&(window.onWidgetStart(" + JSONObject.quote("-".equals(id) ? "" : id) + "),window.Android.pendingStart())", null);
         } catch (Exception ignored) {
@@ -361,7 +507,8 @@ public class MainActivity extends Activity {
             if (intent == null || !ACTION_GO.equals(intent.getAction())) return;
             if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
             String to = intent.getStringExtra("to");
-            if (!"weight".equals(to) && !"food".equals(to) && !"foodtab".equals(to) && !"supps".equals(to) && !"mealphoto".equals(to)) return;      // v1.20: the Food widget, reminders; 1.28: the Meal photo tile
+            if (!"weight".equals(to) && !"food".equals(to) && !"foodtab".equals(to) && !"supps".equals(to) && !"mealphoto".equals(to)
+                    && !"recovery".equals(to)) return;      // v1.20: the Food widget, reminders; 1.28: the Meal photo tile; 1.61: the Recovery widget
             goTo = to;
             if (web != null) web.evaluateJavascript("window.onShortcut&&(window.onShortcut(" + JSONObject.quote(to) + "),window.Android.pendingGo())", null);
         } catch (Exception ignored) {
@@ -382,6 +529,24 @@ public class MainActivity extends Activity {
             if (code.length() < 4 || code.length() > 12) return;
             joinCode = code;
             if (web != null) web.evaluateJavascript("window.onJoinLink&&(window.onJoinLink('" + code + "'),window.Android.pendingJoin())", null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String daysCode = "";
+
+    /** 1.57: opened through a link to shared days (gymday://days/CODE): hand the code to the page, or keep it until the page asks. */
+    private void daysLink(Intent intent) {
+        try {
+            Uri u = intent == null ? null : intent.getData();
+            if (u == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || !"gymday".equals(u.getScheme()) || !"days".equals(u.getHost())) return;
+            if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;      // reopened from the recent-apps list: not again
+            String code = u.getLastPathSegment();
+            if (code == null) return;
+            code = code.replaceAll("[^A-Za-z0-9]", "");
+            if (code.length() < 6 || code.length() > 12) return;
+            daysCode = code;
+            if (web != null) web.evaluateJavascript("window.onDaysLink&&(window.onDaysLink('" + code + "'),window.Android.pendingDays())", null);
         } catch (Exception ignored) {
         }
     }
@@ -427,7 +592,95 @@ public class MainActivity extends Activity {
             web.evaluateJavascript("window.onHealthExerPerm&&window.onHealthExerPerm(" + ok + ")", null);
         } else if (requestCode == REQ_NOTIF) {
             web.evaluateJavascript("window.onNotifPerm&&window.onNotifPerm(" + WorkoutNotifier.allowed(this) + ")", null);
+        } else if (requestCode == REQ_MIC) {
+            // 1.51: allowed → start listening as asked; refused → the page hears "error" 9 (insufficient permissions)
+            boolean e = earsWaiting, want = micWanted;
+            earsWaiting = false;
+            micWanted = false;
+            if (!want) return;          // 1.59.1: the page stopped or cancelled while Android asked: nothing starts
+            if (!micGranted()) speechEvent("error", "9");
+            else if (e) ears().start(earsText, earsMax, speechCont);
+            else speechStart(speechLang, speechWords, speechCont);
+        } else if (requestCode == REQ_PHOTO_CAMERA) {
+            // 1.46.1: the answer for the photo picker that was waiting; without the camera the gallery opens
+            WebChromeClient.FileChooserParams params = pendingChooser;
+            pendingChooser = null;
+            if (fileCallback == null) return;
+            if (!cameraGranted() && params != null && params.isCaptureEnabled())
+                toast("No camera for GymDay: pick a photo instead, or allow the camera in Settings → Apps → GymDay → Permissions");
+            if (openChooser(params)) return;
+            fileCallback.onReceiveValue(null);
+            fileCallback = null;
         }
+    }
+
+    private boolean micGranted() {
+        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** 1.51: what Speech hears, handed to the page: window.onSpeech(kind, arg) (arg is JSON or null). */
+    private void speechEvent(String kind, String arg) {
+        if (web != null) web.evaluateJavascript("window.onSpeech&&window.onSpeech(" + JSONObject.quote(kind) + "," + (arg == null ? "null" : arg) + ")", null);
+    }
+
+    /** 1.65: the phone's text-to-speech, started the first time it is wanted (on the UI thread). */
+    private void ttsInit() {
+        if (ttsState != 0) return;
+        ttsState = 1;
+        try {
+            // (posted, never run at once: the answer can come while the constructor is still running, before tts is set)
+            final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            tts = new android.speech.tts.TextToSpeech(getApplicationContext(), status -> h.post(() -> {
+                if (tts == null) return;
+                if (status != android.speech.tts.TextToSpeech.SUCCESS) { ttsState = -1; if (ttsWaitId != null) { String id = ttsWaitId; ttsWaitText = null; ttsWaitId = null; speakEvent("error", id); } return; }
+                try {
+                    java.util.Locale in = new java.util.Locale("en", "IN");
+                    tts.setLanguage(tts.isLanguageAvailable(in) >= android.speech.tts.TextToSpeech.LANG_AVAILABLE ? in : java.util.Locale.ENGLISH);
+                } catch (Exception e) { /* the phone's own voice */ }
+                tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                    @Override public void onStart(String id) { }
+                    @Override public void onDone(String id) { runOnUiThread(() -> speakEvent("done", id)); }
+                    @Override public void onError(String id) { runOnUiThread(() -> speakEvent("error", id)); }
+                    @Override public void onStop(String id, boolean interrupted) { runOnUiThread(() -> speakEvent("stopped", id)); }
+                });
+                ttsState = 2;
+                if (ttsWaitId != null) { String t = ttsWaitText, id = ttsWaitId; ttsWaitText = null; ttsWaitId = null; ttsSay(t, id); }
+            }));
+        } catch (Exception e) { ttsState = -1; tts = null; }
+    }
+
+    private void ttsSay(String text, String id) {
+        if (tts == null) { speakEvent("error", id); return; }
+        Bundle b = new Bundle();
+        b.putInt(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC);
+        if (tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, b, id) != android.speech.tts.TextToSpeech.SUCCESS) speakEvent("error", id);
+    }
+
+    private void speakEvent(String kind, String id) {
+        if (web != null) web.evaluateJavascript("window.onSpeak&&window.onSpeak(" + JSONObject.quote(kind) + "," + JSONObject.quote(id == null ? "" : id) + ")", null);
+    }
+
+    /** 1.59: GymDay's own listener; what it hears goes to the page as the phone's speech service's does (speechEvent). */
+    private Ears ears() {
+        if (ears == null) ears = Ears.get(this, this::speechEvent, this::earsEvent);
+        return ears;
+    }
+
+    /** 1.59: the voice model's download news: window.onEars(kind, arg) (arg is JSON or null). */
+    private void earsEvent(String kind, String arg) {
+        if (web != null) web.evaluateJavascript("window.onEars&&window.onEars(" + JSONObject.quote(kind) + "," + (arg == null ? "null" : arg) + ")", null);
+    }
+
+    /** 1.51: starts listening in lang (en-IN, hi-IN, ta-IN), leaning towards the words of the JSON list (Android 13+).
+     *  1.58: cont = keep listening until the page says stop. */
+    private void speechStart(String lang, String words, boolean cont) {
+        JSONArray w = null;
+        try {
+            if (words != null && !words.isEmpty()) w = new JSONArray(words);
+        } catch (Exception ignored) {
+        }
+        if (speech == null) speech = new Speech(this, this::speechEvent);
+        speech.start(lang, w, cont);
     }
 
     private void openExternal(Uri u) {
@@ -452,7 +705,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (speech != null) speech.stop(false);      // 1.51: listening stops when GymDay leaves the screen
+        if (ears != null) ears.stop(false);          // 1.59: and so does GymDay's own listener
         web.evaluateJavascript("window.appPause&&window.appPause()", null);
+    }
+
+    /** 1.59: Android is short of memory: GymDay's voice model gives its memory back when it isn't listening. */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (ears != null && level >= TRIM_MEMORY_BACKGROUND) ears.trim();
     }
 
     @Override
@@ -464,6 +726,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SCAN) {
+            // 1.44: GymDay's own scanner; when it couldn't run (no permission, no camera, failed), Play services' scanner instead
+            String why = data == null ? "" : data.getStringExtra(ScanActivity.WHY);
+            String code = data == null ? null : data.getStringExtra(ScanActivity.CODE);
+            String err = data == null ? null : data.getStringExtra(ScanActivity.ERR);
+            if (code == null && err == null) err = "cancelled";
+            if ("no_permission".equals(err) || "no_camera".equals(err) || "failed".equals(err)) googleScan(why);
+            else deliverScan(why, code, err);
+            return;
+        }
         if ((requestCode == REQ_HEALTH || requestCode == REQ_HEALTH_WEIGHT || requestCode == REQ_HEALTH_WRITE || requestCode == REQ_HEALTH_AUTO || requestCode == REQ_HEALTH_EXER) && health instanceof HealthCompat) {
             // Android 13 and older: the answer from Health Connect's own "allow" screen
             final HealthCompat hc = (HealthCompat) health;
@@ -495,9 +767,19 @@ public class MainActivity extends Activity {
                 }
                 if (!uris.isEmpty()) result = uris.toArray(new Uri[0]);
             }
-            if (fileCallback != null) fileCallback.onReceiveValue(result);
+            final ValueCallback<Uri[]> cb = fileCallback;
             fileCallback = null;
             cameraShot = null;
+            if (cb == null) return;
+            if (!fromCamera && result != null) {          // 1.71: HEIC photos, which the page cannot open, as JPEGs; the others as they are
+                final Uri[] picked = result;
+                new Thread(() -> {
+                    final Uri[] plain = PickedPhoto.plain(getApplicationContext(), picked);
+                    runOnUiThread(() -> cb.onReceiveValue(plain));
+                }, "gymday-photos").start();
+            } else {
+                cb.onReceiveValue(result);
+            }
         } else if (requestCode == REQ_EXPORT) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingExport != null) {
                 try (OutputStream os = getContentResolver().openOutputStream(data.getData())) {
@@ -526,6 +808,22 @@ public class MainActivity extends Activity {
                 }
             }
         }
+    }
+
+    /** 1.44: Play services' scanner screen (no camera permission needed). */
+    private void googleScan(String why) {
+        BarcodeScan.start(this, (code, err) -> deliverScan(why, code, err));
+    }
+
+    /** 1.44: a scan's answer to the page, window.onBarcode(why, code, error); kept in pendingScan until the page has it
+     *  (takeScan() hands it over when the page was restarted while the camera was open). */
+    private void deliverScan(String why, String code, String err) {
+        pendingScan = new String[]{why == null ? "" : why, code, err};
+        if (web == null) return;
+        web.evaluateJavascript("(window.onBarcode&&window.onBarcode(" + JSONObject.quote(why == null ? "" : why) + ","
+                + (code == null ? "null" : JSONObject.quote(code)) + "," + (err == null ? "null" : JSONObject.quote(err)) + "),!!window.onBarcode)", v -> {
+            if ("true".equals(v)) pendingScan = null;
+        });
     }
 
     /** Which of the readings for "automatic from your watch" may be read now, as JSON: {"steps":true,"sleep":false,…}. Not on the main thread on Android 13 and older. */
@@ -603,6 +901,58 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String platform() {
             return "android";
+        }
+
+        /** 1.62 (29): "Paste code" on the sign-in code screen: the digits of the clipboard's text, only when they look like a sign-in
+         *  code (6 to 10 digits, spaces or dashes between them allowed); otherwise "". Nothing else on the clipboard reaches the page. */
+        /** 1.62: the bot check, in a WebView of its own with no bridge (BotCheck). True when it opened; the answer comes
+         *  to window.onBotCheck as {token}, {error} or {cancelled}. */
+        @JavascriptInterface
+        public boolean botCheck(String key) {
+            if (!BotCheck.keyOk(key) || !BotCheck.supported()) return false;
+            runOnUiThread(() -> {
+                if (bot != null) bot.close();
+                bot = BotCheck.show(MainActivity.this, key, json -> {
+                    bot = null;
+                    if (web != null) web.evaluateJavascript("window.onBotCheck&&window.onBotCheck(" + json + ")", null);
+                });
+                if (bot == null && web != null) web.evaluateJavascript("window.onBotCheck&&window.onBotCheck(" + BotCheck.ERROR + ")", null);
+            });
+            return true;
+        }
+
+        /** The page stopped waiting for the check: close it without an answer. */
+        @JavascriptInterface
+        public void botCheckClose() {
+            runOnUiThread(() -> {
+                if (bot != null) {
+                    bot.close();
+                    bot = null;
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String clipCode() {
+            final String[] out = {""};
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(() -> {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    ClipData cd = cm == null ? null : cm.getPrimaryClip();
+                    if (cd != null && cd.getItemCount() > 0) {
+                        CharSequence t = cd.getItemAt(0).coerceToText(MainActivity.this);
+                        out[0] = codeOf(t == null ? "" : t.toString());
+                    }
+                } catch (Exception ignored) {
+                }
+                done.countDown();
+            });
+            try {
+                done.await(2, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            return out[0];
         }
 
         /** 1.30: which app installed this copy ("com.android.vending" is Google Play, which then keeps it up to date, so the
@@ -944,6 +1294,17 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** 1.66: the same with the workout's numbers, its muscles and its record, for the picture in the notification; see WorkoutNotifier.saved. */
+        @JavascriptInterface
+        public void workoutSavedCard(final String json) {
+            runOnUiThread(() -> {
+                try {
+                    WorkoutNotifier.saved(MainActivity.this, new JSONObject(json));
+                } catch (Throwable ignored) {
+                }
+            });
+        }
+
         /** A word for the person when a card button could not do anything (the app may not be on screen). */
         @JavascriptInterface
         public void noteToast(final String msg) {
@@ -1028,6 +1389,10 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 try {
                     barBg = light ? 0xFFF2F6FC : 0xFF05080F;
+                    if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("light", false) != light) {          // 1.66: GymDay opens in its own light the next time
+                        getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("light", light).apply();
+                        if (Build.VERSION.SDK_INT >= 31) getSplashScreen().setSplashScreenTheme(light ? R.style.Theme_GymDay_Light : 0);
+                    }
                     if (frame != null) frame.setBackgroundColor(barBg);
                     getWindow().getDecorView().setBackgroundColor(barBg);
                     web.setBackgroundColor(barBg);
@@ -1093,6 +1458,37 @@ public class MainActivity extends Activity {
 
         // ----- v1.20: voice logging, the Food widget, supplement reminders and the evening protein reminder -----
 
+        /** 1.65: whether the phone can speak (its text-to-speech, started the first time this is asked). */
+        @JavascriptInterface
+        public boolean ttsOk() {
+            if (ttsState == 0) runOnUiThread(MainActivity.this::ttsInit);
+            return ttsState != -1;
+        }
+
+        /** 1.65: says the text aloud (Do it for me); window.onSpeak('done', id) when it has been said, 'stopped' or 'error'
+         *  otherwise. Returns the id. A new one stops the one before. */
+        @JavascriptInterface
+        public String speak(final String text, final String lang) {
+            final String id = "gs" + ttsN.incrementAndGet();
+            final String t = text == null ? "" : text.length() > 600 ? text.substring(0, 600) : text;
+            runOnUiThread(() -> {
+                ttsInit();
+                if (ttsState == -1) { speakEvent("error", id); return; }
+                if (ttsState != 2) { if (ttsWaitId != null) speakEvent("stopped", ttsWaitId); ttsWaitText = t; ttsWaitId = id; return; }
+                ttsSay(t, id);
+            });
+            return id;
+        }
+
+        /** 1.65: stops speaking. */
+        @JavascriptInterface
+        public void speakStop() {
+            runOnUiThread(() -> {
+                if (ttsWaitId != null) { String id = ttsWaitId; ttsWaitText = null; ttsWaitId = null; speakEvent("stopped", id); }
+                if (tts != null) { try { tts.stop(); } catch (Exception e) { /* nothing to stop */ } }
+            });
+        }
+
         /** Whether the phone has a speech recogniser that can be opened (Google's, usually). */
         @JavascriptInterface
         public boolean voiceOk() {
@@ -1122,13 +1518,114 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** 1.51: GymDay can listen itself (a speech service is on the phone). */
+        @JavascriptInterface
+        public boolean speechOk() {
+            return Speech.available(MainActivity.this);
+        }
+
+        /** 1.51: start listening in lang; words = a JSON list of words to lean towards. Asks for the microphone the first time;
+         *  what is heard comes back through window.onSpeech(kind, arg). */
+        @JavascriptInterface
+        public void speechStart(final String lang, final String words) {
+            speechListen(lang, words, false);
+        }
+
+        /** 1.58: as speechStart; cont = true keeps listening through pauses until speechStop (each stretch comes as
+         *  "segment", the end as "end"). */
+        @JavascriptInterface
+        public void speechListen(final String lang, final String words, final boolean cont) {
+            runOnUiThread(() -> {
+                if (!micGranted()) {
+                    speechLang = lang;
+                    speechWords = words;
+                    speechCont = cont;
+                    earsWaiting = false;
+                    micWanted = true;
+                    speechEvent("asking", "null");          // 1.59.1: the page keeps its panel open while Android asks
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                    return;
+                }
+                if (ears != null) ears.stop(true);
+                earsWaiting = false;
+                MainActivity.this.speechStart(lang, words, cont);
+            });
+        }
+
+        /** 1.51: done = true: stop listening and keep what was heard; false: cancel. 1.59: whichever is listening, the phone's
+         *  speech service or GymDay's own listener. */
+        @JavascriptInterface
+        public void speechStop(final boolean done) {
+            runOnUiThread(() -> {
+                micWanted = false;          // 1.59.1: asked for the microphone but no longer wanted
+                if (ears != null && ears.live()) {
+                    if (done) ears.finish();
+                    else ears.stop(true);
+                }
+                if (speech == null) return;
+                if (done) speech.finish();
+                else speech.stop(true);
+            });
+        }
+
+        /** 1.59: GymDay's own listener: {"can", "have", "dl", "got", "total", "metered", "err", "live"; 1.63: "big", "dlBig", "haveS",
+         *  "haveM", "using", "bigBroken", "totalS", "totalM"} (see Ears.info). */
+        @JavascriptInterface
+        public String earsInfo() {
+            return ears().info();
+        }
+
+        /** 1.59: download the voice model (142 MB, once); news comes to window.onEars ("dl", "done", "error"). */
+        @JavascriptInterface
+        public void earsGet() {
+            ears().download();
+        }
+
+        @JavascriptInterface
+        public void earsCancel() {
+            ears().cancelDownload();
+        }
+
+        /** 1.59: delete the voice model ("removed" comes back); voice goes back to the phone's speech service. */
+        @JavascriptInterface
+        public void earsRemove() {
+            ears().remove();
+        }
+
+        /** 1.63: which voice model: "medium" (the bigger, more accurate one, 269 MB) or anything else for the standard one. It is
+         *  used at once if it is on the phone, otherwise downloaded ("dl", "done", "error" come to window.onEars). */
+        @JavascriptInterface
+        public void earsUse(String which) {
+            ears().use("medium".equals(which));
+        }
+
+        /** 1.59: listen with GymDay's own listener. text = the words to lean towards (the model picks the unusual ones, at most
+         *  max); cont = until speechStop (Stop or Send), otherwise one stretch. What is heard comes to window.onSpeech. */
+        @JavascriptInterface
+        public void earsListen(final String text, final int max, final boolean cont) {
+            runOnUiThread(() -> {
+                if (speech != null) speech.stop(true);
+                if (!micGranted()) {
+                    earsWaiting = true;
+                    earsText = text;
+                    earsMax = max;
+                    speechCont = cont;
+                    micWanted = true;
+                    speechEvent("asking", "null");          // 1.59.1: the page keeps its panel open while Android asks
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                    return;
+                }
+                ears().start(text, max, cont);
+            });
+        }
+
         /** json = {"day":"2026-11-17","kcal":1820,"kt":2960,"p":62,"pt":95}; see FoodWidget. */
         @JavascriptInterface
         public void foodWidgetData(String json) {
             try {
                 new JSONObject(json);
                 ReminderReceiver.prefs(MainActivity.this).edit().putString("fData", json).apply();
-                FoodWidget.refresh(MainActivity.this);
+                WStyle.refreshSoon(MainActivity.this);
             } catch (Throwable ignored) {
             }
         }
@@ -1157,9 +1654,23 @@ public class MainActivity extends Activity {
             try {
                 new JSONObject(json);
                 ReminderReceiver.prefs(MainActivity.this).edit().putString("tData", json).apply();
-                TodayWidget.refresh(MainActivity.this);
+                WStyle.refreshSoon(MainActivity.this);               // 1.66: the GymDay, Week, Food and Streak widgets read it too
                 Brief.schedule(MainActivity.this);
                 Wrap.schedule(MainActivity.this);                     // v1.27: the evening wrap-up reads the same JSON
+                MealCheck.schedule(MainActivity.this);                // 1.51: the 2 pm "Log your first meal" reads it too
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 1.60: light, dark or auto for the home-screen widgets, as GymDay itself is set; see WStyle. */
+        @JavascriptInterface
+        public void widgetTheme(String t) {
+            try {
+                String v = "light".equals(t) || "auto".equals(t) ? t : "dark";
+                SharedPreferences p = ReminderReceiver.prefs(MainActivity.this);
+                if (v.equals(p.getString("wTheme", ""))) return;
+                p.edit().putString("wTheme", v).apply();
+                WStyle.refreshAll(MainActivity.this);
             } catch (Throwable ignored) {
             }
         }
@@ -1170,7 +1681,37 @@ public class MainActivity extends Activity {
             try {
                 new JSONObject(json);
                 ReminderReceiver.prefs(MainActivity.this).edit().putString("wData", json).apply();
-                WeekWidget.refresh(MainActivity.this);
+                WStyle.refreshSoon(MainActivity.this);           // every widget reads it: the week, today's day, the running workout
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 1.66: what was logged from a widget or a notification since the page last asked: {"add":[...],"undo":[ids]}, or "" (see WLog). */
+        @JavascriptInterface
+        public String widgetLogs() {
+            try {
+                return WLog.waiting(MainActivity.this);
+            } catch (Throwable t) {
+                return "";
+            }
+        }
+
+        /** 1.66: the page has these in its log now (["w1766...", ...]); it sends the day's new numbers right after. */
+        @JavascriptInterface
+        public void widgetLogsDone(String ids) {
+            try {
+                WLog.done(MainActivity.this, new org.json.JSONArray(ids));
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 1.61: how recovered each muscle group and each day is, for the Recovery widget; see BodyWidget. */
+        @JavascriptInterface
+        public void recoveryData(String json) {
+            try {
+                new JSONObject(json);
+                ReminderReceiver.prefs(MainActivity.this).edit().putString("rData", json).apply();
+                WStyle.refreshSoon(MainActivity.this);
             } catch (Throwable ignored) {
             }
         }
@@ -1221,23 +1762,19 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Puts a text file in Downloads/GymDay and opens the share menu with it. False on Android 9 and older (the page saves it instead). */
+        /** Opens the share menu with a text file (the spreadsheet). 1.62 (B4): the file is written to GymDay's own cache (exports/) and
+         *  handed over through GymDay's FileProvider, not left in the phone's shared Downloads; the one before it is deleted when the
+         *  next one is made. */
         @JavascriptInterface
         public boolean shareFile(final String name, final String mime, final String text) {
-            if (Build.VERSION.SDK_INT < 29) return false;
             runOnUiThread(() -> {
                 try {
-                    ContentValues v = new ContentValues();
-                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName(name));
-                    v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/GymDay");
-                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
-                        os.write(text.getBytes(StandardCharsets.UTF_8));
-                    }
+                    File f = exportFile(getCacheDir(), safeName(name), text);
+                    Uri uri = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", f);
                     Intent s = new Intent(Intent.ACTION_SEND);
                     s.setType(mime);
                     s.putExtra(Intent.EXTRA_STREAM, uri);
+                    s.setClipData(ClipData.newRawUri("", uri));
                     s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     startActivity(Intent.createChooser(s, "Share spreadsheet"));
                 } catch (Exception e) {
@@ -1252,6 +1789,14 @@ public class MainActivity extends Activity {
         public String pendingJoin() {
             String c = joinCode;
             joinCode = "";
+            return c;
+        }
+
+        /** 1.57: the code of the shared days the app was opened with, once. */
+        @JavascriptInterface
+        public String pendingDays() {
+            String c = daysCode;
+            daysCode = "";
             return c;
         }
 
@@ -1346,6 +1891,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean is24h() {
+            return android.text.format.DateFormat.is24HourFormat(MainActivity.this);
+        }
+
+        @JavascriptInterface
         public void keepAwake(boolean on) {
             runOnUiThread(() -> {
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1353,13 +1903,31 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** v1.8: read the barcode on a packet with Play services' scanner; the answer comes back through window.onBarcode(key, code, error). */
+        /** v1.8: read the barcode on a packet; the answer comes back through window.onBarcode(key, code, error). 1.44: with
+         *  GymDay's own camera screen (ScanActivity) when the phone has a camera, else Play services' scanner. */
         @JavascriptInterface
         public void scanBarcode(final String key) {
-            runOnUiThread(() -> BarcodeScan.start(MainActivity.this, (code, error) -> {
-                if (web != null) web.evaluateJavascript("window.onBarcode&&window.onBarcode(" + JSONObject.quote(key == null ? "" : key) + ","
-                        + (code == null ? "null" : JSONObject.quote(code)) + "," + (error == null ? "null" : JSONObject.quote(error)) + ")", null);
-            }));
+            runOnUiThread(() -> {
+                if (ScanActivity.usable(MainActivity.this)) {
+                    try {
+                        startActivityForResult(new Intent(MainActivity.this, ScanActivity.class).putExtra(ScanActivity.WHY, key == null ? "" : key), REQ_SCAN);
+                        return;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                googleScan(key);
+            });
+        }
+
+        /** 1.44: a scan's answer the page has not had yet, as JSON [key, code, error], or "" (the page asks at start). */
+        @JavascriptInterface
+        public String takeScan() {
+            String[] s = pendingScan;
+            pendingScan = null;
+            if (s == null) return "";
+            JSONArray a = new JSONArray();
+            for (String x : s) a.put(x == null ? JSONObject.NULL : x);
+            return a.toString();
         }
 
         /** GymDay's own number pad is open: the phone's keyboard must not be open on top of it. */

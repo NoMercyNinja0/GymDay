@@ -16,7 +16,8 @@
   const LANGS = [['en-IN', 'English'], ['hi-IN', 'हिंदी Hindi'], ['ta-IN', 'தமிழ் Tamil']];
   const lang = () => (LANGS.some(l => l[0] === D.settings.voiceLang) ? D.settings.voiceLang : 'en-IN');
   const on = () => D.settings.voice !== false;
-  const can = () => !!(window.__voice || (has('voiceListen') && (!has('voiceOk') || N.voiceOk())));
+  const sp = () => (window.Speech && window.Speech.can() ? window.Speech : null);          // 1.51: GymDay listens itself where it can (speech.js)
+  const can = () => !!(sp() || window.__voice || (has('voiceListen') && (!has('voiceOk') || N.voiceOk())));
 
   // ---------------- numbers in words ----------------
   const EN = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14,
@@ -101,6 +102,7 @@
   let want = null;              // what the next answer is for: 'set' or { into: <textarea id> }
   function listen(what) {
     if (!can()) { toast("Voice needs Google's speech service on this phone"); return; }
+    if (sp()) { if (what === 'set') sp().listen(null, { mode: 'set' }); else sp().listen(document.getElementById(what.into)); return; }
     want = what;
     const prompt = what === 'set' ? ({ 'hi-IN': 'बोलिए: 60 किलो 8 बार', 'ta-IN': 'சொல்லுங்கள்: 60 கிலோ 8 தடவை' })[lang()] || 'Say: 60 kilo 8 reps' : ({ 'hi-IN': 'आपने क्या खाया?', 'ta-IN': 'என்ன சாப்பிட்டீர்கள்?' })[lang()] || 'What did you eat?';
     if (window.__voice) { Promise.resolve(window.__voice(lang(), prompt)).then(r => window.onVoice(r, r ? 'ok' : 'cancel')); return; }
@@ -148,13 +150,14 @@
   ACT.voiceInto = el => listen({ into: el.dataset.into });
 
   // the 🎤 on the workout screen, and in a text box
-  const micButton = () => (on() && can() ? `<button class="btn sm icon micbtn" data-act="voiceSet" aria-label="Log a set by voice">🎤</button>` : '');
-  const micFor = id => (can() ? `<button class="btn sm icon micbtn" data-act="voiceInto" data-into="${esc(id)}" aria-label="Say it">🎤</button>` : '');
+  const ico = () => (window.Speech && window.Speech.ICON ? window.Speech.ICON('vx-ico') : '🎤');          // 1.58: the voice bars
+  const micButton = () => (on() && can() ? `<button class="btn sm icon micbtn" data-act="voiceSet" aria-label="Log a set by voice">${ico()}</button>` : '');
+  const micFor = id => (can() ? `<button class="btn sm icon micbtn" data-act="voiceInto" data-into="${esc(id)}" aria-label="Say it">${ico()}</button>` : '');
   window.SettingsRows = window.SettingsRows || [];
-  window.SettingsRows.push(() => (can() ? `<div class="row" style="padding:6px 0"><div class="grow">Voice logging<div class="xs dim">A 🎤 on the workout screen: say “60 kilo 8 reps” (or “done”, “next”) and the set is logged and ticked</div></div><input type="checkbox" data-bind="optVoice" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>
+  window.SettingsRows.push(() => (can() ? `<div class="row" style="padding:6px 0"><div class="grow">Voice logging<div class="xs dim">A voice button on the workout screen: say “60 kilo 8 reps” (or “done”, “next”) and the set is logged and ticked</div></div><input type="checkbox" data-bind="optVoice" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>
     ${on() ? `<div class="row voice-langs" style="padding:0 0 8px;gap:6px;flex-wrap:wrap">${LANGS.map(([k, nm]) => `<button class="chip ${lang() === k ? 'on' : ''}" data-act="voiceLang" data-v="${k}">${nm}</button>`).join('')}</div>` : ''}` : ''));
   ACT.voiceLang = el => { D.settings.voiceLang = el.dataset.v; S.save(); A.rerender(); };
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optVoice') { D.settings.voice = t.checked; S.save(); A.rerender(); } });
   void M;
-  window.Voice = { parse, tokens, micButton, micFor, listen, can, lang, LANGS };
+  window.Voice = { parse, tokens, micButton, micFor, listen, can, lang, LANGS, done: (what, list) => { want = what; window.onVoice(list, 'ok'); } };
 })();

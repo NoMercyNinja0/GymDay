@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: the picture in the widget list is drawn by LookTest from the widget itself -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp" android:minHeight="110dp" android:targetCellWidth="4" android:targetCellHeight="2"
+    android:minResizeWidth="250dp" android:minResizeHeight="110dp"
+    android:updatePeriodMillis="1800000" android:description="@string/widget_bars_desc"
+    android:initialLayout="@layout/wg_bars" android:previewImage="@drawable/wg_prev_bars" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" />

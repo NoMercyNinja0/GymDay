@@ -36,6 +36,9 @@ jobs:
       - name: Copy it into the iPhone app
         run: python3 ios/tools/make_www.py
 
+      - name: Get the speech library
+        run: bash ios/tools/get_moonshine.sh
+
       - name: Build for the iPhone simulator
         run: |
           set -o pipefail

@@ -19,6 +19,7 @@ captures/
 
 # iPhone
 ios/www/
+ios/Vendor/
 DerivedData/
 xcuserdata/
 *.xcuserstate

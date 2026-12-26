@@ -1,0 +1,19 @@
+/* GymDay 1.50: the styles of ChatGPT's exercise-library pack, in the app's own look (fix150b.py). The pictures are cells of the pack's
+   sheets, placed by GDAnatomy.art() in the element's own style. */
+/* style 7B: pure black behind every exercise visual, in both themes */
+.hero3d, .h3-host, .tm-fig, .ex-card img.pic3d, img.thumb.pic3d { background: #000 !important; }
+.tm-fig figcaption { color: #AEB6C6; }
+/* the muscle heads: the app's chips; the picked one in its colour */
+.gd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.gd-chips .chip { padding: 7px 12px; color: var(--text); white-space: normal; text-align: left; line-height: 1.25; }
+:is(#view, #sheet) .gd-red .chip[aria-pressed="true"] { color: #FF7A6B; border-color: #F0442E; background: rgba(240, 68, 46, .16); box-shadow: none; }
+:is(#view, #sheet) .gd-blue .chip[aria-pressed="true"] { color: #86B4FF; border-color: #2F7BFF; background: rgba(47, 123, 255, .18); box-shadow: none; }
+html[data-theme="light"] :is(#view, #sheet) .gd-red .chip[aria-pressed="true"] { color: #B92412; }
+html[data-theme="light"] :is(#view, #sheet) .gd-blue .chip[aria-pressed="true"] { color: #1250C8; }
+.gd-tap { margin: 12px 0 0; }
+/* the form card: the equipment's picture, the tip, the common mistake */
+.gd-hint { display: flex; gap: 12px; align-items: flex-start; }
+.gd-hint p { margin: 3px 0 0; }
+.gd-gear { flex: none; width: 72px; height: 72px; border-radius: 14px; display: block; }
+/* the parts of a muscle, above its exercises */
+.gd-pick { margin-top: 10px; }

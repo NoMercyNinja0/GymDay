@@ -33,7 +33,10 @@
       if (nd && I && I.partsOf) nd.items.forEach(it => { const ex = S.getEx(it.ex); if (ex) I.partsOf(ex).main.forEach(n => { if (g[n] && !names.includes(n)) names.push(n); }); });
       const forDay = names.length > 0; if (!forDay) names = Object.keys(g);
       const sc = Math.round(names.reduce((a, n) => a + g[n].pct, 0) / names.length), low = names.slice().sort((a, b) => g[a].pct - g[b].pct).slice(0, 3);
-      parts.push({ k: 'muscles', w: 30, sc, name: forDay ? `Muscles for ${nd.name}` : 'Muscles', text: low.map(n => `${n} ${g[n].pct}%`).join(' · '), how: forDay ? 'The average recovery of the body parts your next workout trains.' : 'The average recovery of all body parts.', open: 'openRecovery' });
+      // 1.38 (2): the score is the recovery %; a muscle GymDay guesses is still sore says so beside its % (the score is unchanged)
+      const so = window.Sore && window.Sore.levelsOn ? window.Sore.levelsOn(now || Date.now()).groups : {}, SW = ['', 'still a bit sore', 'still sore', 'still very sore'];
+      const sore = names.filter(n => so[n] > 0 && !low.includes(n)).slice(0, 2), shown = low.concat(sore);
+      parts.push({ k: 'muscles', w: 30, sc, name: forDay ? `Muscles for ${nd.name}` : 'Muscles', text: shown.map(n => `${n} ${g[n].pct}%${so[n] > 0 ? ` (${SW[Math.min(3, so[n])]})` : ''}`).join(' · '), how: forDay ? 'The average recovery of the body parts your next workout trains.' : 'The average recovery of all body parts.', open: 'openRecovery' });
     }
     // heart and food, from the same factors Recovery uses
     const fx = P.factors ? P.factors(now).list : [], heart = fx.find(x => x.k === 'heart'), pr = fx.find(x => x.k === 'protein'), kc = fx.find(x => x.k === 'kcal');
@@ -49,14 +52,16 @@
   ACT.readyOpen = () => {
     const r = readiness(); if (!r) return;
     const T = window.Today, share = p => Math.round(p.w / r.wsum * 100);
-    A.openSheet(`<h2>Readiness</h2><div class="rd-top"><div class="rd-ring">${T ? T.ring(r.score / 100, 104, 10, 'tr-ready rd-' + r.tone) : ''}<div class="rd-n">${r.score}</div></div><div class="grow"><div class="rd-adv rd-${r.tone}">${esc(r.advice)}</div><p class="small">${esc(r.say)}</p></div></div>
+    const N6 = window.N166 && window.N166.rule && window.N166.rule() ? window.N166 : null;          // 1.66.1: one colour rule: the ring by its tone, each part by its score
+    A.openSheet(`<h2>Readiness</h2><div class="rd-top"><div class="rd-ring">${T ? T.ring(r.score / 100, 104, 10, 'tr-ready rd-' + r.tone + (N6 ? N6.mc(N6.tone.ready(r.tone)) : '')) : ''}<div class="rd-n">${r.score}</div></div><div class="grow"><div class="rd-adv rd-${r.tone}">${esc(r.advice)}</div><p class="small">${esc(r.say)}</p></div></div>
       <div class="k2 mt16 mb8">What it is made of</div>
       ${r.parts.map(p => `<div class="rd-p ${p.sc == null ? 'off' : ''}"><div class="row"><b class="small grow">${esc(p.name)}</b><span class="small rd-s">${p.sc == null ? 'not counted' : p.sc + ' / 100 · ' + share(p) + '% of the score'}</span></div>
-        ${p.sc == null ? '' : `<div class="rd-bar"><i style="width:${p.sc}%"></i></div>`}<div class="xs muted">${esc(p.text)}</div><div class="xs dim">${esc(p.how)}</div>
+        ${p.sc == null ? '' : `<div class="rd-bar"><i${N6 ? ` class="${N6.mc(N6.tone.score(p.sc)).trim()}"` : ''} style="width:${p.sc}%"></i></div>`}<div class="xs muted">${esc(p.text)}</div><div class="xs dim">${esc(p.how)}</div>
         ${p.add ? `<button class="btn sm mt8" data-act="readyGo" data-to="${p.add}">Add it</button>` : ''}${p.open ? `<button class="btn sm mt8" data-act="readyGo" data-to="${p.open}">See each muscle ›</button>` : ''}</div>`).join('')}
-      <p class="xs dim mt12">${r.known} of ${r.parts.length} parts counted: each part is scored out of 100, weighed, and added up. 80 and over: go heavy. 60 to 79: train as planned. 40 to 59: go lighter. Under 40: rest. It is an estimate from what you logged, not a measurement, so trust how you feel over the number.</p>
+      <p class="xs dim mt12">${r.known} of ${r.parts.length} parts counted: each part is scored out of 100, weighed, and added up. 80 and over: go heavy. 60 to 79: train as planned. 40 to 59: go lighter. Under 40: rest. It is an estimate from what you logged, not a measurement, so trust how you feel over the number.</p>${srcRows('ready')}
       <button class="btn primary block mt16" data-act="closeSheet">Got it</button>`);
   };
-  ACT.readyGo = el => { const f = ACT[el.dataset.to]; A.closeSheet(); if (f) f(el); };
+  const GO = new Set(['todaySleep', 'openRecovery']);          // 1.62: only the two places the score sends you
+  ACT.readyGo = el => { const to = el && el.dataset ? el.dataset.to : '', f = GO.has(to) ? ACT[to] : null; A.closeSheet(); if (f) f(el); };
   window.Ready = { readiness, bandOf };
 })();

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The Week widget: how many of the week's workouts are done, what is next, the weeks in a row, and each day as a bar. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/b_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:paddingStart="20dp" android:paddingEnd="12dp" android:background="@drawable/wg_bg_week_d">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/b_k" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="This week" android:textColor="#7FE6FF" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+        <ImageView android:id="@+id/b_n" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="gone" android:importantForAccessibility="no" android:layout_marginTop="6dp" />
+        <ImageView android:id="@+id/b_nd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="visible" android:importantForAccessibility="no" android:layout_marginTop="6dp" />
+        <TextView android:id="@+id/b_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#B4C3DE" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="5dp" />
+        <LinearLayout android:id="@+id/b_str" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
+            <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_wg_flame" android:tint="#FFCF9B" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/b_strt" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFCF9B" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="6dp" />
+        </LinearLayout>
+    </LinearLayout>
+    <ImageView android:id="@+id/b_bars" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="gone" android:importantForAccessibility="no" android:layout_marginStart="6dp" />
+        <ImageView android:id="@+id/b_barsd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="visible" android:importantForAccessibility="no" android:layout_marginStart="6dp" />
+</LinearLayout>

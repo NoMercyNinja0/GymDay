@@ -1,0 +1,8 @@
+/* GymDay 1.68 · the Insights graph on Body weight and on an exercise's Progress tab (graphs168.js). The graph itself is ins167.css's;
+   here only what these two cards have besides: the choice of what is plotted, and the step to the 7 before. */
+html.n166 .g8-top { padding: 8px 6px 0 10px; }
+/* the choices wrap onto a second line on a small phone: inside a graph card a sideways slide steps to the 7 before, so the row must not need one */
+html.n166 .g8-top .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; row-gap: 8px; }
+html.n166 .g8-when { margin: 12px 6px 0; }
+html.n166 .g8-head { cursor: default; }
+html.n166 span.g7-day { cursor: default; }

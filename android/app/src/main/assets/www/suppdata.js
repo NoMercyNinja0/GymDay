@@ -145,7 +145,7 @@
     C("wn-3x-omega", "omega", "Wellbeing Nutrition", "3x Strength Omega 3 Fish Oil", "softgel", 2, "day", { o3: 539 }, "Wellbeingnutrition.com nutritional information (serving 2 softgels)"),
     C("nh-veg-omega", "omega", "Neuherbs", "Deep-Sea Veg Omega (algae oil 1000 mg)", "softgel", 1, "day", { o3: 200, vd: 15 }, "Neuherbs.com product text", "Algae oil: the label gives DHA only."),
     C("nh-flax-1000", "omega", "Neuherbs", "Flaxseed Oil 1000 mg", "softgel", 1, "day", { al: 0.5 }, "Neuherbs.com product text"),
-    // v1.15: the owner's veg omega-3. Its label gives only the oil: cold-pressed flax seed (Atasi) oil 1000 mg a softgel, which is 53.4% ALA
+    // v1.15: a veg omega-3. Its label gives only the oil: cold-pressed flax seed (Atasi) oil 1000 mg a softgel, which is 53.4% ALA
     // (USDA SR Legacy, oil, flaxseed, cold pressed: 53.368 g in 100 g), so 0.53 g of plant omega-3. Barcode 8908018058018.
     Object.assign(C("franch-og3-veg", "omega", "Franch", "OG-3 Veg Softgel (omega-3 from flax seeds)", "softgel", 1, "day", { al: 0.53 },
       "Pack label (Amazon India product photo, Nov 2026): cold-pressed flax seed (Atasi) oil 1000 mg a softgel; ALA worked out as 53.4% of it (USDA flaxseed oil, cold pressed)",

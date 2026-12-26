@@ -274,12 +274,18 @@ final class VoiceSheet: UIViewController {
     }
 }
 
-/// The camera, reading the first barcode it sees (EAN, UPC, QR).
+/// The camera, reading the first product barcode it sees. 1.60: only the barcodes printed on food packets (EAN-13/8, UPC-A/E; a QR
+/// code or a shop's label is not taken), and only a number with the right check digit; the accurate reader; zoomed so an iPhone whose
+/// camera can't focus close up (the Pro models) still reads a small barcode; Light, Type the number, and a hint after 8 s.
 final class BarcodeSheet: UIViewController, DataScannerViewControllerDelegate {
     private let done: (String?, String?) -> Void
     private var answered = false
-    private let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce, .code128, .qr])],
-                                                    qualityLevel: .balanced, isHighlightingEnabled: true)
+    private let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])],
+                                                    qualityLevel: .accurate, isHighlightingEnabled: true)
+    private let hint = UILabel()
+    private var light: UIButton?
+    private var torchOn = false
+    private var hintTimer: Timer?
 
     init(done: @escaping (String?, String?) -> Void) {
         self.done = done
@@ -288,6 +294,18 @@ final class BarcodeSheet: UIViewController, DataScannerViewControllerDelegate {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func pill(_ title: String, _ action: Selector) -> UIButton {
+        var c = UIButton.Configuration.filled()
+        c.title = title
+        c.baseBackgroundColor = UIColor(white: 0, alpha: 0.55)
+        c.baseForegroundColor = .white
+        c.cornerStyle = .capsule
+        c.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 18, bottom: 12, trailing: 18)
+        let b = UIButton(configuration: c)
+        b.addTarget(self, action: action, for: .touchUpInside)
+        return b
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -299,40 +317,129 @@ final class BarcodeSheet: UIViewController, DataScannerViewControllerDelegate {
         view.addSubview(scanner.view)
         scanner.didMove(toParent: self)
         let close = UIButton(type: .close)
+        close.accessibilityLabel = "Close the scanner"
         close.translatesAutoresizingMaskIntoConstraints = false
         close.addTarget(self, action: #selector(cancel), for: .touchUpInside)
         view.addSubview(close)
-        let hint = UILabel()
         hint.text = "Point at the barcode on the packet"
         hint.textColor = .white
         hint.font = .preferredFont(forTextStyle: .headline)
+        hint.numberOfLines = 2
+        hint.textAlignment = .center
         hint.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(hint)
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.spacing = 10
+        row.translatesAutoresizingMaskIntoConstraints = false
+        if let d = AVCaptureDevice.default(for: .video), d.hasTorch {
+            let l = pill("Light", #selector(toggleLight))
+            light = l
+            row.addArrangedSubview(l)
+        }
+        row.addArrangedSubview(pill("Type the number", #selector(typeIt)))
+        view.addSubview(row)
         NSLayoutConstraint.activate([
             close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             close.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            hint.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
-            hint.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            row.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
+            row.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            hint.bottomAnchor.constraint(equalTo: row.topAnchor, constant: -16),
+            hint.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            hint.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
         ])
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         try? scanner.startScanning()
-    }
-
-    func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
-        for item in addedItems {
-            if case .barcode(let b) = item, let v = b.payloadStringValue, !v.isEmpty { answer(v, nil); return }
+        // Apple's way to pick a zoom for codes: a 30 mm barcode filling half the picture, at the closest distance the camera focuses
+        if let d = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back), d.minimumFocusDistance > 0 {
+            let fov = Double(d.activeFormat.videoFieldOfView) * .pi / 180
+            let closest = (30.0 / 0.5) / tan(fov / 2)
+            let want = Double(d.minimumFocusDistance) / closest
+            if want > 1.05 { scanner.zoomFactor = max(scanner.minZoomFactor, min(min(want, 2.5), scanner.maxZoomFactor)) }
+        }
+        hintTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
+            guard let s = self, !s.answered else { return }
+            s.hint.text = s.light != nil && !s.torchOn ? "Hold it a little further away, or turn on Light" : "Hold it a little further away, and steady"
         }
     }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hintTimer?.invalidate()
+        setTorch(false)
+    }
+
+    /// The product number a scan stands for, or nil: EAN-13/8 and UPC-A with the right check digit; a UPC-E written out as its UPC-A
+    static func productCode(_ raw: String) -> String? {
+        let d = String(raw.unicodeScalars.filter { $0.value >= 48 && $0.value <= 57 }.map(Character.init))
+        if checkOk(d) { return d }
+        if d.count == 8 || d.count == 7 || d.count == 6 {
+            let e = d.count == 6 ? "0" + d : d
+            if e.count == 8, let a = upcEtoA(e), checkOk(a) { return e }
+            if e.count == 7 { for c in 0...9 { if let a = upcEtoA(e + String(c)), checkOk(a) { return e + String(c) } } }
+        }
+        return nil
+    }
+
+    static func checkOk(_ s: String) -> Bool {
+        let n = Array(s)
+        guard [8, 12, 13, 14].contains(n.count), n.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+        var sum = 0, k = 0
+        for i in stride(from: n.count - 2, through: 0, by: -1) { sum += Int(String(n[i]))! * (k % 2 == 0 ? 3 : 1); k += 1 }
+        return (10 - sum % 10) % 10 == Int(String(n[n.count - 1]))!
+    }
+
+    static func upcEtoA(_ e: String) -> String? {
+        let c = Array(e)
+        guard c.count == 8, c[0] == "0" || c[0] == "1" else { return nil }
+        let m = Array(c[1...6]), last = m[5]
+        let mid: String
+        switch last {
+        case "0", "1", "2": mid = String(m[0...1]) + String(last) + "0000" + String(m[2...4])
+        case "3": mid = String(m[0...2]) + "00000" + String(m[3...4])
+        case "4": mid = String(m[0...3]) + "00000" + String(m[4])
+        default: mid = String(m[0...4]) + "0000" + String(last)
+        }
+        return String(c[0]) + mid + String(c[7])
+    }
+
+    private func take(_ items: [RecognizedItem]) {
+        for item in items {
+            if case .barcode(let b) = item, let v = b.payloadStringValue, let code = BarcodeSheet.productCode(v) { answer(code, nil); return }
+        }
+    }
+
+    func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) { take(addedItems) }
+
+    func dataScanner(_ dataScanner: DataScannerViewController, didUpdate updatedItems: [RecognizedItem], allItems: [RecognizedItem]) { take(updatedItems) }
+
+    private func setTorch(_ on: Bool) {
+        guard let d = AVCaptureDevice.default(for: .video), d.hasTorch, torchOn != on else { return }
+        do {
+            try d.lockForConfiguration()
+            d.torchMode = on ? .on : .off
+            d.unlockForConfiguration()
+            torchOn = on
+            light?.configuration?.title = on ? "Light off" : "Light"
+        } catch { }
+    }
+
+    @objc private func toggleLight() { setTorch(!torchOn) }
+
+    @objc private func typeIt() { answer(nil, "type") }
 
     @objc private func cancel() { answer(nil, "cancelled") }
 
     private func answer(_ code: String?, _ err: String?) {
         guard !answered else { return }
         answered = true
+        hintTimer?.invalidate()
+        setTorch(false)
         scanner.stopScanning()
+        if code != nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
         let d = done
         dismiss(animated: true) { d(code, err) }
     }

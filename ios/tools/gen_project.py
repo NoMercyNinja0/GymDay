@@ -6,7 +6,7 @@ The ids inside the project file come from the file names, so running it again gi
 import hashlib, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION, BUILD = '1.35.2', '60'
+VERSION, BUILD = '1.72.0', '109'
 # The Apple developer team that signs GymDay (Debug and Release): GYMDAY_TEAM=<Team ID>. Empty = pick a team in Xcode's
 # Signing & Capabilities.
 TEAM = os.environ.get('GYMDAY_TEAM', '')
@@ -27,17 +27,23 @@ def q(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
+# 1.66: the new look's letters (Outfit) and the body figure, for the widgets and for the pictures of reminders (Shared/Glow.swift)
+LOOK = ['Fonts/Outfit-Medium.ttf', 'Fonts/Outfit-SemiBold.ttf', 'Look']
+
 TARGETS = [
     {'name': 'GymDay', 'type': 'app', 'srcs': ['App', 'Shared'], 'bundle': '$(GD_ROOT)', 'plist': 'App/Info.plist', 'ent': 'App/GymDay.entitlements',
-     'res': ['App/Assets.xcassets', 'App/ios-bridge.js', 'App/PrivacyInfo.xcprivacy', 'www'], 'embed': ['GymDayWidgets', 'GymDayShare']},
+     'res': ['App/Assets.xcassets', 'App/ios-bridge.js', 'App/PrivacyInfo.xcprivacy', 'www'] + LOOK, 'embed': ['GymDayWidgets', 'GymDayShare'],
+     # 1.59.1: Moonshine's speech library for GymDay's own voice model (moonshine-swift 0.1.6's Moonshine.xcframework: a static
+     # library with ONNX Runtime inside, and its C header as the module "Moonshine"); it needs the C++ library (-lc++)
+     'fw': ['Vendor/Moonshine.xcframework']},
     {'name': 'GymDayWidgets', 'type': 'ext', 'srcs': ['Widgets', 'Shared'], 'bundle': '$(GD_ROOT).widgets', 'plist': 'Widgets/Info.plist',
-     'ent': 'Widgets/GymDayWidgets.entitlements', 'res': ['Widgets/Assets.xcassets', 'Widgets/PrivacyInfo.xcprivacy'], 'embed': []},
+     'ent': 'Widgets/GymDayWidgets.entitlements', 'res': ['Widgets/Assets.xcassets', 'Widgets/PrivacyInfo.xcprivacy'] + LOOK, 'embed': []},
     {'name': 'GymDayShare', 'type': 'ext', 'srcs': ['Share', 'Shared/AppGroup.swift'], 'bundle': '$(GD_ROOT).share', 'plist': 'Share/Info.plist',
      'ent': 'Share/GymDayShare.entitlements', 'res': ['Share/PrivacyInfo.xcprivacy'], 'embed': []},
 ]
 
 KIND = {'.swift': 'sourcecode.swift', '.plist': 'text.plist.xml', '.entitlements': 'text.plist.entitlements', '.js': 'sourcecode.javascript',
-        '.xcassets': 'folder.assetcatalog', '.xcprivacy': 'text.xml', '.md': 'net.daringfireball.markdown'}
+        '.xcassets': 'folder.assetcatalog', '.xcprivacy': 'text.xml', '.md': 'net.daringfireball.markdown', '.xcframework': 'wrapper.xcframework'}
 
 
 def swift_files(spec):
@@ -72,8 +78,8 @@ def fref(path):
         return files[path]
     ext = os.path.splitext(path)[1]
     i = gid('file', path)
-    if path == 'www':
-        obj(i, 'PBXFileReference', lastKnownFileType='folder', path='www', sourceTree='<group>')
+    if path in ('www', 'Look'):
+        obj(i, 'PBXFileReference', lastKnownFileType='folder', path=path, sourceTree='<group>')
     else:
         obj(i, 'PBXFileReference', lastKnownFileType=KIND.get(ext, 'file'), path=os.path.basename(path), sourceTree='<group>')
     files[path] = i
@@ -97,6 +103,7 @@ for t in TARGETS:
     for f in swift_files(t['srcs']):
         all_paths.add(f)
     all_paths.update(t['res'])
+    all_paths.update(t.get('fw', []))
     all_paths.update([t['plist'], t['ent']])
 for extra in ['README.md']:
     if os.path.exists(os.path.join(ROOT, extra)):
@@ -124,7 +131,7 @@ for folder, kids in groups.items():
         continue
     obj(gid('group', folder), 'PBXGroup', children=kids, path=os.path.basename(folder), sourceTree='<group>')
 PRODUCTS = obj(gid('group', '#products'), 'PBXGroup', children=[prod[t['name']] for t in TARGETS], name='Products', sourceTree='<group>')
-order = ['App', 'Widgets', 'Share', 'Shared', 'www', 'README.md']
+order = ['App', 'Widgets', 'Share', 'Shared', 'Fonts', 'Look', 'Vendor', 'www', 'README.md']
 top = sorted(groups[''], key=lambda i: next((n for n, k in enumerate(order) if (k in files and files[k] == i) or gid('group', k) == i), 99))
 MAIN = obj(gid('group', '#main'), 'PBXGroup', children=top + [PRODUCTS], sourceTree='<group>')
 
@@ -173,6 +180,8 @@ def target_settings(t):
     if t['type'] == 'app':
         s.update({'ASSETCATALOG_COMPILER_APPICON_NAME': 'AppIcon', 'ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME': 'AccentColor',
                   'LD_RUNPATH_SEARCH_PATHS': ['$(inherited)', '@executable_path/Frameworks']})
+        if t.get('fw'):
+            s['OTHER_LDFLAGS'] = ['$(inherited)', '-lc++']
     else:
         s.update({'SKIP_INSTALL': 'YES', 'APPLICATION_EXTENSION_API_ONLY': 'YES',
                   'LD_RUNPATH_SEARCH_PATHS': ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']})
@@ -187,7 +196,9 @@ for t in TARGETS:
     src = obj(gid('phase', n, 'sources'), 'PBXSourcesBuildPhase', buildActionMask='2147483647',
               files=[obj(gid('bf', n, f), 'PBXBuildFile', fileRef=files[f], _comment=os.path.basename(f) + ' in Sources') for f in swift_files(t['srcs'])],
               runOnlyForDeploymentPostprocessing='0')
-    fw = obj(gid('phase', n, 'frameworks'), 'PBXFrameworksBuildPhase', buildActionMask='2147483647', files=[], runOnlyForDeploymentPostprocessing='0')
+    fw = obj(gid('phase', n, 'frameworks'), 'PBXFrameworksBuildPhase', buildActionMask='2147483647',
+             files=[obj(gid('bf', n, f), 'PBXBuildFile', fileRef=files[f], _comment=os.path.basename(f) + ' in Frameworks') for f in t.get('fw', [])],
+             runOnlyForDeploymentPostprocessing='0')
     res = obj(gid('phase', n, 'resources'), 'PBXResourcesBuildPhase', buildActionMask='2147483647',
               files=[obj(gid('bf', n, f), 'PBXBuildFile', fileRef=files[f], _comment=os.path.basename(f) + ' in Resources') for f in t['res']],
               runOnlyForDeploymentPostprocessing='0')

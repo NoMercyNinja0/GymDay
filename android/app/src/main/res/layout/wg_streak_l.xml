@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The Streak widget: the weeks in a row the goal was reached. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/s_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:padding="8dp" android:background="@drawable/wg_bg_streak_l">
+    <LinearLayout android:id="@+id/s_ring" android:layout_width="wrap_content" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+        <ImageView android:id="@+id/s_pic" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="visible" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/s_picd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="gone" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <TextView android:id="@+id/s_foot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="5dp" android:gravity="center"
+        android:textColor="#8F4A0B" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" />
+</LinearLayout>

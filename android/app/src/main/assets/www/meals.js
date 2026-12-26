@@ -28,31 +28,56 @@
     'முட்டை': 'egg', 'கோழி': 'chicken', 'சிக்கன்': 'chicken', 'மீன்': 'fish', 'வாழைப்பழம்': 'banana', 'காபி': 'coffee', 'டீ': 'tea', 'பால்': 'milk', 'பருப்பு': 'dal', 'கூட்டு': 'kootu',
     'பொரியல்': 'poriyal', 'வடை': 'vada', 'உப்புமா': 'upma', 'பூரி': 'puri', 'கப்': 'cup', 'கிண்ணம்': 'katori', 'மோர்': 'buttermilk', 'அரை': 'half' };
   // the typed text -> one line per food: "2 rotis", "1 katori dal", "rice 1 cup"
-  function splitMeal(text) {
+  function splitMeal(text, hard) {          // 1.45: hard = only commas, new lines, + and &; "and" and "with" are for Food.typedParts, which knows the foods
     let t = String(text || '');
     const V = window.Voice;
     if (V && V.tokens && /[ऀ-ॿ஀-௿]/.test(t)) t = t.split(/\s*[,،;\n]\s*|\s+(?:और|மற்றும்)\s+/).map(part => V.tokens(part).map(x => (x.num ? String(x.v) : WORDS[x.w] || x.w)).join(' ')).join(', ');
-    return t.split(/\s*[,;\n]+\s*|\s+(?:and|aur|plus|&)\s+|\s*\+\s*/i).map(s => s.replace(/^(i (had|ate)|ate|had)\s+/i, '').trim()).filter(s => s.length > 1).slice(0, 12);
+    return t.split(hard ? /\s*[,;\n]+\s*|\s+(?:plus|&)\s+|\s*\+\s*/i : /\s*[,;\n]+\s*|\s+(?:and|aur|plus|&)\s+|\s*\+\s*/i).map(s => s.replace(/^(i (had|ate)|ate|had)\s+/i, '').trim()).filter(s => s.length > 1).slice(0, 12);
   }
   let typed = null;     // { text, meal }
   function typeSheet() {
     const o = typed, V = window.Voice;
-    A.openSheet(`<h2>Type what you ate</h2>${chips('mlTypeMeal', o.meal)}
+    const ai = !!(window.Read && window.Read.can());          // 1.47: the AI reads what was typed or said; without it, the food list is searched as before
+    A.openSheet(`<h2>Type what you ate</h2>${chips('mlTypeMeal', o.meal)}${window.__calm === false ? `<div class="kc-meals mt8" role="group" aria-label="Where"><button class="chip ${o.out ? '' : 'on'}" data-act="mlTypeOut" data-v="">🏠 At home</button><button class="chip ${o.out ? 'on' : ''}" data-act="mlTypeOut" data-v="1">🍽 Eaten out</button></div>` : ''}
       <div class="row ml-type mt8"><textarea class="input grow" id="mlTypeIn" rows="3" placeholder="2 rotis, 1 katori dal, rice 1 cup, curd" autocapitalize="off">${esc(o.text || '')}</textarea>${V ? V.micFor('mlTypeIn') : ''}</div>
-      <p class="xs dim mt4">Separate foods with commas. Amounts help: 2 rotis, 1 katori, 1 cup, half plate, 150 g. ${V && V.can() ? 'The 🎤 understands English, Hindi and Tamil.' : ''}</p>
+      <p class="xs dim mt4">${ai ? 'Say it your way. Amounts make it exact: 2 rotis, 1 katori, 150 g, half a plate. Say how it was made if you know: with ghee, no sugar, from the canteen.' : window.__calm !== false ? 'Separate foods with commas, “and” or “with”. Amounts help: 2 rotis, 1 katori, 100 ml, half plate, 150 g, large.' : 'Separate foods with commas. Amounts help: 2 rotis, 1 katori, 1 cup, half plate, 150 g.'} ${V && V.can() ? 'The 🎤 understands English, Hindi and Tamil.' : ''}</p>
       <div class="row mt8 ml-ex" style="gap:6px;flex-wrap:wrap">${['2 idli, 1 katori sambar, filter coffee', '3 rotis, dal tadka, aloo sabzi, curd', '1 plate chicken biryani, raita'].map(x => `<button class="chip" data-act="mlTypeEx" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-      <div class="row mt16"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="mlTypeGo">Work it out</button></div>`,
+      ${ai ? '<p class="xs dim mt8" id="mlTypeAi">What you type is sent to the AI service set up for your account, only to be read.</p>' : ''}
+      <div class="row mt16"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="mlTypeGo">${ai ? 'Read my meal' : 'Find these foods'}</button></div>`,
       s => { const i = s.querySelector('#mlTypeIn'); i.addEventListener('input', () => { if (typed) typed.text = i.value; }); if (!o.text) setTimeout(() => i.focus(), 250); }, () => { });
   }
+  // 1.71.2: said, it goes straight on: Send reads the meal, with no second tap
+  window.VoiceOn = window.VoiceOn || {};
+  window.VoiceOn.mlTypeIn = {
+    label: 'Send', busy: 'Reading your meal…', can: () => !!(typed && window.Read && window.Read.can()),
+    go: (text, heard) => { const o = typed; if (!o) return false; const i = $('#mlTypeIn'), t = String(i ? i.value : o.text || '').trim(), all = (t ? t + ', ' : '') + text; typed = null; if (A.draftDone) A.draftDone(); window.Read.text(all, { meal: o.meal, said: 1, heard: t ? '' : heard }); }
+  };
   ACT.kcType = el => { typed = { text: '', meal: (el && el.dataset && el.dataset.meal) || (F() && F().mealFor ? F().mealFor() : mealNow()) }; typeSheet(); };
   ACT.mlTypeMeal = el => pick(el, 'meal', typed);
+  ACT.mlTypeOut = el => { if (!typed) return; typed.out = !!el.dataset.v; el.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); };      // 1.45
   ACT.mlTypeEx = el => { const i = $('#mlTypeIn'); if (i && typed) { i.value = typed.text = el.dataset.v; i.focus(); } };
   ACT.mlTypeGo = () => {
     const o = typed; if (!o) return; const i = $('#mlTypeIn'); if (i) o.text = i.value;
     const lines = splitMeal(o.text); if (!lines.length) { toast('Type what you ate first'); return; }
     typed = null;
-    C().linesSheet({ items: lines.map(name => ({ name })), meal: o.meal, note: 'Each food was matched to the food list with the amount you typed (or its usual portion). Tap “Check this” where it guessed.' });
+    if (window.Read && window.Read.can()) { window.Read.text(o.text, { meal: o.meal }); return; }          // 1.47
+    byList(o.text, o.meal, !!o.out);
   };
+  // 1.51: what is typed on the Add food sheet goes the same way
+  function typedGo(text, meal, out) {
+    if (!splitMeal(text).length) { toast('Type what you ate first'); return false; }
+    if (window.Read && window.Read.can()) { window.Read.text(text, { meal }); return true; }
+    byList(text, meal, !!out); return true;
+  }
+  // the older way, and the way without a signal or an account: each typed food is matched to the food list
+  function byList(text, meal, out) {
+    const o = { text: String(text || ''), meal, out: !!out }, lines = splitMeal(o.text); if (!lines.length) return;
+    const go = ls => C().linesSheet({ items: ls.map(name => ({ name })), meal: o.meal, out: !!o.out, note: 'Each food was matched to the food list with the amount you typed (or its usual portion). Tap “Check this” where it guessed.' + (o.out ? ' Eaten out: restaurant versions and sizes.' : '') });
+    // 1.45 (72): "podi dosa with 100 ml sambar" is two foods, each with its own amount (Food.typedParts)
+    const F0 = F();
+    if (window.__calm !== false && F0 && F0.typedParts && F0.loadDb) { const hard = splitMeal(o.text, true); F0.loadDb().then(() => go(hard.flatMap(l => F0.typedParts(l)).filter(s => s.length > 1).slice(0, 16)), () => go(lines)); return; }
+    go(lines);
+  }
 
   // =====================================================================================================
   // Thali
@@ -232,5 +257,5 @@
     C().linesSheet({ items: P.meals[m].map(([fid, n, q, u, g]) => ({ name: `${n}, ${qText(q, u)}`, fid, g: Math.round(q * g) })), meal: m, title: `${nm} (your plan)`, note: 'From your plan. Change anything you ate differently, then save.',
       saved: () => { P.done = [...new Set([...(P.done || []), m])]; S.save(true); } });
   };
-  window.Meals = { splitMeal, THALI, OPTS, makePlan, card, sized, sum, qText, WORDS };
+  window.Meals = { typed: typedGo, byList, splitMeal, THALI, OPTS, makePlan, card, sized, sum, qText, WORDS };
 })();

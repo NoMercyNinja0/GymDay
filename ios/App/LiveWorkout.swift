@@ -27,6 +27,13 @@ final class LiveWorkout {
         current = try? Activity<WorkoutAttributes>.request(attributes: WorkoutAttributes(name: "GymDay"), content: content, pushType: nil)
     }
 
+    /// 1.60: the card drawn again with the same numbers (GymDay's theme changed, so its colours do).
+    func redraw() {
+        guard let a = activity else { return }
+        let content = ActivityContent(state: a.content.state, staleDate: nil)
+        Task { await a.update(content) }
+    }
+
     /// After Finish: the card says the workout was saved, and goes after a while.
     func saved(title: String, text: String) {
         guard let a = activity else { return }

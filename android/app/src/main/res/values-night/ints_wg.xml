@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<resources>
+    <integer name="wg_if_light">2</integer>
+    <integer name="wg_if_dark">0</integer>
+</resources>

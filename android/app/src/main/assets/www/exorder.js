@@ -73,7 +73,12 @@
     const n = dg.n, f = dg.from, h = dg.hs[f];
     const lo = dg.tops[0] - dg.tops[f], hi = dg.tops[n - 1] + dg.hs[n - 1] - h - dg.tops[f];
     const dy = Math.max(lo, Math.min(hi, (dg.y + window.scrollY) - (dg.yl + dg.sy0)));
-    dg.dy = dy; dg.card.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0) scale(1.02)`;
+    // 1.61: the carried exercise leans the way it moves, more the faster it goes, and straightens as it slows (not with Reduce motion)
+    const now = performance.now(), v = dg.vt ? (dy - dg.vy) / Math.max(8, now - dg.vt) : 0;          // px a ms
+    dg.vy = dy; dg.vt = now;
+    const lean = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.max(-5, Math.min(5, v * 8));
+    dg.tilt = (dg.tilt || 0) * 0.78 + lean * 0.22;
+    dg.dy = dy; dg.card.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0) scale(1.02)${Math.abs(dg.tilt) > 0.05 ? ` rotate(${dg.tilt.toFixed(2)}deg)` : ''}`;
     // an exercise it is carried over makes room once the carried one's edge passes its middle
     const top = dg.tops[f] + dy, bot = top + h; let to = f;
     for (let j = 0; j < n; j++) {

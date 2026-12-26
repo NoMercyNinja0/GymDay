@@ -16,7 +16,7 @@
   const g1 = v => String(r1(v));
   const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const dayStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
-  const clock = ts => { const d = new Date(ts); let h = d.getHours(); const m = d.getMinutes(), ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return `${h}:${m < 10 ? '0' : ''}${m} ${ap}`; };
+  const clock = ts => A.fmtClock(ts, 12);          // 1.42: the phone's way (12 or 24 hours); this place's own (12) off a phone
   const hhmm = ts => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const fmtMin = m => { m = Math.round(m); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
   const undoToast = (m, f) => (window.Motion && window.Motion.undoToast ? window.Motion.undoToast(m, f) : toast(m));
@@ -48,7 +48,7 @@
   const wOn = () => !window.Watch || window.Watch.on();          // 1.33: off = no watch (watch.js)
   let mv = null;     // { step: 'list' | 'form', q, g, id (when changing one), aid, name, t, mins, how, e, ti, k, kc, kk, shot, pics, busy, err, watch }
   const groupsHtml = g => `<div class="chips mv-groups">${SD.groups.map(([id, name, ic]) => `<button class="chip ${g === id ? 'on' : ''}" data-act="mvGroup" data-g="${id}">${ic} ${esc(name)}</button>`).join('')}</div>`;
-  function perHour(sp) { const kg = kgNow(Date.now()) || 70; return Math.round(sp.a[1] * kg / 10) * 10; }
+  function perHour(sp) { const kg = kgNow(Date.now()) || 70; return Math.round((C.estKcal ? C.estKcal(sp.a[1], sp.id, 60, Date.now()) : sp.a[1] * kg) / 10) * 10; }      // 1.46: under 19, the youth way
   function listItems(q, g) {
     const words = fold(q).split(' ').filter(Boolean);
     // every word typed starts a word of the name or its other names ("hu tu tu" is kabaddi, "swim" is swimming)
@@ -58,13 +58,13 @@
       <div class="list-item tap" data-act="mvPick" data-id="other"><span class="mv-ic">🏅</span><div class="grow"><div class="small" style="font-weight:600">Another sport or activity</div></div><span class="chev">›</span></div>`;
     return rows.map(x => `<div class="list-item tap" data-act="mvPick" data-id="${x.id}"><span class="mv-ic">${x.ic}</span><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(x.name)}</div><div class="xs muted">about ${n0(perHour(x))} kcal an hour at a moderate effort</div></div><span class="chev">›</span></div>`).join('');
   }
-  const showSel = () => `<div class="row mt12 act-show"><div class="grow xs muted">Show my activities</div><select class="input" data-bind="actShow" aria-label="Show my activities">${[['cal', 'On the Food tab only'], ['hist', 'Also in History'], ['goal', 'History + weekly goal']].map(([v, l]) => `<option value="${v}" ${(st().actShow || 'cal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  const showSel = () => `<div class="row mt12 act-show"><div class="grow xs muted">Show my activities</div><select class="input" data-bind="actShow" aria-label="Show my activities">${[['cal', 'On the Food tab only'], ['hist', 'Also in Progress'], ['goal', 'Progress + weekly goal']].map(([v, l]) => `<option value="${v}" ${(st().actShow || 'cal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
   function listSheet() {
     const o = mv;
     A.openSheet(`<h2>Add an activity</h2><p class="xs muted">${esc(dayText(o.day))}. Pick what you did: you can type its calories${wOn() ? ', add a photo of your watch' : ''}, or say how long and how hard.</p>
       <div class="search mt8"><span class="ic">⌕</span><input class="input" id="mvQ" placeholder="Search: cricket, walk, kabaddi, yoga…" value="${esc(o.q || '')}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
       ${groupsHtml(o.q ? '' : o.g)}<div id="mvList" class="mt8">${listItems(o.q, o.g)}</div>
-      ${showSel()}<p class="xs dim mt8">How much energy each one takes is from the 2024 Adult Compendium of Physical Activities.</p>`, null, () => { if (mv === o) mv = null; });
+      ${showSel()}<p class="xs dim mt8">How much energy each one takes is from the 2024 Adult Compendium of Physical Activities${C.youthOf && C.youthOf(Date.now()) ? '; under 19 it is worked out the Youth Compendium’s way, from your own resting burn' : ''}.</p>`, null, () => { if (mv === o) mv = null; });
     mv = o;
   }
   function dayText(t0) { const t = dayStart(Date.now()), d = new Date(t0); return t0 === t ? 'Today' : t0 === dayStart(t - 3600000) ? 'Yesterday' : `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()]} ${d.getDate()} ${A.MONTHS_LONG[d.getMonth()]}`; }
@@ -104,25 +104,25 @@
   }
   function formHtml(o) {
     const sp = BY.get(o.aid) || BY.get('other'), d = dayInfo(o.day), chip = (act, v, on, label, extra) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}" data-v="${v}"${extra || ''}>${label}</button>`;
-    let h = `${o.aid === 'other' ? `<div class="field mt8"><label class="lbl" for="mvName">What was it?</label><input class="input" id="mvName" maxlength="40" placeholder="For example: kite flying, tug of war" value="${esc(o.name || '')}"></div>` : ''}
-      <div class="row mt8" style="gap:10px"><div class="field grow"><label class="lbl" for="mvAt">Started at</label><input class="input" id="mvAt" type="time" value="${hhmm(o.t)}"></div>
-        <div class="field grow"><label class="lbl" for="mvMins">How long (minutes)</label><input class="input" id="mvMins" type="number" inputmode="numeric" min="1" max="720" value="${o.mins || ''}" placeholder="60"></div></div>
+    let h = `${o.aid === 'other' ? `<div class="mt8">${A.fl({ id: 'mvName', label: 'What was it?', value: o.name || '', ph: 'For example: kite flying, tug of war', attrs: 'maxlength="40" autocomplete="off"' })}</div>` : ''}
+      <div class="row fl-row mt8"><div class="grow">${A.fl({ id: 'mvAt', label: 'Started at', kind: 'time', value: hhmm(o.t) })}</div>
+        <div class="grow">${A.fl({ id: 'mvMins', label: 'How long', kind: 'num', mode: 'numeric', value: o.mins || '', ph: '60', suffix: 'min', attrs: 'min="1" max="720"' })}</div></div>
       <div class="chips">${[15, 30, 45, 60, 90, 120].map(m => chip('mvMinsSet', m, +o.mins === m, m < 60 ? `${m} min` : m === 60 ? '1 h' : `${g1(m / 60)} h`)).join('')}</div>
       <div class="kc-sec mt12">The calories</div>
-      <div class="seg mv-how">${chip('mvHow', 'est', o.how === 'est', 'Work it out')}${chip('mvHow', 'typed', o.how === 'typed', 'Type them')}${wOn() || o.how === 'shot' ? chip('mvHow', 'shot', o.how === 'shot', '📷 Watch photo') : ''}</div>`;
+      <div class="seg mv-how">${chip('mvHow', 'est', o.how === 'est', 'Estimate them')}${chip('mvHow', 'typed', o.how === 'typed', 'Type them')}${wOn() || o.how === 'shot' ? chip('mvHow', 'shot', o.how === 'shot', '📷 Watch photo') : ''}</div>`;
     if (o.how === 'est') {
-      if (sp.kinds) h += `<div class="field mt8"><label class="lbl" for="mvKind">${o.aid === 'swimming' ? 'Stroke and speed' : o.aid === 'skipping' ? 'How fast' : 'Speed'}, if you know it</label><select class="input" id="mvKind"><option value="-1">Not sure: go by how hard and how tired</option>${sp.kinds.map((k, i) => `<option value="${i}" ${o.k === i ? 'selected' : ''}>${esc(k[0])}</option>`).join('')}</select></div>`;
+      if (sp.kinds) h += `<div class="mt8">${A.fl({ id: 'mvKind', label: `${o.aid === 'swimming' ? 'Stroke and speed' : o.aid === 'skipping' ? 'How fast' : 'Speed'}, if you know it`, kind: 'select', options: `<option value="-1">Not sure: go by how hard and how tired</option>${sp.kinds.map((k, i) => `<option value="${i}" ${o.k === i ? 'selected' : ''}>${esc(k[0])}</option>`).join('')}` })}</div>`;
       if (!(sp.kinds && o.k >= 0)) h += `<div class="small mt8" style="font-weight:600">How hard did you play?</div><div class="chips mt4">${EFF.map((x, i) => chip('mvEff', i, o.e === i, x[0])).join('')}</div><div class="xs dim">${esc(EFF[o.e][1])}</div>
         <div class="small mt8" style="font-weight:600">How tired do you feel now?</div><div class="chips mt4">${TIRED.map((x, i) => chip('mvTired', i, o.ti === i, x[0])).join('')}</div>`;
       else h += `<p class="xs muted mt4">Your speed decides it.</p>`;
     } else if (o.how === 'typed') {
-      h += `<div class="field mt8"><label class="lbl" for="mvKc">Calories it burnt (kcal)</label><input class="input" id="mvKc" type="number" inputmode="numeric" min="1" max="5000" value="${o.kc || ''}" placeholder="${wOn() ? 'From your watch, app or the machine' : 'From your app or the machine'}"></div>
+      h += `<div class="mt8">${A.fl({ id: 'mvKc', label: 'Calories it burnt', kind: 'num', mode: 'numeric', value: o.kc || '', suffix: 'kcal', ph: wOn() ? 'From your watch, app or the machine' : 'From your app or the machine', attrs: 'min="1" max="5000"' })}</div>
         <div class="small" style="font-weight:600">That number is</div><div class="chips mt4">${chip('mvKk', 'total', o.kk === 'total', 'Total calories')}${chip('mvKk', 'active', o.kk === 'active', 'Active calories')}${chip('mvKk', '', !o.kk, 'Not sure')}</div>
         <p class="xs dim">Watches show "active" calories without what your body burns at rest, and "total" with it. Not sure counts it as total, so nothing is counted twice.</p>`;
     } else {
       const F = window.Food, n = (o.pics || []).length;
       if (n && F && F.photoStrip) h += F.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'mvPicDel', add: o.busy ? '' : 'mvShotMore', addText: 'Add a screenshot' });
-      if (o.busy) h += `<div class="kc-ai"><span class="kc-spin"></span> Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…</div>`;
+      if (o.busy) h += `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`)}</div>`;
       else if (o.err) h += `<p class="small mt8">${esc(o.err)}</p><div class="row mt8" style="gap:8px"><button class="btn grow" data-act="mvHow" data-v="typed">Type it instead</button><button class="btn primary grow" data-act="mvShotAgain">Try again</button></div>`;
       else if (o.shot) h += `<div class="mt8">${C.wkNumbers ? C.wkNumbers(o.shot) : ''}</div>`;
       else h += `<button class="btn block mt8" data-act="mvShots">📷 Choose screenshots of the activity</button><p class="xs dim mt4">The summary screen of your watch's app for this activity: its calories, time and heart rate are read for you (up to 10 screenshots).</p>`;
@@ -131,7 +131,7 @@
       <p class="xs dim">This day's Burnt is your watch's total${d.cut != null ? ` up to ${clock(d.cut)}` : ''}, which already has whatever it recorded.</p></div>`;
     h += `<div id="mvRes" class="mt12">${resultHtml(o)}</div>
       <details class="kc-more-d mt8"><summary>Where the numbers come from</summary><p class="xs muted mt8">${esc(sp.src)}${sp.given.some(v => !v) && sp.id !== 'other' ? '. Values not given there are worked out from the others: easy is about a quarter less than moderate, hard about a third more, all out a sixth more than hard.' : ''}</p>
-        <p class="xs muted mt8">METs (metabolic equivalents) are from the 2024 Adult Compendium of Physical Activities: 1 MET is about the energy of sitting still, roughly 1 kcal per kg of body weight an hour. How hard you played counts twice as much as how tired you feel. An estimate like this can easily be off by a fifth; your watch's number, when you have one, is closer.</p></details>
+        <p class="xs muted mt8">METs (metabolic equivalents) are from the 2024 Adult Compendium of Physical Activities: 1 MET is about the energy of sitting still, roughly 1 kcal per kg of body weight an hour. How hard you played counts twice as much as how tired you feel. An estimate like this can easily be off by a fifth; your watch's number, when you have one, is closer.</p>${srcRows('burn')}</details>
       <div class="row mt16" style="gap:8px">${o.id ? `<button class="btn danger" data-act="mvDel">Delete</button>` : `<button class="btn" data-act="mvBack">‹ Back</button>`}<button class="btn primary grow" data-act="mvSave">${o.id ? 'Save' : 'Add it'}</button></div>`;
     return h;
   }
@@ -216,9 +216,11 @@
   ACT.mvSave = () => {
     const o = mv; if (!o) return;
     const x = entryOf(o), d = dayInfo(o.day);
-    if (o.aid === 'other' && !x.name) { toast('Type what it was'); return; }
-    if (!(x.mins >= 1 && x.mins <= 720)) { toast('Type how long it was, in minutes'); return; }
-    if (o.how === 'typed' && !(x.kc >= 1 && x.kc <= 5000)) { toast("That calorie number doesn't look right"); return; }
+    { const bad = [];
+      if (o.aid === 'other' && !x.name) bad.push(['mvName', 'Type what it was.']);
+      if (!(x.mins >= 1 && x.mins <= 720)) bad.push(['mvMins', 'Type how long it was, in minutes.']);
+      if (o.how === 'typed' && !(x.kc >= 1 && x.kc <= 5000)) bad.push(['mvKc', x.kc > 0 ? "That calorie number doesn't look right." : 'Type the calories it burnt.']);
+      if (bad.length) { A.fieldErrs(bad); return; } }
     if (o.how === 'shot' && !(x.shot && x.shot.kcal > 0)) { toast('Add a screenshot first, or type the calories'); return; }
     if (d.onWatch && x.watch == null && !isAfter(d, x.t)) { toast('Say whether your watch was on'); return; }
     if (!(x.t >= o.day && x.t < o.day + 86400000 + 3600000)) x.t = o.day + 12 * 3600000;

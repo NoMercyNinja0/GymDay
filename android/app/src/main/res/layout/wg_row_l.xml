@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The GymDay widget one row high: the ring, two lines and the one button. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/g_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:paddingStart="8dp" android:paddingEnd="10dp" android:background="@drawable/wg_bg_day_l">
+    <ImageView android:id="@+id/g_ring" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="visible" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/g_ringd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="gone" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/g_s1" android:layout_width="0dp" android:layout_height="wrap_content" android:textColor="#0B1B3A" android:textSize="15sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_weight="1" />
+            <Chronometer android:id="@+id/g_timer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp"
+                android:textColor="#0B5FC2" android:textSize="15sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:includeFontPadding="false" android:visibility="gone" />
+        </LinearLayout>
+        <TextView android:id="@+id/g_s2" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#51617F" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="3dp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/g_start" android:layout_width="wrap_content" android:layout_height="48dp" android:orientation="horizontal" android:gravity="center"
+                android:paddingStart="16dp" android:paddingEnd="19dp" android:background="@drawable/wg_btn48_l" android:layout_marginStart="8dp">
+                <ImageView android:id="@+id/g_starti" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_wg_play" android:tint="#03101E" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/g_startt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Start" android:textColor="#03101E" android:textSize="14sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="7dp" />
+            </LinearLayout>
+</LinearLayout>

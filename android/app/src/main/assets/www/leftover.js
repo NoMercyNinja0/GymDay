@@ -21,8 +21,8 @@
     const out = [];
     for (const e of entriesOf(t0, meal)) {
       if (e.src === 'left' || e.sp || e.pin || !(num(e.kcal) > 0)) continue;           // supplements and scoops aren't left on a plate
-      if (Array.isArray(e.items) && e.items.length) e.items.forEach((x, i) => { if (num(x.kcal) > 0) out.push({ of: e.id, item: i, name: String(x.name || 'Food'), g: num(x.g), kcal: num(x.kcal), p: num(x.p), c: num(x.c), f: num(x.f), fib: num(x.fib), fid: x.fid || x.mfid || '', mg: x.fid ? 0 : num(x.mg) }); });
-      else out.push({ of: e.id, item: null, name: String(e.name || 'Food'), g: num(e.g), kcal: num(e.kcal), p: num(e.p), c: num(e.c), f: num(e.f), fib: num(e.fib), fid: e.fid || e.mfid || '', mg: e.fid ? 0 : num(e.mg) });
+      if (Array.isArray(e.items) && e.items.length) e.items.forEach((x, i) => { if (num(x.kcal) > 0) out.push({ of: e.id, item: i, name: String(x.name || 'Food'), g: num(x.g), kcal: num(x.kcal), p: num(x.p), c: num(x.c), f: num(x.f), fib: num(x.fib), fid: x.fid || x.mfid || '', mg: x.fid ? 0 : num(x.mg), hx: Array.isArray(x.hx) ? x.hx : null }); });
+      else out.push({ of: e.id, item: null, name: String(e.name || 'Food'), g: num(e.g), kcal: num(e.kcal), p: num(e.p), c: num(e.c), f: num(e.f), fib: num(e.fib), fid: e.fid || e.mfid || '', mg: e.fid ? 0 : num(e.mg), hx: Array.isArray(e.hx) ? e.hx : null });
     }
     return out;
   }
@@ -54,7 +54,7 @@
     A.openSheet(`<h2>Leftovers · ${esc(mealName(o.meal))}</h2>
       <button class="btn block" data-act="lvPhoto" ${o.busy ? 'disabled' : ''}>📷 Photo of what's left</button>
       <p class="xs dim mt4">${before ? `The AI compares it with the meal's photo${before > 1 ? 's' : ''}` : 'The AI looks at what is on the plate'} and the foods below.</p>
-      ${strip}${o.busy ? '<div class="kc-ai"><span class="kc-spin"></span> Reading what is left…</div>' : ''}${o.err ? `<p class="small mt8">${esc(o.err)}</p>` : ''}${o.note ? `<p class="xs dim mt8">What the AI saw: ${esc(o.note)}</p>` : ''}
+      ${strip}${o.busy ? `<div class="kc-ai">${A.aiWait('Reading what is left…')}</div>` : ''}${o.err ? `<p class="small mt8">${esc(o.err)}</p>` : ''}${o.note ? `<p class="xs dim mt8">What the AI saw: ${esc(o.note)}</p>` : ''}
       <div class="kc-sec">What's left of each food</div><div id="lvRows">${o.lines.map(row).join('')}</div>
       ${anyG ? `<div class="kc-sec">Or weigh all of it together</div><div class="row" style="gap:8px;align-items:center"><input class="input grow" id="lvTotal" type="number" inputmode="decimal" min="0" step="any" value="${esc(o.total)}" placeholder="All the leftovers, in grams"><span class="xs muted">g</span></div>
         <p class="xs dim mt4">Split between the foods ${o.by === 'photo' ? 'by what the photo shows' : 'by how much of each was served'}.</p>` : ''}
@@ -134,6 +134,7 @@
       const p = { of: l.of, item: l.item, name: l.name.slice(0, 60), share: Math.round(s * 1000) / 1000 };
       if (l.g > 0) p.g = Math.round(l.g * s); if (l.fid) p.fid = l.fid;
       if (!(l.g > 0) && l.mg > 0) p.g = Math.round(l.mg * s);      // v1.14: a food matched by its name: the grams its calories make
+      if (!l.fid && l.hx && window.__v163 !== false) p.hx = l.hx.slice(0, 3);          // 1.63: a food the AI read: its own numbers come off the same way
       for (const k of KEYS) p[k] = r1(l[k] * s);
       return p;
     });

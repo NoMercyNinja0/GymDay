@@ -19,7 +19,12 @@ public class ActionReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         try {
             String a = i == null ? null : i.getAction();
-            if (a == null || !a.startsWith(WorkoutNotifier.ACT)) return;
+            if (a == null) return;
+            if (WLog.ACT_ADD.equals(a) || WLog.ACT_UNDO.equals(a)) {          // 1.66: + on a widget or a notification: a food, a meal or a supplement in one tap
+                logged(c, i, WLog.ACT_ADD.equals(a));
+                return;
+            }
+            if (!a.startsWith(WorkoutNotifier.ACT)) return;
             String what = a.substring(WorkoutNotifier.ACT.length());
             if (!known(what)) return;
             MainActivity m = MainActivity.live();
@@ -27,5 +32,17 @@ public class ActionReceiver extends BroadcastReceiver {
             WorkoutNotifier.openOnly(c);
         } catch (Throwable ignored) {
         }
+    }
+
+    /** Keeps the tap (or takes the last one back), shows it on the widgets at once, and hands it to the page if that is running. */
+    static void logged(Context c, Intent i, boolean add) throws Exception {
+        long now = System.currentTimeMillis();
+        if (add) WLog.add(c, new org.json.JSONObject(i.getStringExtra("sug")), i.getStringExtra("meal"), now);
+        else WLog.undo(c, now);
+        int note = i.getIntExtra("note", 0);
+        if (note > 0) c.getSystemService(android.app.NotificationManager.class).cancel(note);          // the button was on a notification: it is done with
+        WStyle.refreshAll(c);
+        MainActivity m = MainActivity.live();
+        if (m != null) m.logs();
     }
 }

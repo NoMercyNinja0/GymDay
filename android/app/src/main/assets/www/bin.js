@@ -28,7 +28,7 @@
   };
   const parse = b => { try { return JSON.parse(b.j); } catch (e) { return null; } };
   const idOf = b => b.k + '@' + b.at;
-  const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} day${Math.round(m / 1440) === 1 ? '' : 's'} ago`; };
+  const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : A.agoDays(Math.max(1, A.daysAgo(t))); };          // 1.65.2: by the dates
   const left = t => { const d = Math.max(0, Math.ceil((t + S.bin.DAYS * 86400000 - Date.now()) / 86400000)); return d <= 1 ? 'goes tomorrow' : `kept ${d} more days`; };
   function items() {
     return S.bin.list().map(b => { const r = parse(b), K = KINDS[b.k.slice(0, 2)]; return r && K ? { b, r, K, id: idOf(b) } : null; }).filter(Boolean).sort((x, y) => y.b.at - x.b.at);

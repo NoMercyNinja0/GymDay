@@ -24,7 +24,10 @@
   }
   const at = it => { if (!on()) return false; const a = D.active; return !!a && A.top().name === 'session' && a.items[current()] === it; };
   // the next exercise still to do after this one (going round once), or -1
-  function nextAfter(a, i) { for (let k = 1; k <= a.items.length; k++) { const j = (i + k) % a.items.length, it = a.items[j]; if (j !== i && !it.fin && !it.skipped && S.getEx(it.ex)) return j; } return -1; }
+  function nextAfter(a, i) {
+    if (A.nextIdx) return A.nextIdx(a, i);          // 1.49: the exercise picked to come next, if any
+    for (let k = 1; k <= a.items.length; k++) { const j = (i + k) % a.items.length, it = a.items[j]; if (j !== i && !it.fin && !it.skipped && S.getEx(it.ex)) return j; } return -1;
+  }
   const nameOf = it => { const ex = S.getEx(it.ex); return ex ? ex.name : 'Exercise'; };
 
   function pagerHtml(a, i) {
@@ -35,15 +38,17 @@
   }
   function footHtml(a, i) {
     const it = a.items[i], nx = nextAfter(a, i), nxName = nx >= 0 ? esc(nameOf(a.items[nx])) : '';
+    const up = !it.fin && !it.skipped && A.upNextRow ? A.upNextRow(a, i) : '';          // 1.49: Up next · Change
     const toNext = nx >= 0 ? `<button class="btn primary block fx-cta" data-act="fxTo" data-i="${nx}">Next: ${nxName} ›</button>` : `<button class="btn primary block fx-cta" data-act="finish">Finish workout ✓</button>`;
     let h;
-    if (it.skipped || !S.getEx(it.ex) || it.fin) h = toNext;
-    else if (it.run) h = `<button class="btn primary block fx-cta" data-act="fxDone" data-i="${i}">Done ✓${nxName ? `<span class="fx-nx">next: ${nxName}</span>` : ''}</button>`;
+    if (it.skipped || !S.getEx(it.ex) || it.fin) h = toNext + (nx >= 0 && A.nextIdx && window.__calm !== false && D.active.items.filter((x, k) => k !== i && !x.fin && !x.skipped && !x.run && S.getEx(x.ex)).length > 1 ? `<button class="btn ghost block fx-skip" data-act="pickNext" data-i="${i}">Pick another exercise</button>` : '');
+    else if (it.run) h = `<button class="btn primary block fx-cta" data-act="fxDone" data-i="${i}">Done ✓${nxName && !up ? `<span class="fx-nx">next: ${nxName}</span>` : ''}</button>`;
     else h = `<button class="btn primary block fx-cta" data-act="sxStart" data-i="${i}">▶ ${it.ms ? 'Resume' : 'Start'} this exercise</button><button class="btn ghost block fx-skip" data-act="fxDone" data-i="${i}">Done without timing it ✓</button>`;
-    return `<div class="fx-foot" id="fxFoot">${h}<p class="xs dim fx-hint">Swipe left or right to change exercise</p></div>`;
+    return `<div class="fx-foot" id="fxFoot">${h}${up}<p class="xs dim fx-hint">Swipe left or right to change exercise</p></div>`;
   }
   function chrome() {
     const a = D.active, view = $('#view'); if (!view || A.top().name !== 'session') return;
+    if (window.Work166) { window.Work166.chrome(); return; }          // 1.66: the new look draws its own bar and foot
     const strip = view.querySelector('.session-strip');
     if (a && strip && !strip.querySelector('[data-act="focusToggle"]')) strip.insertAdjacentHTML('beforeend', `<button class="btn sm fx-tog" data-act="focusToggle" aria-pressed="${on()}">${on() ? '☰ List' : '◎ Focus'}</button>`);
     view.classList.toggle('focus-mode', !!a && on());
@@ -79,7 +84,7 @@
   let sw = null;
   document.addEventListener('pointerdown', e => {
     if (!on() || A.top().name !== 'session') return;
-    const card = e.target.closest && e.target.closest('.sx.fx, #fxPager, #fxFoot'); if (!card || e.target.closest('input, button, .set-row, .eff, .nxt, .tgt')) { sw = null; return; }
+    const card = e.target.closest && e.target.closest('.sx.fx, #fxPager, #fxFoot'); if (!card || e.target.closest('input, button, .set-row:not(.cur), .eff, .nxt, .tgt')) { sw = null; return; }
     sw = { id: e.pointerId, x: e.clientX, y: e.clientY };
   }, true);
   const swEnd = e => {
@@ -106,7 +111,7 @@
     if (s.eff === 2) return { w, r, why: 'two left in you is right where a set should be: the same again' };
     if (s.eff === 1) return { w, r: Math.max(1, r - 1), why: 'one left in you: same weight, a rep fewer is fine' };
     if (s.eff === 0) { const lw = Math.min(w - step, roundTo(w * 0.92, step)); return lw > 0 ? { w: lw, r, why: 'that was all out: a little lighter keeps your reps' } : { w, r: Math.max(1, r - 2), why: 'that was all out: fewer reps this time' }; }
-    return { w, r, why: 'the same again' + (window.SetX && D.settings.effort !== false ? ' (say how hard it was for a closer suggestion)' : '') };
+    return { w, r, why: 'the same again' + (window.SetX && D.settings.effort !== false && !window.Slim169 ? ' (say how hard it was for a closer suggestion)' : '') };          // (1.69: the question itself stands right above this line, setx.js)
   }
   function nextIdx(it, r) { for (let k = r + 1; k < it.sets.length; k++) { const x = it.sets[k]; if (x.done) return -1; if (x.kind === 'w' || x.kind === 'd') continue; return k; } return -1; }
   function under(it, s, i, r, edit) {

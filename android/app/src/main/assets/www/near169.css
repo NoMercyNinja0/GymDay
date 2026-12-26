@@ -1,0 +1,55 @@
+/* GymDay 1.69 · the pages around a workout, slimmer (near169.js). It comes after pages166.css; every rule needs html.r169, which the script sets. */
+
+/* ---------- the top: the name on one line where it fits, and one line under it ---------- */
+html.r169 #view .r9-top { gap: 4px; align-items: center; margin: 0 -4px 4px -8px; padding: 6px 0; min-height: 56px; } html.r169 #view .r9-top > .grow { padding: 0; min-width: 0; }
+html.r169 #view .r9-top .back, html.r169 #view .r9-top .n-ib { background: transparent; border: 0; box-shadow: none; } html.r169 #view .r9-top :is(.back, .n-ib):active { background: var(--n-raised); }
+html.r169 #view .r9-top h1 { font-size: calc(20px * var(--fsl)); line-height: 1.22; font-weight: 700; letter-spacing: -.2px; overflow-wrap: anywhere; } html.r169 #view .r9-top .sub { margin-top: 1px; font-size: calc(13px * var(--fs)); line-height: 1.38; }
+
+/* ---------- plain words in a row ---------- */
+.r9-words { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0; margin: 0 -4px 4px; } html.r169 #view .r9-w { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; min-width: 44px; padding: 0 8px; font-size: calc(14px * var(--fs)); font-weight: 600; }
+html.r169 #view .r9-w.on { color: var(--n-ink); background: var(--n-live); border-radius: 14px; } .r9-two { margin-bottom: 2px; } .r9-end { display: flex; justify-content: center; margin: 0 0 4px; }
+html.r169 #view .r9-go { min-height: 50px; margin: 2px 0 2px; border-radius: 16px; box-shadow: none; }
+
+/* ---------- an exercise: its picture, its name, last time ---------- */
+html.r169[data-look] #view .card.r9-list { padding: 3px 12px; border-radius: 20px; margin-bottom: 4px; }
+html.r169 #view .r9-row { display: flex; align-items: center; gap: 11px; min-height: 64px; padding: 8px 0; margin: 0; }
+html.r169 #view .r9-row .grow { min-width: 0; } html.r169 #view .r9-row .nm { font-size: calc(16px * var(--fs)); font-weight: 600; line-height: 1.3; color: var(--n-text); overflow-wrap: anywhere; } html.r169 #view .r9-row .n-m { margin: 0; font-size: calc(13px * var(--fs)); line-height: 1.38; color: var(--n-muted); }
+html.r169 #view .r9-row :is(.thumb, .thumb-ph) { width: 46px; height: 46px; border-radius: 13px; } .r9-x { color: var(--n-live); font-weight: 600; }
+html.r169 #view .r9-row .sore-ex { margin-top: 1px; line-height: 1.38; }
+html.r169 #view .r9-row .ck { width: 26px; height: 26px; margin-right: 1px; } html.r169 #view .r9-row.on .ck::before { width: 16px; height: 16px; }
+html.r169 #view .r9-row .pg-dots { margin-right: -10px; } html.r169 #view .day-row.r9-row > .grow { align-self: stretch; display: flex; flex-direction: column; justify-content: center; } html.r169 .kc-selh .btn.sm { min-width: 48px; }
+html.r169 #view .day-row.r9-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } html.r169 #view .day-row.r9-row .no { display: none; } html.r169 #view .day-row.r9-row.dragging { padding-left: 8px; padding-right: 8px; margin: 0 -8px; }
+html.r169 #view .r9-note { text-align: center; margin: 6px 4px 2px; }
+html.r169 #view .r9-bar .btn { min-height: 50px; border-radius: 16px; box-shadow: none; }
+
+/* ---------- the list of exercises ---------- */
+html.r169 #view .r9-lh .top { gap: 4px; align-items: center; margin: 0 -4px 2px -8px; padding: 6px 0; min-height: 56px; flex-wrap: nowrap; } html.r169 #view .r9-lh .top > .grow { padding: 0; min-width: 0; } html.r169 #view .r9-lh .back { background: transparent; border: 0; box-shadow: none; }
+html.r169 #view .r9-lh h1 { font-size: calc(20px * var(--fsl)); line-height: 1.22; font-weight: 700; letter-spacing: -.2px; } html.r169 #view .r9-lh .sub { margin-top: 1px; font-size: calc(13px * var(--fs)); line-height: 1.38; } html.r169 #view .r9-lh .pickbar .btn { min-height: 50px; border-radius: 16px; box-shadow: none; }
+html.r169 #view .r9-ls { margin-bottom: 8px; } html.r169 #view .r9-ls .input { min-height: 46px; height: 46px; border-radius: 15px; }
+html.r169 #view .r9-fl { flex-wrap: nowrap; gap: 6px; margin: 0 -4px 8px; padding: 0 4px 2px; } .r9-nw { white-space: nowrap; } html.r169 #view .r9-f { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; padding: 0 9px; border-radius: 15px; font-size: calc(14px * var(--fs)); font-weight: 600; white-space: nowrap; }
+.r9-opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .r9-opts .chip { min-height: 44px; padding: 0 15px; border-radius: 15px; } .r9-oh { margin: 16px 0 0; font-size: calc(14px * var(--fs)); font-weight: 600; color: var(--n-second); } .r9-back { justify-content: flex-start; }
+html.r169 #view .r9-lr .grid { display: block; margin: 0 0 8px; padding: 3px 12px; border-radius: 20px; background: var(--n-card); border: 1px solid var(--n-line); } html.r169 #view .r9-lr .r9-row { border-bottom: 1px solid var(--n-line); } html.r169 #view .r9-lr .r9-row:last-child { border-bottom: 0; }
+html.r169.waits #view .r9-er { content-visibility: auto; contain-intrinsic-size: auto 47px; } html.r169 #view .r9-er.have { opacity: 1; } html.r169 #view .r9-er.have :is(.thumb, .thumb-ph) { opacity: .5; } html.r169 #view .r9-er.have .nm { color: var(--n-second); }
+.r9-sw { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .r9-had { flex: none; font-size: calc(13px * var(--fs)); font-weight: 600; color: var(--n-muted); } .r9-fav { display: inline-flex; vertical-align: -.1em; color: var(--n-link); } .r9-fav .n-ic { fill: currentColor; }
+/* the last searches only while the box is being typed in */
+html.r169 #view .r9-lr .lib-rq { display: none; } html.r169 #view .r9-ls:focus-within ~ .r9-lr .lib-rq, html.r169 #view .r9-lr .lib-rq:is(:focus-within, :active) { display: flex; }
+
+/* ---------- Add food ---------- */
+html.r169 #sheet .r9-food .kc-ta-head h2 { font-size: calc(20px * var(--fsl)); }
+html.r169 #sheet .r9-food .kc-ta-when { min-height: 44px; margin-top: 2px; padding: 0 2px; border: 0; background: transparent; gap: 8px; font-size: calc(15px * var(--fs)); } html.r169 #sheet .r9-food .kc-ta-wc { color: var(--n-link); font-weight: 600; }
+html.r169 #sheet .r9-food .kc-tbox { margin-top: 4px; padding: 2px 4px 2px 14px; border-radius: 16px; border: 1px solid var(--n-line); background: var(--n-raised); box-shadow: none; } html.r169 #sheet .r9-food .kc-tr { align-items: center; }
+html.r169 #sheet .r9-food .kc-tbox .kc-tr textarea.input { min-height: 44px; padding: 11px 0; font-size: calc(16px * var(--fs)); line-height: 1.35; } html.r169 #sheet .r9-food .kc-tr .micbtn { width: 44px; height: 44px; min-height: 44px; background: transparent; border: 0; box-shadow: none; color: var(--n-live); }
+html.r169 #sheet .r9-food:not(.r9-typing) :is(.kc-tl, .kc-tai, .kc-tgo) { display: none; } html.r169 #sheet .r9-food:not(.r9-typing) .kc-tr textarea.input { white-space: nowrap; overflow: hidden; }
+html.r169 #sheet .r9-food.r9-typing .kc-tbox { padding: 10px 8px 8px 14px; border: 1.5px solid var(--n-live); } html.r169 #sheet .r9-food.r9-typing .kc-tbox .kc-tr textarea.input { min-height: 48px; padding: 0; } html.r169 #sheet .r9-food .kc-tgo { min-height: 48px; margin-top: 8px; border-radius: 15px; box-shadow: none; } html.r169 #sheet .r9-food .kc-tai { font-size: calc(13px * var(--fs)); color: var(--n-muted); }
+html.r169 #sheet .r9-food .kc-ways.kc-ways2, html.r169 #sheet .r9-food .kc-ways.kc-ways3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0; margin: 2px -6px 0; } html.r169 #sheet .r9-food .kc-ways3 { justify-content: flex-start; }
+html.r169 #sheet .r9-food .kc-way { flex: none; flex-direction: row; min-height: 44px; padding: 0 10px; gap: 7px; border: 0; background: transparent; box-shadow: none; color: var(--n-link); font-size: calc(14px * var(--fs)); font-weight: 600; } html.r169 #sheet .r9-food .kc-way .kc-ico { width: 21px; height: 21px; color: inherit; } html.r169 #sheet .r9-food .kc-way span { font-size: inherit; line-height: inherit; color: inherit; } html.r169 #sheet .r9-food .kc-way:active { background: var(--n-raised); }
+html.r169 #sheet .r9-food .kc-tabs { margin-top: 2px; } html.r169 #sheet .r9-food .kc-tabs .chip, html.r169 #sheet .r9-food .kc-tabs .chip.on { min-height: 44px; border-radius: 0; background: none; }
+html.r169[data-look] #sheet .r9-food .kc-tabs .chip.on { background: none; color: var(--n-text); box-shadow: inset 0 -2.5px 0 var(--n-live); }          /* a tab with its line under it, as it was before the new look's lit chips */
+/* a food had before: its star, two lines, its calories and +, in the middle of a row that ends where the line under it ends */
+html.r169 #sheet .r9-food .kc-row { align-items: center; min-height: 58px; margin: 0; padding: 6px 0; } html.r169 #sheet .r9-food .kc-row .kc-starb { width: 44px; margin: 0 -7px 0 -13px; }
+html.r169 #sheet .r9-food .kc-row .kc-plus { margin: 0 -3px 0 2px; border: 3px solid transparent; background-clip: padding-box; }
+
+/* ---------- the Library's top, and Today's three numbers on a phone narrower than the one they were drawn for ---------- */
+html.r169 #view .n-libacts { gap: 0; margin: 0 -8px 2px; justify-content: space-between; flex-wrap: wrap; } html.r169 #view .n-libacts .btn { flex: none; min-height: 44px; padding: 0 9px; gap: 6px; border: 0; background: transparent; box-shadow: none; color: var(--n-link); font-size: calc(14px * var(--fs)); font-weight: 600; white-space: nowrap; } html.r169 #view .n-libacts .btn:active { background: var(--n-raised); }
+html.r169 #view #libHead ~ .search .input { min-height: 46px; height: 46px; } html.r169 #view #libHead ~ .search { margin-bottom: 8px; }
+@media (max-width: 372px) { html.r169 .n-stat { padding-left: 11px; } html.r169 .n-st1 { gap: 6px; } html.r169 .n-stn { font-size: calc(18px * var(--fsl)); } html.r169 .n-stn.n-long { font-size: calc(16px * var(--fsl)); } }

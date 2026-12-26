@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<resources>
+    <!-- the phone maker's own corner for widgets -->
+    <dimen name="wg_radius">@android:dimen/system_app_widget_background_radius</dimen>
+</resources>

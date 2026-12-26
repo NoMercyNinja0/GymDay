@@ -1,4 +1,4 @@
-/* GymDay – heart rate and calories from the watch, read from Health Connect (Google Health) for the time of each workout,
+/* GymDay – heart rate and calories from the watch, read from Health Connect for the time of each workout,
    and (88, only when switched on, per phone) each finished workout written there as a strength-training session.
    On the phone the native side answers through window.Android.hc*; in a plain browser there is nothing to read
    (tests install a stand-in as window.__health). */
@@ -60,14 +60,14 @@
   function settingsCard() {
     if (!N || !wOn()) return '';
     const st = status();
-    const head = `<div class="card" id="hcCard"><h3>${window.SetKit ? window.SetKit.ic('watch', 16) : ''}Watch &amp; Google Health</h3>`;
+    const head = `<div class="card" id="hcCard"><h3>${window.SetKit ? window.SetKit.ic('watch', 16) : ''}Watch &amp; Health Connect</h3>`;
     if (!st.available && st.install) return head + `<p class="small muted mt8">Heart rate and calories from your watch come through Health Connect, a free app from Google. This phone doesn't have it yet, or it needs an update.</p>
       <button class="btn primary block mt12" data-act="hcOpen">Get Health Connect</button><p class="xs dim mt8">Install it, then come back here and tap Connect.</p></div>`;
     if (!st.available) return head + `<p class="small muted mt8">Heart rate and calories from your watch need Health Connect, and this phone can't use it.</p></div>`;
     if (on()) return head + `<p class="small mt8"><span class="green">✓ Connected.</span> <span class="muted">After each workout GymDay adds the heart rate and calories your watch recorded while you were in the gym. Only you see them.</span></p>
       <div class="row mt12"><button class="btn grow" data-act="hcOff">Turn off</button><button class="btn grow" data-act="hcOpen">Open Health Connect</button></div>
       <p class="xs dim mt8">Nothing showing? Your watch's app (Samsung Health, Fitbit, Garmin Connect, Strava…) has to be set to share with Health Connect.</p>${autoRow(st)}${writeRow(st)}</div>`;
-    return head + `<p class="small muted mt8">Add the heart rate and calories from your watch to each workout. GymDay reads them from Health Connect (Google Health) for the time you were in the gym.</p>
+    return head + `<p class="small muted mt8">Add the heart rate and calories from your watch to each workout. GymDay reads them from Health Connect for the time you were in the gym.</p>
       <button class="btn primary block mt12" data-act="hcOn">Connect</button>
       ${st.asked && !st.granted ? `<button class="btn ghost block mt8" data-act="hcOpen">Allow it in Health Connect instead</button>` : ''}${autoRow(st)}${writeRow(st)}</div>`;
   }

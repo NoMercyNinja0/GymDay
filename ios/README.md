@@ -3,10 +3,11 @@
 The same GymDay as on Android, in an iPhone app. The web app (`www/`, made from the Android build by `tools/make_www.py`) runs inside the app, and the app answers the web app's "Android" bridge with iPhone parts: Apple Health, reminders, Live Activity, widgets, Control Center buttons, Share from Photos, Face ID, voice and barcodes.
 
 * `App/`: the app (Swift): the screen, the bridge, Apple Health, reminders, files, sharing.
-* `Widgets/`: home-screen widgets (Week, Today, Food), Control Center buttons, the running workout on the Lock Screen.
+* `Widgets/`: the Home Screen and Lock Screen widgets, Control Center buttons, the running workout on the Lock Screen.
 * `Share/`: "Share → GymDay" from Photos.
 * `Shared/`: code used by more than one of them.
 * `tools/make_www.py`: copies the Android build's web app to `www/`, changing the words that are about Android into their iPhone versions (Apple Health for Health Connect, Control Center for Quick Settings, Face ID for the fingerprint).
+* `tools/get_moonshine.sh`: downloads the library that turns speech into text on the phone (Moonshine, about 70 MB) to `Vendor/`, and checks it.
 * `tools/gen_project.py`: writes `GymDay.xcodeproj`. Run it again after adding or removing a Swift file.
 
 ## Run it
@@ -16,6 +17,7 @@ From the top folder of the repository:
 ```bash
 cd android && ./gradlew :app:bundleWww && cd ..   # makes android/app/build/www-bundle/www
 python3 ios/tools/make_www.py                      # makes ios/www (git ignores it)
+bash ios/tools/get_moonshine.sh                    # makes ios/Vendor (git ignores it)
 open ios/GymDay.xcodeproj
 ```
 

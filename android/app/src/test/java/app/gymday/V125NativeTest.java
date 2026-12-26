@@ -157,23 +157,27 @@ public class V125NativeTest {
         Application c = RuntimeEnvironment.getApplication();
         String today = Nudges.dayKey(System.currentTimeMillis());
         c.getSharedPreferences("gymday", Context.MODE_PRIVATE).edit().putString("tData", "{\"day\":\"" + today + "\",\"ready\":78,\"rword\":\"Good to train\",\"kcal\":1820,\"kt\":2960,\"done\":false,\"next\":\"Push day\",\"when\":\"Today\",\"plan\":{\"" + today + "\":{\"w\":\"Push day\",\"kt\":2960}}}").apply();
-        View v = TodayWidget.views(c).apply(c, new FrameLayout(c));
-        assertEquals("78", text(v, R.id.t_ready));
-        assertEquals("Good to train", text(v, R.id.t_word));
+        View v = TodayWidget.views(c, TodayWidget.FULL, 340, System.currentTimeMillis()).apply(c, new FrameLayout(c));
+        assertEquals("Readiness 78", said(v, R.id.t_ring));          // 1.66: the number is in the ring, a picture with its words for TalkBack
+        assertEquals("Good to train", said(v, R.id.t_word));
         assertEquals("1,140 kcal left", text(v, R.id.t_kcal));
-        assertEquals("Next: Push day · today", text(v, R.id.t_next));
+        assertEquals("Push day today", text(v, R.id.t_next));
         // the same data a day later: no readiness, nothing eaten yet, the planned workout
         c.getSharedPreferences("gymday", Context.MODE_PRIVATE).edit().putString("tData", "{\"day\":\"2020-01-01\",\"ready\":78,\"rword\":\"Good to train\",\"kcal\":1820,\"kt\":2960,\"done\":true,\"next\":\"Legs\",\"when\":\"Tomorrow\",\"plan\":{\"" + today + "\":{\"w\":\"Pull day\",\"kt\":3000}}}").apply();
-        v = TodayWidget.views(c).apply(c, new FrameLayout(c));
-        assertEquals("–", text(v, R.id.t_ready));
-        assertEquals("Open for today's readiness", text(v, R.id.t_word));
+        v = TodayWidget.views(c, TodayWidget.FULL, 340, System.currentTimeMillis()).apply(c, new FrameLayout(c));
+        assertEquals("the week instead of yesterday's readiness", "0 workouts this week", said(v, R.id.t_ring));
+        assertEquals("Open for readiness", said(v, R.id.t_word));
         assertEquals("3,000 kcal left", text(v, R.id.t_kcal));
-        assertEquals("Next: Pull day · today", text(v, R.id.t_next));
+        assertEquals("Pull day today", text(v, R.id.t_next));
         // nothing written yet
         c.getSharedPreferences("gymday", Context.MODE_PRIVATE).edit().remove("tData").apply();
-        v = TodayWidget.views(c).apply(c, new FrameLayout(c));
-        assertEquals("–", text(v, R.id.t_ready));
+        v = TodayWidget.views(c, TodayWidget.FULL, 340, System.currentTimeMillis()).apply(c, new FrameLayout(c));
+        assertEquals("Open for readiness", said(v, R.id.t_word));
         assertEquals("No calorie target", text(v, R.id.t_kcal));
-        assertEquals("Open GymDay to plan your week", text(v, R.id.t_next));
+        assertEquals("Plan your week in GymDay", text(v, R.id.t_next));
+    }
+
+    private static String said(View root, int id) {
+        return String.valueOf(root.findViewById(id).getContentDescription());
     }
 }

@@ -51,8 +51,9 @@ public class FoodNativeTest {
         WebView web = (WebView) ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0);      // 1.30: the page sits in a frame
         String js = shadowOf(web).getLastEvaluatedJavascript();
         assertNotNull(js);
-        assertTrue(js, js.startsWith("window.onBarcode&&window.onBarcode(\"food\","));
-        assertTrue(js, js.endsWith(",\"unavailable\")") || js.contains("\"cancelled\"") || js.contains("\"not_product\"") || js.matches(".*\"\\d{6,14}\",null\\)$"));
+        // 1.44: the answer is kept until the page has it, so the call also says whether the page was there to take it
+        assertTrue(js, js.startsWith("(window.onBarcode&&window.onBarcode(\"food\","));
+        assertTrue(js, js.endsWith(",\"unavailable\"),!!window.onBarcode)") || js.contains("\"cancelled\"") || js.contains("\"not_product\"") || js.matches(".*\"\\d{6,14}\",null\\),!!window.onBarcode\\)$"));
     }
 
     @Test

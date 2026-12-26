@@ -33,7 +33,7 @@
     if (t.topEx && t.topEx.ex) c.push([esc(t.topEx.ex.name), `your most done exercise: ${plural(t.topEx.n, 'workout')}`, '⭐']);
     if (t.heavy) c.push([`${A.fmtW(t.heavy.w)} ${A.unit()}`, `your heaviest lift: ${esc(t.heavy.ex.name)}${t.heavy.r ? ' × ' + t.heavy.r : ''}${t.prs ? ` · ${plural(t.prs, 'new record')} this year` : ''}`, '🏆']);
     if (t.vol > 0 && A.repsOn()) {
-      const kg = A.unit() === 'lb' ? t.vol * 0.45359237 : t.vol, el = kg / 6000;
+      const kg = A.unit() === 'lb' ? t.vol * 0.45359237 : t.vol, el = kg / (window.Lifted171 ? 4000 : 6000);
       c.push([`${big(t.vol)} ${A.unit()}`, `lifted in all${el >= 1 ? `: about ${el >= 10 ? big(el) : Math.round(el * 10) / 10} elephant${el >= 1.05 ? 's' : ''}` : ''}`, '🐘']);
     }
     if (t.wd !== null) c.push([WDAY[t.wd] + 's', `your favourite day to train: ${plural(t.wdN, 'time')}`, '🗓']);
@@ -89,7 +89,7 @@
   };
   // Today, in December and early January
   function wrapCard() {
-    const y = wrapYear(); if (!y || !X.yearStats(y).n) return '';
+    const y = wrapYear(), a = new Date(y || 0, 0, 1).getTime(), b = new Date((y || 0) + 1, 0, 1).getTime(); if (!y || !D.sessions.some(s => s.start >= a && s.start < b)) return '';
     return `<div class="card" id="wrapCard"><div class="row"><div class="grow"><div class="k2">🎁 Your ${y}, wrapped</div><div class="small mt4">Your year in GymDay, card by card, and a picture to share.</div></div>
       <button class="btn primary sm" data-act="wrapOpen" data-y="${y}">Open</button></div></div>`;
   }

@@ -9,7 +9,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let vc = WebViewController()
         Router.shared.host = vc
         w.rootViewController = vc
-        w.backgroundColor = Theme.dark
+        w.backgroundColor = UserDefaults.standard.bool(forKey: "light") ? Theme.light : Theme.dark
         w.makeKeyAndVisible()
         window = w
         // opened from a link, a long-press shortcut on the icon, or a widget
@@ -21,6 +21,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         for c in URLContexts { Router.shared.open(c.url) }
     }
 
+    /// 1.70: on an iPad, the window's three buttons as the small ones, close to its top edge (see WebViewController.viewDidLoad).
+    @available(iOS 26.0, *)
+    func preferredWindowingControlStyle(for windowScene: UIWindowScene) -> UIWindowScene.WindowingControlStyle { .minimal }
+
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
         Router.shared.shortcut(shortcutItem.type)
         completionHandler(true)
@@ -31,6 +35,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
+        Router.shared.host?.bridge.voice.pause()          // 1.59.1: listening stops when GymDay leaves the screen, as on Android
         Router.shared.host?.call("appPause")
     }
 }
@@ -41,7 +46,8 @@ final class Router {
     static let shared = Router()
     weak var host: WebViewController?
 
-    /// gymday://join/ABC123 (a club invite), gymday://go/food (a widget or a Control Center button), gymday://start/<day id>
+    /// gymday://join/ABC123 (a club invite), gymday://go/food (a widget or a Control Center button), gymday://start/<day id>,
+    /// gymday://days/CODE (1.57: days someone shared, through the server's link page)
     func open(_ url: URL) {
         guard url.scheme == "gymday" else { return }
         let parts = url.pathComponents.filter { $0 != "/" }
@@ -53,6 +59,9 @@ final class Router {
             go(parts.first ?? "")
         case "start":
             start(parts.first ?? "-")
+        case "days":
+            let code = String((parts.last ?? "").unicodeScalars.filter { $0.isASCII && CharacterSet.alphanumerics.contains($0) })
+            if code.count >= 6 && code.count <= 12 { host?.handOver("days", code, fn: "onDaysLink") }
         default:
             break
         }
@@ -70,7 +79,7 @@ final class Router {
 
     func go(_ to: String) {
         if to.hasPrefix("start:") { start(String(to.dropFirst(6))); return }
-        guard ["weight", "food", "foodtab", "supps", "mealphoto"].contains(to) else { return }
+        guard ["weight", "food", "foodtab", "supps", "mealphoto", "recovery"].contains(to) else { return }      // 1.61: recovery (the Recovery widget)
         host?.handOver("go", to, fn: "onShortcut")
     }
 
@@ -94,7 +103,9 @@ final class Router {
             d.removeObject(forKey: AppGroup.actionKey)
             h.liveAction(a)
         }
+        h.bridge.handLogs()                    // 1.66: foods logged from a widget or a reminder
         h.bridge.takeSharedPhotos()
         h.bridge.refreshState()
+        h.bridge.voice.becameActive()          // 1.59.1 (91): listening that waited for the microphone question to close
     }
 }

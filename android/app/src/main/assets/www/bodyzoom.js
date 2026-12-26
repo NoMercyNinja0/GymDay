@@ -60,7 +60,7 @@
   function animate(svg, to, done) {
     const from = get(svg); if (reduce()) { set(svg, to); if (done) done(); return; }
     const t0 = performance.now(), T = 220, ease = t => 1 - Math.pow(1 - t, 3);
-    const step = now => { const t = Math.min(1, (now - t0) / T), k = ease(t); set(svg, from.map((v, i) => v + (to[i] - v) * k)); if (t < 1) requestAnimationFrame(step); else if (done) done(); };
+    const step = now => { const t = Math.max(0, Math.min(1, (now - t0) / T)), k = ease(t); set(svg, from.map((v, i) => v + (to[i] - v) * k)); if (t < 1) requestAnimationFrame(step); else if (done) done(); };
     requestAnimationFrame(step);
   }
   const keep = (bz, svg, name) => { const k = bz.dataset.bzk; if (k) kept[k] = { vb: get(svg), name }; keptView = (A.top() || {}).name || ''; };

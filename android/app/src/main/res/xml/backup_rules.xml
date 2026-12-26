@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.55: Android 11 and older. Everything is backed up as before except gymday-meta.json, which holds the sign-in tokens
+     (after a restore the person signs in again; the data file, photos and settings come back). -->
+<full-backup-content>
+    <exclude domain="file" path="gymday-meta.json" />
+</full-backup-content>

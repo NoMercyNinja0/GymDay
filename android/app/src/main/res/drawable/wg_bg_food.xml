@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp">
+    <item><shape android:shape="rectangle"><gradient android:type="linear" android:angle="270" android:startColor="@color/wg_b1" android:centerColor="@color/wg_b2" android:endColor="@color/wg_b3" /><corners android:radius="@dimen/wg_radius" /></shape></item>
+    <item><shape android:shape="rectangle"><gradient android:type="radial" android:centerX="0.1" android:centerY="1.16" android:gradientRadius="210dp" android:startColor="@color/wg_g_food1" android:centerColor="@color/wg_g_food1_m" android:endColor="@color/wg_g_food1_0" /><corners android:radius="@dimen/wg_radius" /></shape></item>
+    <item><shape android:shape="rectangle"><gradient android:type="radial" android:centerX="1.0" android:centerY="-0.12" android:gradientRadius="180dp" android:startColor="@color/wg_g_food2" android:centerColor="@color/wg_g_food2_m" android:endColor="@color/wg_g_food2_0" /><corners android:radius="@dimen/wg_radius" /></shape></item>
+    <item><shape android:shape="rectangle"><solid android:color="#00000000" /><stroke android:width="1dp" android:color="@color/wg_line" /><corners android:radius="@dimen/wg_radius" /></shape></item>
+</layer-list>

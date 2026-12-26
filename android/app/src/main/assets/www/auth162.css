@@ -1,0 +1,203 @@
+/* GymDay 1.62 · the sign-in screens (items 25, 28, 29, 51, 52, 54). Designed 19 Dec 2026.
+   Uses only the app's own tokens (style.css :root), so the light theme and the text-size setting work without extra rules.
+   Blocks:  .auth2 (page)  .a2-hero (artwork)  .fl (label inside the box)  .fl-msg (error under the box)
+            .otp (code tiles)  .otp-ring (state ring)  .qlink (quiet link)  .legal  .optrow (More options rows) */
+
+/* ---------- page: artwork on top, controls in thumb reach ---------- */
+.auth2 { min-height: calc(100vh - 14px - var(--sat, 0px)); min-height: calc(100dvh - 14px - var(--sat, 0px)); display: flex; flex-direction: column; margin: 0 -16px; }
+body.no-nav .view:has(> .auth2) { padding-bottom: 0; }
+.auth2 .back { position: absolute; left: 16px; top: calc(14px + var(--sat, 0px)); z-index: 2; }
+.auth2-body { flex: none; padding: 0 20px calc(14px + var(--sab, 0px)); display: flex; flex-direction: column; }
+.auth2 .brand { text-align: center; font-size: calc(34px * var(--fsl)); line-height: 1.1; }
+.auth2 .a2-tag { text-align: center; color: var(--muted); font-size: calc(15px * var(--fs)); margin: 6px 0 22px; }
+.btn.lg { min-height: 54px; font-size: calc(16px * var(--fs)); font-weight: 700; border-radius: 16px; }
+
+/* ---------- 52 · the artwork: GymDay's body figure inside a day ring ---------- */
+.a2-hero { flex: 1 1 0; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; padding: calc(4px + var(--sat, 0px)) 0 8px; container-type: size; }
+.a2-art { position: relative; flex: none; width: min(100%, 360px, 46vh); aspect-ratio: 400 / 370; }          /* older WebViews (no container units): sized by the screen's height */
+@supports not (width: 1cqh) { .a2-hero { overflow: hidden; } }
+@supports (width: 1cqh) { .a2-art { width: min(100cqw, 100cqh * 1.081, 420px); } }          /* as big as the room allows, never out of shape */
+@container (max-height: 270px) { .a2-chip { display: none; } }          /* a small phone: the ring and the figure alone */
+@container (max-height: 180px) { .a2-art { display: none; } }          /* keyboard up or a sideways phone: no room for a picture worth showing */
+.a2-hero::before { content: ''; position: absolute; inset: 0; pointer-events: none;          /* a soft light behind the figure; it never reaches the edges */
+  background: radial-gradient(58% 44% at 44% 48%, rgba(61, 139, 255, .26), transparent 72%), radial-gradient(48% 38% at 64% 58%, rgba(34, 227, 255, .16), transparent 70%); }
+html[data-theme="light"] .a2-hero::before { background: radial-gradient(58% 44% at 44% 48%, rgba(21, 101, 224, .16), transparent 72%), radial-gradient(48% 38% at 64% 58%, rgba(11, 132, 188, .12), transparent 70%); }
+.a2-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.a2-ring .track { fill: none; stroke: var(--hair); stroke-width: 12; }
+.a2-ring .inner { fill: none; stroke: var(--hair); stroke-width: 1.5; stroke-dasharray: 2 7; }
+.a2-ring .arc { fill: none; stroke: url(#heroGrad); stroke-width: 12; stroke-linecap: round; stroke-dasharray: 72 100; }
+.a2-ring .arc.glow { stroke-width: 18; opacity: .42; filter: blur(9px); }
+html[data-theme="light"] .a2-ring .arc.glow { opacity: .22; }
+.a2-ring .tick { stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; opacity: .38; }
+.a2-ring .tick.big { opacity: .75; stroke-width: 1.8; }
+.a2-ring .dot { fill: #fff; filter: drop-shadow(0 0 6px rgba(34, 227, 255, .9)); }
+html[data-theme="light"] .a2-ring .dot { fill: #fff; stroke: var(--accent); stroke-width: 2; filter: none; }
+.a2-fig { position: absolute; left: 50%; top: 14.5%; height: 73%; transform: translateX(-50%); }
+.a2-fig .bodyfig { height: 100%; width: auto; }
+.a2-chip { position: absolute; display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 14px; white-space: nowrap;
+  background: var(--glass); border: 1px solid var(--hair); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4);
+  font-size: calc(13px * var(--fs)); font-weight: 600; color: var(--muted); }
+.a2-chip b { color: var(--text); font-weight: 700; }
+.a2-chip .ico { color: var(--accent2); }
+html[data-theme="light"] .a2-chip .ico { color: var(--accent); }
+.a2-chip.c1 { left: 3%; top: 15%; }
+.a2-chip.c2 { right: 2%; top: 44%; }
+.a2-chip.c3 { left: 5%; top: 71%; }
+/* the keyboard is up: the artwork gives its room to the box and the button */
+body.typing .a2-chip { opacity: 0; }
+@media (max-height: 560px) { .a2-chip { display: none; } }
+@media (max-height: 460px) { .a2-art { display: none; } }
+/* motion (all of it off with Reduce motion) */
+@media (prefers-reduced-motion: no-preference) {
+  .a2-ring .arc { animation: heroArc .9s cubic-bezier(.2, .8, .2, 1) both; }
+  .a2-chip { animation: heroIn .5s ease both, heroFloat 6s ease-in-out infinite; transition: opacity .15s ease; }
+  .a2-chip.c1 { animation-delay: .25s, .75s; }
+  .a2-chip.c2 { animation-delay: .4s, 1.6s; }
+  .a2-chip.c3 { animation-delay: .55s, 2.4s; }
+}
+@keyframes heroArc { from { stroke-dasharray: 0 100; } to { stroke-dasharray: 72 100; } }
+@keyframes heroIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes heroFloat { 0%, 100% { translate: 0 0; } 50% { translate: 0 -4px; } }
+
+/* ---------- 25 · the label sits inside the box and lifts when you tap in ---------- */
+.fl { position: relative; margin-bottom: 12px; }
+.fl > .input { height: 58px; padding: 24px 14px 8px; border-radius: 16px; }
+.fl > textarea.input { height: auto; min-height: 96px; }
+.fl > label { position: absolute; left: 15px; top: 19px; color: var(--muted); font-size: calc(16px * var(--fs)); line-height: 20px; pointer-events: none; transform-origin: 0 0;
+  transition: transform .14s ease, color .14s ease; }
+.fl > .input:focus + label, .fl > .input:not(:placeholder-shown) + label, .fl > select.input + label, .fl.up > label { transform: translateY(-11px) scale(.75); }
+.fl > .input:focus + label { color: var(--accent); }
+.fl > .input::placeholder { color: transparent; }
+.fl > .input:focus::placeholder { color: var(--dim); }
+@media (prefers-reduced-motion: reduce) { .fl > label { transition: none; } }
+/* 54 · "Last used" */
+.fl-badge { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); padding: 4px 9px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); border: 1px solid var(--hair);
+  font-size: calc(11px * var(--fs)); font-weight: 700; letter-spacing: .2px; pointer-events: none; }
+.fl:has(.fl-badge) > .input { padding-right: 96px; }
+/* 28 · the error goes under the box that is wrong */
+.fl.err > .input { border-color: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 18%, transparent); }
+.fl.err > label { color: var(--red); }
+.fl-msg { display: flex; gap: 6px; align-items: flex-start; margin: -6px 2px 12px; color: var(--red); font-size: calc(13px * var(--fs)); line-height: 1.35; }
+.fl-msg[hidden] { display: none; }
+.fl-msg::before { content: '!'; flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; background: var(--red); color: var(--bg); font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; }
+
+/* ---------- quiet link, legal line ---------- */
+.qlink { display: block; width: 100%; min-height: 46px; margin-top: 4px; background: none; border: 0; color: var(--muted); font-size: calc(14px * var(--fs)); font-weight: 600; text-align: center; }
+.qlink:active { opacity: .7; }
+.qlink:disabled { color: var(--dim); }
+.legal { text-align: center; color: var(--dim); font-size: calc(12px * var(--fs)); line-height: 1.5; margin: 2px 8px 0; text-wrap: balance; }
+.legal [role="link"] { color: var(--accent); font-weight: 600; }
+
+/* ---------- 29 · the code screen ---------- */
+.auth2.code { padding-top: calc(54px + var(--sat, 0px)); }
+.otp-top { text-align: center; padding: 0 20px; }
+.otp-top h1 { margin-top: 14px; font-size: calc(26px * var(--fsl)); }
+.otp-top p { margin: 6px 0 0; font-size: calc(15px * var(--fs)); overflow-wrap: anywhere; }
+.otp-top p b { color: var(--text); font-weight: 600; }
+.otp-ring { position: relative; width: 76px; height: 76px; margin: 0 auto; color: var(--accent2); }
+html[data-theme="light"] .otp-ring { color: var(--accent); }
+.otp-ring > svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.otp-ring .t { fill: var(--accent-bg); stroke: var(--hair); stroke-width: 5; }
+.otp-ring .p { fill: none; stroke: url(#otpGrad); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 28 100; transform: rotate(-90deg); transform-origin: 40px 40px; transition: stroke-dasharray .35s ease, stroke .2s ease; }
+.otp-ring .tick { fill: none; stroke: var(--green); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 46; stroke-dashoffset: 46; }
+.otp-ring .otp-ic { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: opacity .15s ease, transform .15s ease; }
+.otp-ring[data-state="checking"] .p { animation: otpSpin .9s linear infinite; }
+.otp-ring[data-state="ok"] .p { stroke: var(--green); stroke-dasharray: 100 100; }
+.otp-ring[data-state="ok"] .t { fill: var(--green-bg); }
+.otp-ring[data-state="ok"] .otp-ic { opacity: 0; transform: scale(.6); }
+.otp-ring[data-state="ok"] .tick { stroke-dashoffset: 0; transition: stroke-dashoffset .32s ease .18s; }
+.otp-ring[data-state="bad"] .p { stroke: var(--red); }
+.otp-ring[data-state="bad"] { color: var(--red); }
+@keyframes otpSpin { to { transform: rotate(270deg); } }
+
+.otp { position: relative; margin: 26px 20px 12px; }
+.otp-in { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; border: 0; background: none; color: transparent; caret-color: transparent; z-index: 1; }
+.otp-tiles { display: flex; gap: 6px; justify-content: center; }
+.otp-tiles i { flex: 1 1 0; max-width: 44px; height: 54px; border-radius: 13px; background: var(--bg3); border: 1.5px solid var(--line); display: flex; align-items: center; justify-content: center;
+  font-style: normal; font-size: calc(22px * var(--fsl)); font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; transition: border-color .12s ease, background .12s ease, box-shadow .12s ease; }
+.otp-tiles i.sep { flex: none; width: 8px; max-width: 8px; height: 54px; border: 0; background: none; }
+.otp-tiles i.on { border-color: var(--hair); background: var(--bg2); }
+.otp:focus-within .otp-tiles i.cur { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(61, 155, 255, .18); }
+.otp:focus-within .otp-tiles i.cur::after { content: ''; width: 2px; height: 22px; border-radius: 1px; background: var(--accent); animation: otpCaret 1s steps(1) infinite; }
+.otp.busy .otp-tiles i { opacity: .55; }
+.otp.ok .otp-tiles i { border-color: var(--green); background: var(--green-bg); color: var(--green); }
+.otp.bad .otp-tiles i { border-color: var(--red); background: var(--red-bg); color: var(--red); }
+.otp-msg { min-height: 20px; margin: 0 20px 12px; text-align: center; color: var(--red); font-size: calc(13px * var(--fs)); }
+.otp-links { display: flex; align-items: center; justify-content: center; gap: 2px; margin-top: 4px; }
+.otp-links .qlink { width: auto; padding: 0 12px; margin: 0; }
+.otp-links > span { color: var(--dim); }
+.auth2.code .btn.lg { margin: 0 20px; width: auto; }
+@keyframes otpCaret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .otp-tiles i.pop { animation: otpPop .14s ease; }
+  .otp.bad .otp-tiles { animation: otpShake .36s ease; }
+}
+@keyframes otpPop { from { transform: scale(.86); } to { transform: none; } }
+@keyframes otpShake { 0%, 100% { transform: none; } 20% { transform: translateX(-7px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+
+/* ---------- 51 · "More options" (a sheet) ---------- */
+.optrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 66px; padding: 12px 14px; margin-top: 10px; border-radius: 16px; background: var(--bg3); border: 1px solid var(--hair); color: var(--text); text-align: left; }
+.optrow:active { opacity: .85; transform: scale(.99); }
+.optrow b { display: block; font-size: calc(15px * var(--fs)); font-weight: 600; }
+.optrow .xs { display: block; margin-top: 2px; line-height: 1.4; }
+
+/* ---------- 1.62 additions made while building it into the app ---------- */
+/* the "Last used" pill inside a link or a row (the one in a box is .fl-badge) */
+.pill-last { display: inline-block; vertical-align: 1px; margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); border: 1px solid var(--hair);
+  font-size: calc(11px * var(--fs)); font-weight: 700; letter-spacing: .2px; line-height: 1.4; }
+.otp-msg.note { color: var(--muted); }
+.otp-links .qlink:disabled { opacity: 1; }
+.auth2.code .legal { margin-top: 10px; }
+/* a unit at the right of a box (.fl-suffix) */
+.fl-suffix { position: absolute; right: 14px; top: 29px; color: var(--muted); font-size: calc(14px * var(--fs)); pointer-events: none; }
+.fl:has(.fl-suffix) > .input { padding-right: 54px; }
+/* a box whose content is always there (a date, a time, a select) keeps its label lifted */
+.fl > input[type="date"].input + label, .fl > input[type="time"].input + label, .fl > input[type="month"].input + label { transform: translateY(-11px) scale(.75); }
+.fl > textarea.input.grow-box { min-height: 58px; }
+.fl > select.input { appearance: none; -webkit-appearance: none; padding-right: 38px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 28px, calc(100% - 15px) 28px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+.row > .grow > .fl { margin-bottom: 12px; }
+/* the Terms sheet */
+.terms { margin-top: 4px; }
+.terms h3 { margin: 18px 0 6px; font-size: calc(16px * var(--fsl)); }
+.terms p, .terms li { font-size: calc(14px * var(--fs)); line-height: 1.55; color: var(--muted); }
+.terms p { margin: 6px 0; }
+.terms ul, .terms ol { margin: 6px 0; padding-left: 20px; }
+.terms li { margin: 3px 0; }
+.terms a { color: var(--accent); font-weight: 600; }
+.terms-date { margin: -6px 0 8px; }
+.terms-tbl { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: calc(13px * var(--fs)); }
+.terms-tbl th, .terms-tbl td { text-align: left; vertical-align: top; padding: 8px 10px; border: 1px solid var(--hair); color: var(--muted); }
+.terms-tbl th { color: var(--text); background: var(--bg3); }
+.fl.mb0 { margin-bottom: 0; }
+
+/* 1.62 (25): more forms. A label never spills out of its box (it is cut with … instead); a row of boxes shares the width and, on big text, wraps;
+   a group of chips (no box of its own) can carry a message under it too */
+.fl > label { max-width: calc(100% - 30px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl > .input:focus + label, .fl > .input:not(:placeholder-shown) + label, .fl > select.input + label, .fl.up > label,
+.fl > input[type="date"].input + label, .fl > input[type="time"].input + label, .fl > input[type="month"].input + label { max-width: calc((100% - 22px) / .75); }
+.row.fl-row { gap: 8px; align-items: flex-start; }
+.row.fl-row > .grow { min-width: 0; flex: 1 1 0; }
+html[data-fs="big"] .row.fl-row { flex-wrap: wrap; }
+html[data-fs="big"] .row.fl-row > .grow { flex: 1 1 100%; }          /* big text: boxes stack, so each gets the whole width (a time like 10:00 AM, a long label) */
+html[data-fs="big"] .row.fl-row > .fl-btn { flex: 1 1 100%; }
+.fl-group.err { outline: 1px solid var(--red); outline-offset: 5px; border-radius: 12px; }
+.fl-group + .fl-msg { margin-top: 6px; }
+.fl-row > .fl-btn { flex: none; align-self: flex-start; height: 58px; padding-left: 18px; padding-right: 18px; }
+.fl.fl-s:has(.fl-suffix) > .input { padding-right: 34px; }
+.fl.fl-s > .fl-suffix { right: 12px; }
+.fl.mb4 { margin-bottom: 4px; }
+.fl.fl-tall > textarea.input { min-height: 190px; line-height: 1.4; }
+.kc-minef > .fl-msg { grid-column: 1 / -1; }
+.kc-minef > .fl { margin-bottom: 8px; }
+/* the sleep form's grids hold boxes now: two across, one on big text; four across become two on a narrow phone or big text */
+html[data-fs="big"] .rc-fg { grid-template-columns: minmax(0, 1fr); }
+html[data-fs="big"] .rc-fg4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 359px) { .rc-fg4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rc-fg > .fl, .rc-fg4 > .fl { margin-bottom: 10px; }
+.rc-fg > .fl-msg { grid-column: 1 / -1; }
+/* the buttons under an exercise in the workout edit page wrap when the text is big (Remove was cut at 320 px) */
+html[data-fs="big"] .sx .actions { flex-wrap: wrap; }
+html[data-fs="big"] .sx .actions > .grow { flex: 0 0 0; }
+/* 1.62: at big text a button keeps its words inside: less side padding (a half-width button was 4 px too narrow for "Announce") */
+html[data-fs="big"] .btn:not(.icon):not(.sm) { padding-left: 12px; padding-right: 12px; }

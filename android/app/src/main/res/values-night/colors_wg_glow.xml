@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<resources>
+    <color name="wg_g_dawn1_m">#30FFA054</color>
+    <color name="wg_g_dawn1_0">#00FFA054</color>
+    <color name="wg_g_dawn2_m">#1F4696FF</color>
+    <color name="wg_g_dawn2_0">#004696FF</color>
+    <color name="wg_g_day1_m">#2322AAFF</color>
+    <color name="wg_g_day1_0">#0022AAFF</color>
+    <color name="wg_g_day2_m">#113D8BFF</color>
+    <color name="wg_g_day2_0">#003D8BFF</color>
+    <color name="wg_g_eve1_m">#2E805CFF</color>
+    <color name="wg_g_eve1_0">#00805CFF</color>
+    <color name="wg_g_eve2_m">#14FF6EAA</color>
+    <color name="wg_g_eve2_0">#00FF6EAA</color>
+    <color name="wg_g_live1_m">#1F22E3FF</color>
+    <color name="wg_g_live1_0">#0022E3FF</color>
+    <color name="wg_g_live2_m">#0B3D8BFF</color>
+    <color name="wg_g_live2_0">#003D8BFF</color>
+    <color name="wg_g_week1_m">#1C22C8FF</color>
+    <color name="wg_g_week1_0">#0022C8FF</color>
+    <color name="wg_g_week2_m">#0B3D8BFF</color>
+    <color name="wg_g_week2_0">#003D8BFF</color>
+    <color name="wg_g_food1_m">#212FD8C4</color>
+    <color name="wg_g_food1_0">#002FD8C4</color>
+    <color name="wg_g_food2_m">#0B3D8BFF</color>
+    <color name="wg_g_food2_0">#003D8BFF</color>
+    <color name="wg_g_rec1_m">#142FD8C4</color>
+    <color name="wg_g_rec1_0">#002FD8C4</color>
+    <color name="wg_g_rec2_m">#073D8BFF</color>
+    <color name="wg_g_rec2_0">#003D8BFF</color>
+    <color name="wg_g_streak1_m">#2CFF9646</color>
+    <color name="wg_g_streak1_0">#00FF9646</color>
+    <color name="wg_g_streak2_m">#0B3D8BFF</color>
+    <color name="wg_g_streak2_0">#003D8BFF</color>
+    <color name="wg_g_quick1_m">#253D8BFF</color>
+    <color name="wg_g_quick1_0">#003D8BFF</color>
+    <color name="wg_g_quick2_m">#0B22E3FF</color>
+    <color name="wg_g_quick2_0">#0022E3FF</color>
+</resources>

@@ -17,13 +17,30 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 
     lazy var health = Health(bridge: self)
     lazy var phone = Phone(bridge: self)
+    /// 1.59.1: speaking instead of typing (the iPhone's speech recognition, and GymDay's own voice model)
+    lazy var voice = Voice(bridge: self)
+
+    override init() {
+        super.init()
+        // GymDay's own listener lives as long as the app (a download carries on if the page is made again); its news comes here
+        Ears.shared.speechOut = { [weak self] k, a in self?.speechEvent(k, a) }
+        Ears.shared.earsOut = { [weak self] k, a in self?.earsEvent(k, a) }
+    }
 
     // MARK: what the page has at once, before its scripts run (window.__GD)
 
     func startState() -> [String: Any] {
         return ["data": Files.shared.loadData(), "meta": Files.shared.loadMeta(), "pend": pending, "shared": shared,
                 "hc": health.statusObject(), "notif": notifOK, "font": Self.fontScale(), "voice": Self.voiceOK(), "lock": Self.canLock(),
-                "live": LiveWorkout.state()]
+                "live": LiveWorkout.state(), "ears": Ears.shared.info(), "h24": Self.is24h(), "wlogs": WLog.waiting()]
+    }
+
+    /// 1.66: hands the page what was logged from a widget or a reminder (it adds each tap once, however often it is told).
+    func handLogs() {
+        let w = WLog.waiting()
+        guard !w.isEmpty else { return }
+        set("wlogs", w)
+        call("onWidgetLogs")
     }
 
     /// Permissions and settings that may have changed while GymDay was in the background.
@@ -38,6 +55,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         set("hc", health.statusObject())
         set("lock", Self.canLock())
         set("live", LiveWorkout.state())
+        set("voice", Self.voiceOK())
+        set("ears", Ears.shared.info())
+        set("h24", Self.is24h())
     }
 
     func set(_ key: String, _ value: Any) {
@@ -51,9 +71,23 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 
     func toast(_ msg: String) { call("toast", msg) }
 
+    /// 1.59.1: listening news for the page's voice panel (arg is JSON: null, a number, a list or an object), as on Android.
+    func speechEvent(_ kind: String, _ arg: String) {
+        host?.run("window.onSpeech&&window.onSpeech(\(WebViewController.js(kind)),\(arg))")
+    }
+
+    /// 1.59.1: the voice model's download news; the page's copy of its state (earsInfo) is brought up to date first.
+    func earsEvent(_ kind: String, _ arg: String) {
+        set("ears", Ears.shared.info())
+        host?.run("window.onEars&&window.onEars(\(WebViewController.js(kind)),\(arg))")
+    }
+
     // MARK: messages from the page
 
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        // 1.64: only GymDay's own page, in the top frame, may use the bridge
+        let from = message.frameInfo
+        guard from.isMainFrame, from.securityOrigin.protocol == SchemeHandler.scheme, from.securityOrigin.host == "localhost" else { return }
         guard let body = message.body as? [String: Any], let m = body["m"] as? String else { return }
         let a = body["a"] as? [Any] ?? []
         func s(_ i: Int) -> String {
@@ -104,13 +138,27 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "todayData":
             AppGroup.defaults.set(s(0), forKey: AppGroup.todayKey)
             Reminders.shared.briefAndWrap()
-            WidgetCenter.shared.reloadTimelines(ofKind: "GymDayToday")
+            reload("GymDayWeek", "GymDayToday", "GymDayFood", "GymDayBars", "GymDayStreak", "GymDayLock")          // 1.66: they all read it
         case "foodWidgetData":
             AppGroup.defaults.set(s(0), forKey: AppGroup.foodKey)
-            WidgetCenter.shared.reloadTimelines(ofKind: "GymDayFood")
+            reload("GymDayFood")
         case "widgetData":
             AppGroup.defaults.set(s(0), forKey: AppGroup.weekKey)
-            WidgetCenter.shared.reloadTimelines(ofKind: "GymDayWeek")
+            reload("GymDayWeek", "GymDayToday", "GymDayBars", "GymDayRing", "GymDayStreak", "GymDayRecovery", "GymDayLock")
+        case "recoveryData":                                                   // 1.61: the Recovery widget
+            AppGroup.defaults.set(s(0), forKey: AppGroup.recKey)
+            reload("GymDayRecovery")
+        case "widgetLogsDone":                                                 // 1.66: the page has these in its log
+            WLog.done(((J.parse(s(0)) as? [Any]) ?? []).compactMap { $0 as? String })
+
+        // 1.60: the widgets and the Lock Screen card follow GymDay's theme (light, dark, or auto: the phone's own)
+        case "widgetTheme":
+            let t = ["light", "dark", "auto"].contains(s(0)) ? s(0) : "dark"
+            if AppGroup.defaults.string(forKey: AppGroup.themeKey) != t {
+                AppGroup.defaults.set(t, forKey: AppGroup.themeKey)
+                WidgetCenter.shared.reloadAllTimelines()
+                LiveWorkout.shared.redraw()
+            }
 
         // the phone
         case "themeBars": host?.setTheme(light: b(0))
@@ -125,9 +173,22 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "openUrl": if let u = URL(string: s(0)), ["http", "https", "mailto", "tel"].contains(u.scheme ?? "") { UIApplication.shared.open(u) }
         case "unlock": phone.unlock()
         case "voiceListen": phone.listen(lang: s(0), prompt: s(1))
+        // 1.59.1: speaking instead of typing, as on Android (speech.js): the iPhone's speech recognition and GymDay's own listener
+        case "speechListen": voice.speechListen(lang: s(0), words: s(1), cont: b(2))
+        case "speechStop": voice.stop(done: b(0))
+        case "speak": Speaker.shared.bridge = self; Speaker.shared.say(s(0), lang: s(1), id: s(2))          // 1.65: Do it for me speaks
+        case "speakStop": Speaker.shared.stop()
+        case "earsListen": voice.earsListen(text: s(0), max: Int(d(1)), cont: b(2))
+        case "earsGet": Ears.shared.download()
+        case "earsCancel": Ears.shared.cancelDownload()
+        case "earsRemove": Ears.shared.remove()
         case "scanBarcode": phone.scanBarcode(key: s(0))
         default: break
         }
+    }
+
+    private func reload(_ kinds: String...) {
+        for k in kinds { WidgetCenter.shared.reloadTimelines(ofKind: k) }
     }
 
     private func askNotifications() {
@@ -181,6 +242,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     }
 
     static func voiceOK() -> Bool { SFSpeechRecognizer(locale: Locale(identifier: "en-IN"))?.isAvailable ?? SFSpeechRecognizer()?.isAvailable ?? false }
+
+    /// The iPhone shows times as 14:30 (Settings → General → Date & Time → 24-Hour Time, or the region's way).
+    static func is24h() -> Bool { !(DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: Locale.current) ?? "").contains("a") }
 
     /// Face ID / Touch ID or the phone's passcode can be asked for (the phone has a passcode).
     static func canLock() -> Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }

@@ -18,6 +18,8 @@
   const KINDS = [['Barbell', 'Barbells and racks'], ['Dumbbell', 'Dumbbells'], ['Cable', 'Cable machines'], ['Machine', 'Weight machines'], ['Smith', 'Smith machine'], ['Bodyweight', 'Bodyweight (bars, floor)'], ['Cardio', 'Cardio machines'], ['Other', 'Other small kit']];
   const gyms = () => { if (!st().gyms) st().gyms = [{ id: 'gym', name: 'Gym', off: [] }, { id: 'home', name: 'Home', off: ['Barbell', 'Cable', 'Machine', 'Smith', 'Cardio'] }]; return st().gyms; };
   const gym = () => gyms().find(g => g.id === st().gymId) || gyms()[0];
+  // 1.36 (15): the place as words go round it. The first place is called "Gym", which made "My gym: Gym" and "From what Gym has"
+  const atName = g => { const n = String((g || gym()).name || '').trim(); return /^(the )?gym$/i.test(n) ? 'the gym' : /^home$/i.test(n) ? 'home' : n || 'the gym'; };
   // whether the place being trained at has what the exercise needs (always yes when Trainer mode is off)
   const has = ex => !on() || !ex || !(gym().off || []).includes(ex.equip);
   const missing = () => (on() ? S.allExercises().filter(e => !has(e)).length : 0);
@@ -27,11 +29,11 @@
       return top('My gym', 'Tick what it has. The library and the workout builder leave the rest out.') +
         `<div class="chips">${gyms().map(x => `<button class="chip ${x.id === g.id ? 'on' : ''}" data-act="gymPick" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>
         <div class="card">${KINDS.map(([k, label]) => `<div class="row" style="padding:7px 0"><div class="grow">${label}<div class="xs dim">${plural(S.allExercises().filter(e => e.equip === k).length, 'exercise')}</div></div><input type="checkbox" data-bind="gymHas" data-k="${k}" ${(g.off || []).includes(k) ? '' : 'checked'} style="width:22px;height:22px"></div>`).join('')}</div>
-        <p class="xs dim" style="margin:0 2px">${missing() ? `${plural(missing(), 'exercise')} left out at ${esc(g.name)}.` : 'Everything in the library is available here.'} To leave out one single machine, open it in the library and choose "Hide from the library".</p>`;
+        <p class="xs dim" style="margin:0 2px">${missing() ? `${plural(missing(), 'exercise')} left out at ${esc(atName(g))}.` : 'Everything in the library is available here.'} To leave out one single machine, open it in the library and choose "Hide from the library".</p>`;
     }
   };
   ACT.openGym = () => A.go('gym');
-  ACT.gymPick = el => { st().gymId = el.dataset.id; S.save(); A.rerender(); toast('Training at ' + gym().name); };
+  ACT.gymPick = el => { st().gymId = el.dataset.id; S.save(); A.rerender(); toast('Training at ' + atName()); };
   document.addEventListener('change', e => {
     const t = e.target, b = t && t.dataset && t.dataset.bind;
     if (b === 'gymHas') { const g = gym(), k = t.dataset.k; g.off = (g.off || []).filter(x => x !== k); if (!t.checked) g.off.push(k); S.save(); A.rerender(); }
@@ -79,11 +81,13 @@
   }
   VIEWS.builder = {
     html() {
-      let h = top('Build me a workout', gym() && on() ? 'From what ' + esc(gym().name) + ' has' : 'From your library') +
+      let h = top('Build me a workout', gym() && on() ? 'From what’s at ' + esc(atName()) : 'From your library') +
         `<div class="card"><div class="lbl">Body parts</div><div class="chipwrap">${PARTS.map(p => `<button class="chip ${bw.parts.includes(p) ? 'on' : ''}" data-act="bwPart" data-v="${p}">${p}</button>`).join('')}</div>
-        <div class="xs dim mt8">${bw.parts.length ? '' : 'Nothing picked: I take the muscles that are most rested.'}</div>
-        <div class="lbl mt12">How long</div><div class="chipwrap">${[30, 45, 60, 75].map(m => `<button class="chip ${bw.mins === m ? 'on' : ''}" data-act="bwMins" data-v="${m}">${m} min</button>`).join('')}</div>
-        <button class="btn primary block mt16" data-act="bwMake">${bw.list ? 'Build it again' : 'Build it'}</button></div>${window.Sore && window.Sore.trainerHtml ? window.Sore.trainerHtml(true) : ''}`;
+        <div class="xs dim mt8">${bw.parts.length ? '' : 'Nothing picked: GymDay picks the muscles that are most rested.'}</div>
+        <div class="lbl mt12">How long</div><div class="${window.Trainer171 ? 't7-mins mt8' : 'chipwrap'}">${[30, 45, 60, 75].map(m => `<button class="chip ${bw.mins === m ? 'on' : ''}" data-act="bwMins" data-v="${m}">${m} min</button>`).join('')}</div>
+        <button class="btn primary block mt16" data-act="bwMake">${bw.list || bw.its ? (bw.its ? 'Give me another one' : 'Build it again') : 'Build it'}</button></div>${window.Sore && window.Sore.trainerHtml ? window.Sore.trainerHtml(true) : ''}`;
+      const P7 = window.Trainer171 && window.Plan171;          // 1.71: picked the way the trainer picks, with sets and reps that fit the person
+      if (P7 && bw.its) { if (!bw.its.length) return h + `<div class="empty"><p>Nothing fits what you have. Pick other body parts, or change what your gym has.</p></div>`; return h + `<div class="card"><h3>${plural(bw.its.length, 'exercise')} · about ${P7.minsOf(bw.its, P7.whereNow())} min</h3>${bw.its.map((it, i) => { const e = S.getEx(it.ex); return `<div class="t7-ex"><div class="t7-exo" data-act="openEx" data-id="${esc(e.id)}">${A.thumb(e)}<span class="grow"><b>${esc(e.name)}</b><span>${it.sets} × ${it.rr.join('–')}${it.hurt >= 2 ? ' · sore, so fewer sets' : ''}</span></span></div><button type="button" class="n-ib" data-act="bwSwap" data-i="${i}" aria-label="Another one instead of ${esc(e.name)}">${window.N166.ic('swap', 22, 2)}</button><button type="button" class="n-ib t7-out" data-act="bwDrop" data-i="${i}" aria-label="Leave out ${esc(e.name)}">${window.N166.ic('close', 20, 2)}</button></div>`; }).join('')}</div><div class="row" style="gap:8px"><button class="btn grow" data-act="bwSave">Save as a day</button><button class="btn primary grow" data-act="bwStart">Start now</button></div>`; }
       if (!bw.list) return h;
       if (!bw.list.length) return h + `<div class="empty"><p>Nothing in the library fits. Tick more equipment in My gym or pick other body parts.</p></div>`;
       const sl = soreParts();
@@ -92,25 +96,28 @@
         <div class="row"><button class="btn grow" data-act="bwSave">Save as a day</button><button class="btn primary grow" data-act="bwStart">▶ Start now</button></div>`;
       return h;
     },
-    leave() { bw.list = null; }
+    leave() { bw.list = null; bw.its = null; }
   };
   const bwParts = () => (bw.parts.length ? bw.parts : freshest());
   ACT.openBuilder = () => A.go('builder');
-  ACT.bwPart = el => { const v = el.dataset.v; bw.parts = bw.parts.includes(v) ? bw.parts.filter(x => x !== v) : bw.parts.concat(v); bw.list = null; A.rerender(); };
-  ACT.bwMins = el => { bw.mins = +el.dataset.v; bw.list = null; A.rerender(); };
-  ACT.bwMake = () => { bw.seed++; bw.list = build(bwParts(), bw.mins, bw.seed); A.rerender(); };
-  ACT.bwDrop = el => { bw.list.splice(+el.dataset.i, 1); A.rerender(); };
+  ACT.bwPart = el => { const v = el.dataset.v; bw.parts = bw.parts.includes(v) ? bw.parts.filter(x => x !== v) : bw.parts.concat(v); bw.list = null; bw.its = null; A.rerender(); };
+  ACT.bwMins = el => { bw.mins = +el.dataset.v; bw.list = null; bw.its = null; A.rerender(); };
+  const p7 = () => window.Trainer171 && window.Plan171;
+  ACT.bwMake = () => { const P7 = p7(); if (P7) { bw.its = P7.one(bwParts(), bw.mins, bw.its ? ++bw.seed : (bw.seed = 0), soreMain); bw.list = null; A.rerender(); return; } bw.seed++; bw.list = build(bwParts(), bw.mins, bw.seed); A.rerender(); };
+  ACT.bwDrop = el => { (p7() && bw.its ? bw.its : bw.list).splice(+el.dataset.i, 1); A.rerender(); };
   ACT.bwSwap = el => {
+    if (p7() && bw.its) { const P7 = p7(), k = +el.dataset.i, it = bw.its[k]; if (!it) return; it.not = (it.not || []).concat(it.ex); const L = P7.others(it.ex, P7.whereNow(), bw.its.map(x => x.ex), it.p), id = L.find(x => !it.not.includes(x)) || L[0]; if (!id) { toast('Nothing else like it here'); return; } it.ex = id; A.rerender(); return; }
     const i = +el.dataset.i, old = bw.list[i]; bw.seed++;
     const alt = build([old.group], 200, bw.seed, bw.list.map(e => e.id)).filter(e => !bw.list.includes(e))[0];
     if (!alt) { toast('Nothing else for ' + old.group.toLowerCase() + ' here'); return; }
     bw.list[i] = alt; A.rerender();
   };
   const bwName = () => bwParts().slice(0, 3).join(' + ') + (bwParts().length > 3 ? ' +' : '');
-  const bwItems = () => { const sl = soreParts(); return bw.list.map(e => ({ ex: e.id, sets: setsOf(e, sl), reps: 10 })); };
-  ACT.bwSave = () => { const d = S.addDay(bwName(), bwItems()); S.save(true); bw.list = null; A.reset('days'); A.go('day', { id: d.id }); toast('Saved as a day'); };
+  const bwItems = () => { if (p7() && bw.its) return bw.its.map(it => ({ ex: it.ex, sets: it.sets, reps: it.reps, rr: it.rr, p: it.p, c: it.c })); const sl = soreParts(); return bw.list.map(e => ({ ex: e.id, sets: setsOf(e, sl), reps: 10 })); };
+  ACT.bwSave = () => { const d = S.addDay(bwName(), bwItems()); S.save(true); bw.list = null; bw.its = null; A.reset(A.daysRoot()); A.go('day', { id: d.id }); toast('Saved as a day'); };
   ACT.bwStart = () => {
     if (D.active) { toast('Finish the workout that is running first'); return; }
+    if (p7() && bw.its) { const items = bwItems(), name = bwName(); bw.its = null; A.reset('days'); A.startNow({ id: 'one-' + Date.now(), name }, items); return; }          // 1.71: a workout for once leaves no day behind
     const d = S.addDay(bwName(), bwItems()); S.save(true); bw.list = null; A.reset('days'); ACT.startDay({ dataset: { id: d.id } });
   };
 
@@ -141,17 +148,19 @@
   const total = p => p.weeks * perWeek(p);
   // where the person is: session number `at` (0-based), its week and which of the program's days it is
   function where() {
-    const pg = st().program, p = pg && progOf(pg.id); if (!p) return null;
+    const pg = st().program; if (pg && pg.id === 'me') return window.Plan171 ? window.Plan171.where() : null;          // 1.71: the plan the trainer made (plan171.js)
+    const p = pg && progOf(pg.id); if (!p) return null;
     const at = Math.min(pg.at || 0, total(p)), week = Math.min(p.weeks, Math.floor(at / perWeek(p)) + 1), idx = p.week[at % p.week.length];
     return { p, pg, at, week, idx, dayId: pg.dayIds[idx], day: S.getDay(pg.dayIds[idx]), done: at >= total(p) };
   }
   // put this week's reps on the program's days (as an edit of the plan, so it wins over last time's reps once)
   function applyWeek(p, pg, week) {
     const reps = p.reps[Math.min(p.reps.length, week) - 1]; if (!reps) return;
-    pg.dayIds.forEach(id => { const d = S.getDay(id); if (d) d.items.forEach(it => { if (String(it.reps) !== String(reps)) { it.reps = reps; it.planAt = Date.now(); } }); });
+    const T7 = window.Trainer171, rr = reps <= 6 ? [reps - 1, reps] : [reps - 2, reps];          // 1.71: with a trainer the week's reps are what it aims for (they were not followed once there was a last time)
+    pg.dayIds.forEach(id => { const d = S.getDay(id); if (d) d.items.forEach(it => { if (String(it.reps) !== String(reps) || (T7 && !it.rr)) { it.reps = reps; it.planAt = Date.now(); if (T7) { it.rr = rr.slice(); it.c = +it.sets >= 4 ? 'M' : 'S'; } } }); });
   }
   function programCard() {
-    const w = where(); if (!w) return '';
+    const w = where(); if (!w || w.me) return '';
     if (w.done) return `<div class="card" id="progCard"><div class="title">${esc(w.p.name)} finished 🎉</div><p class="small muted mt4">All ${w.p.weeks} weeks done. Its days stay in your list.</p><div class="row mt12"><button class="btn grow" data-act="progStop">Close it</button><button class="btn primary grow" data-act="openPrograms">Pick the next one</button></div></div>`;
     const left = total(w.p) - w.at;
     return `<div class="card" id="progCard" style="border-color:var(--accent)"><div class="row"><div class="grow" style="min-width:0"><div class="k2">${esc(w.p.name)} · week ${w.week} of ${w.p.weeks}</div><div class="title ellipsis">Next: ${w.day ? esc(w.day.name) : 'a day that was deleted'}</div>
@@ -160,14 +169,15 @@
   }
   VIEWS.programs = {
     html() {
-      const w = where();
+      const w = where(), T7 = window.Trainer171;
       let h = top('Programs', 'Follow one for a few weeks; GymDay says what is next');
-      if (w && !w.done) h += `<div class="card" style="border-color:var(--accent)"><div class="row"><div class="grow"><div class="title">${esc(w.p.name)}</div><div class="xs muted">Week ${w.week} of ${w.p.weeks} · workout ${w.at + 1} of ${total(w.p)}</div></div></div>
+      if (T7) h += `<div class="card t7-pg"><div class="row">${T7.face()}<div class="grow"><div class="title">${w && w.me ? 'You’re on your own plan' : 'A plan made for you'}</div><div class="xs muted mt4">${w && w.me ? `Week ${w.week}, made by your trainer.` : 'From your goal, your days, your time and your gym.'}</div></div></div><button class="btn ${w && w.me ? '' : 'primary '}block mt12" data-act="${w && w.me ? 'trOpen' : T7.hired() ? 'trPlanMe' : 'trOpen'}">${w && w.me ? 'See it' : 'Make my plan'}</button></div><h3 class="mt16 mb8">Or a ready-made one</h3>`;
+      if (w && !w.done && !w.me) h += `<div class="card" style="border-color:var(--accent)"><div class="row"><div class="grow"><div class="title">${esc(w.p.name)}</div><div class="xs muted">Week ${w.week} of ${w.p.weeks} · workout ${w.at + 1} of ${total(w.p)}</div></div></div>
         <div class="row mt12"><button class="btn grow" data-act="progSkip">Skip the next workout</button><button class="btn danger grow" data-act="progStopAsk">Stop this program</button></div></div>`;
       h += PROGRAMS.map(p => { const lost = p.days.reduce((n, d) => n + d[1].filter(([id]) => !has(S.getEx(id))).length, 0);
         return `<div class="card"><div class="row"><div class="grow"><div class="title">${p.name}</div><div class="xs muted mt4">${p.weeks} weeks · ${p.text}</div></div></div>
-        <div class="xs dim mt8">${p.days.map(d => `<b>${d[0]}</b>: ${d[1].map(([id]) => (S.getEx(id) || {}).name || id).join(', ')}`).join('<br>')}</div>
-        ${lost ? `<div class="xs mt8" style="color:#F5B841">${plural(lost, 'exercise')} need${lost === 1 ? 's' : ''} equipment ${esc(gym().name)} does not have; swap them in the day after starting.</div>` : ''}
+        ${(lst => window.__v1651 === false ? `<div class="xs dim mt8">${lst}</div>` : `<details class="pg-ex mt8"><summary class="xs">See the ${p.days.length} workouts and their exercises</summary><div class="xs dim mt4">${lst}</div></details>`)(p.days.map(d => `<b>${d[0]}</b>: ${d[1].map(([id]) => (S.getEx(id) || {}).name || id).join(', ')}`).join('<br>'))}
+        ${lost ? `<div class="xs mt8" style="color:#F5B841">${plural(lost, 'exercise')} need${lost === 1 ? 's' : ''} equipment that isn’t at ${esc(atName())}; ${T7 ? 'I swap them for ones you have.' : 'swap them in the day after starting.'}</div>` : ''}
         <button class="btn ${w && !w.done && w.p.id === p.id ? '' : 'primary'} block mt12" data-act="progStart" data-id="${p.id}" ${w && !w.done && w.p.id === p.id ? 'disabled' : ''}>${w && !w.done && w.p.id === p.id ? 'You are on this one' : 'Start this program'}</button></div>`; }).join('');
       return h;
     }
@@ -175,16 +185,20 @@
   ACT.openPrograms = () => A.go('programs');
   ACT.progStart = el => {
     const p = progOf(el.dataset.id); if (!p) return;
-    const w = where(); if (w && !w.done && !el.dataset.sure) { A.openSheet(`<h2>Switch to ${esc(p.name)}?</h2><p class="muted">You are in week ${w.week} of ${esc(w.p.name)}. Its days stay in your list; only the program's place is forgotten.</p><div class="row mt16"><button class="btn grow" data-act="closeSheet">Stay</button><button class="btn primary grow" data-act="progStart" data-id="${p.id}" data-sure="1">Switch</button></div>`); return; }
-    const dayIds = p.days.map(([name, items]) => { const full = `${p.name} · ${name}`, old = D.days.find(d => d.name === full && d.prog === p.id);
-      return (old || Object.assign(S.addDay(full, items.filter(([id]) => S.getEx(id)).map(([ex, sets]) => ({ ex, sets, reps: p.reps[0] }))), { prog: p.id })).id; });
-    st().program = { id: p.id, start: Date.now(), at: 0, dayIds };
+    const w = where(); if (w && !w.done && !el.dataset.sure) { A.openSheet(`<h2>Switch to ${esc(p.name)}?</h2><p class="muted">You are in week ${w.week} of ${w.me ? 'your own plan' : esc(w.p.name)}. Its days stay in your list${w.me ? '' : "; only the program's place is forgotten"}.</p><div class="row mt16"><button class="btn grow" data-act="closeSheet">Stay</button><button class="btn primary grow" data-act="progStart" data-id="${p.id}" data-sure="1">Switch</button></div>`); return; }
+    const T7 = window.Trainer171 && window.Plan171, t7 = T7 ? Object.assign({ place: 'gym', goal: p.id === '5x5' ? 'strength' : 'muscle', lvl: 1, kit: [], care: [] }, T7.tr() || {}) : null;          // 1.71: what the gym lacks is swapped at once, and the days have short names
+    const fitOne = (id, all) => (T7 && !has(S.getEx(id)) ? T7.others(id, t7, all)[0] || id : id);
+    const dayIds = p.days.map(([name, items]) => { const full = `${p.name} · ${name}`, old = D.days.find(d => (d.name === full || d.name === name) && d.prog === p.id), all = items.map(i => i[0]);
+      return (old || Object.assign(S.addDay(T7 ? name : full, items.filter(([id]) => S.getEx(id)).map(([ex, sets]) => ({ ex: fitOne(ex, all), sets, reps: p.reps[0] }))), { prog: p.id })).id; });
+    st().program = { id: p.id, start: Date.now(), at: 0, dayIds }; if (T7 && st().tr) st().tr.mode = 'own';
+    if (!on() && window.N166 && window.N166.on()) st().trainer = true;          // 1.66: Programs is on the Workouts page for everyone; a started one needs Trainer mode to say what is next
     applyWeek(p, st().program, 1); S.save(true); A.closeSheet(); A.reset('days'); toast(p.name + ' started');
   };
   ACT.progSkip = () => { const w = where(); if (!w) return; advance(w); S.save(true); A.rerender(); toast('Skipped'); };
   ACT.progStopAsk = () => A.openSheet(`<h2>Stop this program?</h2><p class="muted">Its days stay in your list. Only the program's place is forgotten.</p><div class="row mt16"><button class="btn grow" data-act="closeSheet">Keep going</button><button class="btn danger grow" data-act="progStop">Stop</button></div>`);
   ACT.progStop = () => { delete st().program; S.save(true); A.closeSheet(); A.rerender(); toast('Program closed'); };
   function advance(w) {
+    if (w.me) return;          // 1.71: the plan's place is worked out from the log
     w.pg.at = w.at + 1;
     const nw = Math.min(w.p.weeks, Math.floor(w.pg.at / perWeek(w.p)) + 1);
     if (nw !== w.week && w.pg.at < total(w.p)) applyWeek(w.p, w.pg, nw);
@@ -195,9 +209,9 @@
 
   // ---------------- where Trainer mode shows ----------------
   function trainerCard() {
-    if (!on()) return '';
+    if (!on() || window.Trainer171) return '';          // 1.71: the trainer speaks on Today's workout card, and has a page of its own
     return programCard() + `<div class="card" id="trainerCard"><div class="k2">Trainer</div><div class="row mt8" style="gap:8px;flex-wrap:wrap">
-      <button class="btn sm" data-act="openBuilder">Build me a workout</button><button class="btn sm" data-act="openPrograms">Programs</button><button class="btn sm" data-act="openGym">My gym: ${esc(gym().name)}</button></div>${window.__calm === false && window.Sore && window.Sore.trainerHtml ? window.Sore.trainerHtml(false) : ''}</div>`;          // 1.35.2: soreness is on Today's own card once (not here too); the builder still shows it
+      <button class="btn sm" data-act="openBuilder">Build me a workout</button><button class="btn sm" data-act="openPrograms">Programs</button><button class="btn sm" data-act="openGym">Training at ${esc(atName())}</button></div>${window.__calm === false && window.Sore && window.Sore.trainerHtml ? window.Sore.trainerHtml(false) : ''}</div>`;          // 1.35.2: soreness is on Today's own card once (not here too); the builder still shows it
   }
   const home0 = I.homeCards; I.homeCards = () => home0() + trainerCard();
   window.SettingsRows.unshift(() => `<div class="row" style="padding:6px 0"><div class="grow"><b>Trainer mode</b><div class="xs dim">Build me a workout, programs that run over weeks, and a list of what your gym has. They appear on the Today page.</div></div><input type="checkbox" data-bind="optTrainer" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>`);
@@ -235,12 +249,15 @@
   // after the workout opens: what was added, with Undo
   function warmupNote(a, n) {
     if (!n || !a) return;
+    const h7 = !!(window.Trainer171 && window.Trainer171.hired()); if (h7) { if (S.meta.wuSaid) return; S.meta.wuSaid = 1; S.saveMeta(); }          // 1.71: said once; the trainer's page has the switch
     const undo = () => { if (D.active !== a) return; a.items.forEach(it => { it.sets = it.sets.filter(x => !(x.wu && !x.done)); }); S.save(true); A.rerender(); };
-    const msg = `${plural(n, 'warm-up set')} added before your first big lifts (Trainer mode)`;
-    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast(msg, undo); else toast(msg);
+    const msg = h7 ? 'Warm-up sets added' : `${plural(n, 'warm-up set')} added before your first big lifts (Trainer mode)`;
+    // 1.42 (67): Undo was for this workout only; Stop adding turns them off for the next ones too (Settings → Trainer mode turns them on)
+    const stop = window.__calm !== false ? { label: 'Stop adding', fn: () => { undo(); st().warmups = false; S.save(); toast('No more warm-up sets. Settings → Trainer mode → Warm-up sets turns them back on.'); } } : null;
+    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast(msg, undo, stop); else toast(msg);
   }
   window.SettingsRows.splice(1, 0, () => (on() ? `<div class="row" style="padding:6px 0 6px 14px"><div class="grow">Warm-up sets<div class="xs dim">Trainer mode adds a short ramp (about 40%, 60% and 80% of your first working set) before the first big lift for each body part</div></div><input type="checkbox" data-bind="optWarmups" ${st().warmups !== false ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optWarmups') { st().warmups = t.checked; S.save(); toast(t.checked ? 'Warm-up sets are on' : 'Warm-up sets are off'); } });
 
-  window.Trainer = { on, has, gym, gyms, missing, build, freshest, PROGRAMS, where, onSaved, programCard, warmups, warmupNote, ramp };
+  window.Trainer = { at: () => atName(), on, has, gym, gyms, missing, build, freshest, PROGRAMS, where, onSaved, programCard, warmups, warmupNote, ramp };
 })();

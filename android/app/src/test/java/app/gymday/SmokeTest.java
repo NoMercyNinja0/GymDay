@@ -19,7 +19,6 @@ import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.Chronometer;
 import android.widget.FrameLayout;
-import android.widget.ProgressBar;
 import android.widget.RemoteViews;
 import android.widget.TextView;
 
@@ -91,8 +90,25 @@ public class SmokeTest {
         assertEquals("0:00", WorkoutNotifier.clock(-5));
     }
 
+    /** The two buttons of the running workout's card as words: Android 16 has its own plain ones, before it the opened card draws them (1.66). */
+    String btns(Notification n) {
+        if (Build.VERSION.SDK_INT >= 36) {
+            StringBuilder s = new StringBuilder();
+            if (n.actions != null) for (Notification.Action a : n.actions) s.append(s.length() > 0 ? "|" : "").append(a.title);
+            return s.toString();
+        }
+        assertTrue("no plain buttons under the drawn ones", n.actions == null || n.actions.length == 0);
+        if (n.bigContentView == null) return "";
+        View v = n.bigContentView.apply(c, new android.widget.FrameLayout(c));
+        StringBuilder s = new StringBuilder();
+        int[][] ids = {{R.id.l_b0, R.id.l_b0t}, {R.id.l_b1, R.id.l_b1t}};
+        for (int[] id : ids) if (v.findViewById(id[0]).getVisibility() == View.VISIBLE) s.append(s.length() > 0 ? "|" : "").append(((android.widget.TextView) v.findViewById(id[1])).getText());
+        assertEquals("a watch keeps them", s.length() == 0 ? 0 : s.toString().split("\\|").length, new Notification.WearableExtender(n).getActions().size());
+        return s.toString();
+    }
+
     @Test
-    public void cardHasTimerProgressAndThreeButtons() throws Exception {
+    public void cardHasTimerProgressAndTwoButtons() throws Exception {
         Notification n = WorkoutNotifier.build(c, new JSONObject(card()), true);
         assertEquals("Push day", n.extras.getString(Notification.EXTRA_TITLE));
         assertEquals("Bench press · set 2 of 4", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
@@ -100,11 +116,7 @@ public class SmokeTest {
         assertTrue((n.flags & Notification.FLAG_ONGOING_EVENT) != 0);
         assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER));
         assertTrue(n.extras.getBoolean("android.requestPromotedOngoing"));
-        assertEquals(3, n.actions.length);
-        assertEquals("Tick set ✓", n.actions[0].title.toString());
-        assertEquals("Next exercise", n.actions[1].title.toString());
-        assertEquals("Pause", n.actions[2].title.toString());
-        assertNotNull(n.actions[0].actionIntent);
+        assertEquals("1.63: only Tick set and Pause on the card (no Next exercise)", Build.VERSION.SDK_INT >= 36 ? "Tick set ✓|Pause" : "Tick set|Pause", btns(n));
         assertEquals(Notification.VISIBILITY_PUBLIC, n.visibility);
         if (Build.VERSION.SDK_INT >= 36) {
             assertEquals("android.app.Notification$ProgressStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
@@ -126,10 +138,34 @@ public class SmokeTest {
         Notification n = WorkoutNotifier.build(c, new JSONObject(PAUSED), true);
         assertEquals("Push day · paused at 12:34", n.extras.getString(Notification.EXTRA_TITLE));
         assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER));
-        assertEquals(2, n.actions.length);
-        assertEquals("Resume", n.actions[0].title.toString());
-        assertEquals("Finish workout", n.actions[1].title.toString());
+        assertEquals(Build.VERSION.SDK_INT >= 36 ? "Resume|Finish workout" : "Resume|Finish", btns(n));
         if (Build.VERSION.SDK_INT >= 36) assertTrue(n.hasPromotableCharacteristics());
+    }
+
+    @Test
+    public void cardWhenEverySetIsTickedOffersFinishAndPause() throws Exception {
+        // 1.63: the two buttons follow the widget's rule: Finish in Tick set's place once every set is ticked
+        Notification n = WorkoutNotifier.build(c, new JSONObject("{\"title\":\"Push day\",\"done\":14,\"total\":14,\"btns\":[[\"finish\",\"Finish workout\"],[\"next\",\"Next exercise\"],[\"pause\",\"Pause\"]]}"), true);
+        assertEquals(Build.VERSION.SDK_INT >= 36 ? "Finish workout|Pause" : "Finish|Pause", btns(n));
+    }
+
+    @Test
+    public void nextSetLineGoesUnderTheTimer() throws Exception {
+        // 1.63: the page's line with the next set and its weight is the sub text (the line under the timer); the text line then has the count
+        JSONObject j = new JSONObject(card()); j.put("sub", "Next: set 3 of 4 · 60 kg × 8 · Bench Press");
+        Notification n = WorkoutNotifier.build(c, j, true);
+        assertEquals("Next: set 3 of 4 · 60 kg × 8 · Bench Press", n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString());
+        assertEquals("5 of 14 sets", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+        assertEquals(2, btns(n).split("\\|").length);
+        if (Build.VERSION.SDK_INT >= 36) assertTrue("still fit for the capsule", n.hasPromotableCharacteristics());
+        // with no page to press the buttons (open only) it is as before
+        Notification o = WorkoutNotifier.build(c, j, false);
+        assertEquals("Tap to open GymDay and carry on", o.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+        assertEquals("5 of 14 sets", o.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString());
+        // a card with no sets and a line: the line, and no empty text line
+        Notification e = WorkoutNotifier.build(c, new JSONObject("{\"title\":\"Push\",\"sub\":\"No exercises yet\",\"btns\":[[\"pause\",\"Pause\"]]}"), true);
+        assertEquals("No exercises yet", e.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString());
+        assertNull(e.extras.getCharSequence(Notification.EXTRA_TEXT));
     }
 
     @Test
@@ -143,8 +179,7 @@ public class SmokeTest {
     public void oddCardsDoNotCrash() throws Exception {
         assertNotNull(WorkoutNotifier.build(c, new JSONObject("{}"), true));
         Notification n = WorkoutNotifier.build(c, new JSONObject("{\"title\":\"X\",\"total\":0,\"segs\":[0,-2],\"btns\":[[\"rm -rf\",\"Bad\"],[\"tick\",\"A\"],[\"next\",\"B\"],[\"pause\",\"C\"],[\"finish\",\"D\"]]}"), true);
-        assertEquals("a button the app does not know is left out, and never more than three", 3, n.actions.length);
-        assertEquals("A", n.actions[0].title.toString());
+        assertEquals("a button the app does not know is left out; the card has Tick set and Pause only", Build.VERSION.SDK_INT >= 36 ? "A|C" : "Tick set|Pause", btns(n));
     }
 
     // ---------------------------------------------------------------- page -> card -> buttons -> page
@@ -174,7 +209,7 @@ public class SmokeTest {
         shadowOf(Looper.getMainLooper()).idle();
         Notification n = shadowOf(nm).getNotification(WorkoutNotifier.ID_WORKOUT);
         assertNotNull(n);
-        assertEquals(3, n.actions.length);
+        assertEquals("1.63: Tick set and Pause", 2, btns(n).split("\\|").length);
         Intent svc = shadowOf(c).getNextStartedService();
         assertNotNull(svc);
         assertEquals(WorkoutService.class.getName(), svc.getComponent().getClassName());
@@ -195,7 +230,7 @@ public class SmokeTest {
         // the page says paused: the card follows
         call(b, "workoutCard", PAUSED);
         shadowOf(Looper.getMainLooper()).idle();
-        assertEquals(2, shadowOf(nm).getNotification(WorkoutNotifier.ID_WORKOUT).actions.length);
+        assertEquals(2, btns(shadowOf(nm).getNotification(WorkoutNotifier.ID_WORKOUT)).split("\\|").length);
 
         // the screen is closed: no page, so no buttons, on the card and on the widget
         ac.pause().stop().destroy();
@@ -204,9 +239,9 @@ public class SmokeTest {
         n = shadowOf(nm).getNotification(WorkoutNotifier.ID_WORKOUT);
         assertTrue(n.actions == null || n.actions.length == 0);
         WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), PAUSED)).commit();
-        View w = inflate(WeekWidget.views(c, WeekWidget.FULL));
-        assertEquals("Open GymDay", text(w, R.id.w_b0));
-        assertFalse(shown(w, R.id.w_b1));
+        View w = inflate(WeekWidget.views(c, WeekWidget.FULL, 340, System.currentTimeMillis()));
+        assertEquals("Open GymDay", text(w, R.id.g_b0t));
+        assertFalse(shown(w, R.id.g_b1));
         // a press with no page to hand it to keeps it that way instead of crashing
         new ActionReceiver().onReceive(c, new Intent(c, ActionReceiver.class).setAction(WorkoutNotifier.ACT + "tick"));
         assertTrue(WorkoutNotifier.prefs(c).getBoolean("wOpenOnly", false));
@@ -215,7 +250,7 @@ public class SmokeTest {
         ActivityController<MainActivity> ac2 = Robolectric.buildActivity(MainActivity.class).create().start().resume();
         call(bridge(ac2.get()), "workoutCard", card());
         shadowOf(Looper.getMainLooper()).idle();
-        assertEquals(3, shadowOf(nm).getNotification(WorkoutNotifier.ID_WORKOUT).actions.length);
+        assertEquals("1.63: Tick set and Pause", 2, btns(shadowOf(nm).getNotification(WorkoutNotifier.ID_WORKOUT)).split("\\|").length);
         assertFalse(WorkoutNotifier.prefs(c).getBoolean("wOpenOnly", false));
 
         // workout over
@@ -251,14 +286,22 @@ public class SmokeTest {
 
     @Test
     public void widgetStartHandsTheDayToThePage() throws Exception {
-        Intent i = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", "d1");
+        String tok = MainActivity.widgetToken(c);          // 1.62 (B4): GymDay's own widgets carry this phone's secret
+        Intent i = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", "d1").putExtra("tok", tok);
         MainActivity a = Robolectric.buildActivity(MainActivity.class, i).create().start().resume().get();
         assertEquals("d1", call(bridge(a), "pendingStart"));
         assertEquals("only once", "", call(bridge(a), "pendingStart"));
 
-        Intent odd = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", "');alert(1);('");
+        Intent odd = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", "');alert(1);('").putExtra("tok", tok);
         MainActivity a2 = Robolectric.buildActivity(MainActivity.class, odd).create().get();
         assertEquals("alert1", call(bridge(a2), "pendingStart"));
+
+        Intent foreign = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", "d1");
+        assertEquals("another app can't open a chosen day", "", call(bridge(Robolectric.buildActivity(MainActivity.class, foreign).create().get()), "pendingStart"));
+        Intent wrong = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", "d1").putExtra("tok", "0123456789abcdef0123456789abcdef");
+        assertEquals("nor with a made-up secret", "", call(bridge(Robolectric.buildActivity(MainActivity.class, wrong).create().get()), "pendingStart"));
+        Intent today = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", "today");
+        assertEquals("the app icon's shortcut needs none", "today", call(bridge(Robolectric.buildActivity(MainActivity.class, today).create().get()), "pendingStart"));
 
         Intent none = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START);
         assertEquals("-", call(bridge(Robolectric.buildActivity(MainActivity.class, none).create().get()), "pendingStart"));
@@ -271,122 +314,81 @@ public class SmokeTest {
 
     // ---------------------------------------------------------------- the widget
 
+    /** 1.66: the new look's GymDay widget on every Android version the app runs on (LookTest looks at it closely on one). */
     @Test
     public void widgetBeforeTheAppWasEverOpened() {
-        View w = inflate(WeekWidget.views(c, WeekWidget.FULL));
-        assertEquals("0 workouts this week", text(w, R.id.w_count));
-        assertEquals("Ready when you are", text(w, R.id.w_today));
-        assertEquals("Start", text(w, R.id.w_start));
-        assertFalse(shown(w, R.id.w_work));
-        assertNotNull(inflate(WeekWidget.views(c, WeekWidget.SMALL)));
-        WorkoutNotifier.prefs(c).edit().putString("wData", "not json").commit();
-        assertNotNull(inflate(WeekWidget.views(c, WeekWidget.FULL)));
-    }
-
-    @Test
-    public void widgetShowsTheWeekAndToday() {
-        WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), "null")).commit();
-        View w = inflate(WeekWidget.views(c, WeekWidget.FULL));
-        assertEquals("2 of 3 this week", text(w, R.id.w_count));
-        assertEquals("TODAY", text(w, R.id.w_lbl));
-        assertEquals("Push day", text(w, R.id.w_today));
-        assertEquals("Start", text(w, R.id.w_start));
-        assertTrue(shown(w, R.id.w_dots));
-        assertTrue(shown(w, R.id.w_idle));
-        assertFalse(shown(w, R.id.w_work));
-        assertEquals("M", text(w, R.id.w_d0));
-        assertEquals(0xFF04121F, ((TextView) w.findViewById(R.id.w_d0)).getCurrentTextColor());       // Monday was trained
-        assertTrue(w.findViewById(R.id.w_start).hasOnClickListeners());
-
-        View s = inflate(WeekWidget.views(c, WeekWidget.SMALL));
-        assertEquals("2 of 3 this week", text(s, R.id.w_s1));
-        assertEquals("Today: Push day", text(s, R.id.w_s2));
-        assertEquals("Start", text(s, R.id.w_start));
-
-        // a rest day, and no weekly schedule
-        WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay("null"), "null")).commit();
-        w = inflate(WeekWidget.views(c, WeekWidget.FULL));
-        assertEquals("Rest day", text(w, R.id.w_today));
-        assertEquals("Open", text(w, R.id.w_start));
-        WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), "null").replace("\"sched\":true", "\"sched\":false")).commit();
-        w = inflate(WeekWidget.views(c, WeekWidget.FULL));
-        assertEquals("LAST WORKOUT", text(w, R.id.w_lbl));
-        assertEquals("Leg day", text(w, R.id.w_today));
-
-        // last week's numbers are not shown as this week's
-        long old = System.currentTimeMillis() - 9 * 86400000L;
-        WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), "null").replaceAll("\"ws\":\\d+", "\"ws\":" + old)).commit();
-        w = inflate(WeekWidget.views(c, WeekWidget.FULL));
-        assertEquals("0 of 3 this week", text(w, R.id.w_count));
-        assertEquals(0xFF04121F == ((TextView) w.findViewById(R.id.w_d0)).getCurrentTextColor(), false);
+        long now = System.currentTimeMillis();
+        for (int look = WeekWidget.ROW; look <= WeekWidget.TALL; look++) assertNotNull(inflate(WeekWidget.views(c, look, 340, now)));
+        WorkoutNotifier.prefs(c).edit().putString("wData", "not json").putString("tData", "[1]").putString("rData", "x").putString("fData", "{").putString("wLogs", "?").commit();
+        for (int look = WeekWidget.ROW; look <= WeekWidget.TALL; look++) assertNotNull(inflate(WeekWidget.views(c, look, 250, now)));
+        assertNotNull(inflate(TodayWidget.views(c, TodayWidget.FULL, 340, now)));
+        assertNotNull(inflate(FoodWidget.views(c, FoodWidget.FULL, 340, now)));
+        assertNotNull(inflate(BarsWidget.views(c, BarsWidget.FULL, 340, now)));
+        assertNotNull(inflate(RingWidget.views(c, RingWidget.FULL, now)));
+        assertNotNull(inflate(StreakWidget.views(c, StreakWidget.FULL, now)));
+        for (int look = BodyWidget.TINY; look <= BodyWidget.WIDE; look++) assertNotNull(inflate(BodyWidget.views(c, look, now)));
+        assertNotNull(inflate(QuickWidget.views(c, false)));
     }
 
     @Test
     public void widgetDuringAWorkout() {
+        long now = System.currentTimeMillis();
         WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), card())).commit();
-        View w = inflate(WeekWidget.views(c, WeekWidget.FULL));
-        assertTrue(shown(w, R.id.w_work));
-        assertFalse(shown(w, R.id.w_dots));
-        assertFalse(shown(w, R.id.w_idle));
-        assertEquals("5 of 14 sets", text(w, R.id.w_count));
-        assertEquals("Push day", text(w, R.id.w_title));
-        assertEquals("Bench press · set 2 of 4", text(w, R.id.w_text));
-        assertTrue(shown(w, R.id.w_timer));
-        assertFalse(shown(w, R.id.w_frozen));
-        Chronometer ch = w.findViewById(R.id.w_timer);
+        View w = inflate(WeekWidget.views(c, WeekWidget.FULL, 340, now));
+        assertEquals("Bench press · set 2 of 4", text(w, R.id.g_sub));                  // a card from an older page: its text and its title
+        assertEquals("Push day", String.valueOf(w.findViewById(R.id.g_title).getContentDescription()));
+        assertEquals("5 of 14 sets done", String.valueOf(w.findViewById(R.id.g_segs).getContentDescription()));
+        assertTrue(shown(w, R.id.g_timer));
+        assertFalse(shown(w, R.id.g_frozen));
+        Chronometer ch = w.findViewById(R.id.g_timer);
         long ran = android.os.SystemClock.elapsedRealtime() - ch.getBase();
         assertTrue("the timer starts ten minutes back: " + ran, Math.abs(ran - 600000) < 5000);
-        ProgressBar bar = w.findViewById(R.id.w_bar);
-        assertEquals(14, bar.getMax());
-        assertEquals(5, bar.getProgress());
-        assertEquals("✓ Tick set", text(w, R.id.w_b0));
-        assertEquals("Next", text(w, R.id.w_b1));
-        assertEquals("Pause", text(w, R.id.w_b2));
-        assertTrue(w.findViewById(R.id.w_b0).hasOnClickListeners());
+        assertEquals("Tick set", text(w, R.id.g_b0t));                      // 1.60: Tick set and Pause only, no Next
+        assertEquals("Pause", text(w, R.id.g_b1t));
+        assertTrue(w.findViewById(R.id.g_b0).hasOnClickListeners());
 
-        View s = inflate(WeekWidget.views(c, WeekWidget.SMALL));
-        assertEquals("Push day", text(s, R.id.w_s1));
-        assertEquals("✓ Tick set", text(s, R.id.w_start));
-        assertTrue(shown(s, R.id.w_timer));
+        View s = inflate(WeekWidget.views(c, WeekWidget.ROW, 340, now));
+        assertEquals("Push day", text(s, R.id.g_s1));
+        assertEquals("Tick set", text(s, R.id.g_startt));
+        assertTrue(shown(s, R.id.g_timer));
 
         WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), PAUSED)).commit();
-        w = inflate(WeekWidget.views(c, WeekWidget.FULL));
-        assertFalse(shown(w, R.id.w_timer));
-        assertEquals("Paused 12:34", text(w, R.id.w_frozen));
-        assertEquals("Resume", text(w, R.id.w_b0));
-        assertEquals("Finish", text(w, R.id.w_b1));
-        assertFalse(shown(w, R.id.w_b2));
-        s = inflate(WeekWidget.views(c, WeekWidget.SMALL));
-        assertEquals("Push day · paused", text(s, R.id.w_s1));
-        assertEquals("Resume", text(s, R.id.w_start));
-        assertFalse(shown(s, R.id.w_timer));
+        w = inflate(WeekWidget.views(c, WeekWidget.LOW, 340, now));
+        assertFalse(shown(w, R.id.g_timer));
+        assertEquals("12:34", text(w, R.id.g_frozen));                     // the time stands still in grey
+        assertEquals("Resume", text(w, R.id.g_b0t));
+        assertEquals("Finish", text(w, R.id.g_b1t));
+        s = inflate(WeekWidget.views(c, WeekWidget.ROW, 340, now));
+        assertEquals("Push day · paused", text(s, R.id.g_s1));
+        assertEquals("Resume", text(s, R.id.g_startt));
+        assertFalse(shown(s, R.id.g_timer));
     }
 
     @Test
-    public void lowWidgetLeavesOutItsHeadingLine() {
-        WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), "null")).commit();
-        View w = inflate(WeekWidget.views(c, WeekWidget.COMPACT));
-        assertFalse(shown(w, R.id.w_head));
-        assertEquals("TODAY · 2 OF 3 THIS WEEK", text(w, R.id.w_lbl));
-        assertEquals("Push day", text(w, R.id.w_today));
-        assertTrue(shown(inflate(WeekWidget.views(c, WeekWidget.FULL)), R.id.w_head));
-        WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), card())).commit();
-        w = inflate(WeekWidget.views(c, WeekWidget.COMPACT));
-        assertFalse(shown(w, R.id.w_head));
-        assertEquals("✓ Tick set", text(w, R.id.w_b0));
-    }
-
-    @Test
-    public void widgetPlacedOnTheHomeScreen() {
+    public void everyWidgetPlacedOnTheHomeScreen() {
         WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), "null")).commit();
         android.appwidget.AppWidgetManager m = android.appwidget.AppWidgetManager.getInstance(c);
-        int id = shadowOf(m).createWidget(WeekWidget.class, R.layout.widget_week);
-        View w = shadowOf(m).getViewFor(id);       // Android 12+: one of the three sizes, chosen by the (stand-in) home screen
-        boolean small = w.findViewById(R.id.w_s1) != null;
-        assertEquals("2 of 3 this week", text(w, small ? R.id.w_s1 : R.id.w_count));
+        Class<?>[] all = {WeekWidget.class, TodayWidget.class, FoodWidget.class, BarsWidget.class, RingWidget.class, StreakWidget.class, BodyWidget.class, QuickWidget.class};
+        int[] first = {R.layout.wg_face, R.layout.wg_today, R.layout.wg_food, R.layout.wg_bars, R.layout.wg_ring, R.layout.wg_streak, R.layout.wg_body, R.layout.wg_quick};
+        int[] ids = new int[all.length];
+        for (int i = 0; i < all.length; i++) {
+            @SuppressWarnings("unchecked") Class<? extends android.appwidget.AppWidgetProvider> k = (Class<? extends android.appwidget.AppWidgetProvider>) all[i];
+            ids[i] = shadowOf(m).createWidget(k, first[i]);
+            assertNotNull(k.getSimpleName(), shadowOf(m).getViewFor(ids[i]));
+        }
         WorkoutNotifier.prefs(c).edit().putString("wData", week(everyDay(DAY), card())).commit();
-        WeekWidget.refresh(c);
-        w = shadowOf(m).getViewFor(id);
-        assertEquals("Push day", text(w, small ? R.id.w_s1 : R.id.w_title));
+        WStyle.refreshAll(c);
+        View w = shadowOf(m).getViewFor(ids[0]);       // Android 12+: one of the looks, chosen by the (stand-in) home screen
+        assertEquals("Tick set", text(w, w.findViewById(R.id.g_s1) != null ? R.id.g_startt : R.id.g_b0t));
+        // the next moment the widgets may say something else has its alarm, which does not wake the phone
+        boolean face = false;
+        for (org.robolectric.shadows.ShadowAlarmManager.ScheduledAlarm a : shadowOf(c.getSystemService(android.app.AlarmManager.class)).getScheduledAlarms())
+            if (WeekWidget.ACT_FACE.equals(shadowOf(a.operation).getSavedIntent().getAction())) {
+                face = true;
+                assertEquals(android.app.AlarmManager.RTC, a.type);
+                assertTrue(a.triggerAtTime > System.currentTimeMillis());
+            }
+        assertTrue(face);
+        new WeekWidget().onReceive(c, new Intent(c, WeekWidget.class).setAction(WeekWidget.ACT_FACE));
     }
 }

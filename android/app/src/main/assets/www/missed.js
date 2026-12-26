@@ -37,9 +37,10 @@
   function dayDue(t) {
     const days = D.days; if (!days.length) return null;
     if (D.settings.schedule && D.settings.week) { const id = D.settings.week[new Date(t).getDay()]; const d = id && S.getDay(id); if (d) return d; }
-    const before = D.sessions.filter(s => s.start < t && !s.est).sort((a, b) => b.start - a.start)[0];
-    const i = before ? days.findIndex(d => d.id === before.dayId) : -1;
-    return days[(i + 1) % days.length];
+    const w7 = window.Plan171 && window.Plan171.on() ? window.Plan171.where() : null, list = w7 ? w7.days : days, mine = s => !w7 || list.some(d => d.id === s.dayId);          // 1.71: with a trainer, its plan's workouts one after another
+    const before = D.sessions.filter(s => s.start < t && !s.est && mine(s)).sort((a, b) => b.start - a.start)[0];
+    const i = before ? list.findIndex(d => d.id === before.dayId) : -1;
+    return list[(i + 1) % list.length];
   }
   // the last time each exercise was done before t (not an estimate): its working sets
   function lastBefore(exId, t) {
@@ -105,7 +106,10 @@
   ACT.missDrop = el => {
     const s = find(el.dataset.id); if (!s) return;
     D.sessions = D.sessions.filter(x => x !== s); S.data.sessions = D.sessions; S.save(true); A.closeSheet(); A.rerender();
-    toast('Removed'); setTimeout(showNext, 400);
+    // 1.62 (12): with a way back (the next question waits until the Undo has gone)
+    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Removed', () => { if (D.sessions.some(x => x.id === s.id)) return; D.sessions.push(s); D.sessions.sort((a, b) => a.start - b.start); S.data.sessions = D.sessions; S.save(true); A.rerender(); });
+    else toast('Removed');
+    setTimeout(showNext, 400);
   };
   // Today: until it's answered
   function missCard() {

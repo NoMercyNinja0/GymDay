@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The Food widget: calories and protein as two rings and two lines; the usual meal of this time in one tap (or Add food), and a meal photo. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/f_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:paddingStart="6dp" android:paddingEnd="12dp" android:background="@drawable/wg_bg_food_d">
+    <ImageView android:id="@+id/f_ring" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="gone" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/f_ringd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="visible" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="5dp" android:orientation="vertical">
+        <LinearLayout android:id="@+id/f_kcalr" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:id="@+id/f_kcali" android:layout_width="10dp" android:layout_height="10dp" android:src="@drawable/wg_k_go_d" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/f_kcal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="7dp" />
+                <TextView android:id="@+id/f_kcalt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#B4C3DE" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="5dp" />
+            </LinearLayout>
+        <LinearLayout android:id="@+id/f_protr" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="7dp">
+                <ImageView android:id="@+id/f_proti" android:layout_width="10dp" android:layout_height="10dp" android:src="@drawable/wg_p_go_d" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/f_prot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="7dp" />
+                <TextView android:id="@+id/f_prott" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#B4C3DE" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="5dp" />
+            </LinearLayout>
+        <TextView android:id="@+id/f_k" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Your usual dinner" android:textColor="#9FE9DB" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="12dp" />
+        <LinearLayout android:id="@+id/f_chips" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical">
+            <LinearLayout android:id="@+id/f_add" android:layout_width="wrap_content" android:layout_height="48dp" android:orientation="horizontal" android:gravity="center_vertical"
+                android:paddingStart="11dp" android:paddingEnd="14dp" android:background="@drawable/wg_chip48_d">
+                <ImageView android:id="@+id/f_addi" android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_wg_plus" android:tint="#5FE4FF" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/f_addt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Add food" android:textColor="#EEF4FF" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="7dp" />
+            </LinearLayout>
+            <FrameLayout android:id="@+id/f_photo" android:layout_width="48dp" android:layout_height="48dp" android:background="@drawable/wg_round48_d" android:contentDescription="Meal photo" android:layout_marginStart="2dp">
+                <ImageView android:id="@+id/f_photoi" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_wg_camera" android:tint="#EEF4FF" android:importantForAccessibility="no" android:layout_gravity="center" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

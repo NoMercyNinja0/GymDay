@@ -19,8 +19,12 @@ android {
         applicationId = "app.gymday"
         minSdk = 26
         targetSdk = 36      // 1.30: Google Play needs Android 16 (API 36) for new apps and updates
-        versionCode = 60
-        versionName = "1.35.2"
+        versionCode = 109
+        versionName = "1.72.0"
+        // 1.44: the barcode reader's native code only for phone chips (no x86 emulators), which keeps the APK small
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -55,13 +59,28 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            // 1.55: -PrSdks=36 runs the phone-side tests on those Android versions only (fewer Android stand-ins to download)
+            all { t -> (project.findProperty("rSdks") as String?)?.let { t.systemProperty("robolectric.enabledSdks", it) } }
         }
     }
 
     // Images are already compressed; don't let aapt recompress / strip anything.
     androidResources {
-        noCompress += listOf("jpg", "json")
+        noCompress += listOf("jpg", "json", "mp4", "webp")      // 1.52: the exercise clips and pictures are read straight from the APK
     }
+
+    // 1.59: Moonshine's native code only for 64-bit Arm phones (about 18 MB): a 32-bit phone keeps the phone's speech service
+    packaging {
+        jniLibs {
+            excludes += listOf("lib/armeabi-v7a/libmoonshine.so", "lib/armeabi-v7a/libmoonshine-jni.so", "lib/armeabi-v7a/libonnxruntime.so")
+            // 1.59: the native code is kept compressed in the app and unpacked when it is installed (about 14 MB smaller), so the
+            // test APK stays under the chat's 400 MiB limit for files. Every 64-bit library is 16 KB aligned inside (readelf).
+            useLegacyPackaging = true
+        }
+    }
+
+    // 1.55: the exercise clips and pictures come in the install-time asset pack ":media" (media/build.gradle.kts)
+    assetPacks += listOf(":media")
 
     // 1.24: what ships is the joined copy of the page that the bundleWww task below makes, not src/main/assets itself.
     sourceSets {
@@ -115,6 +134,18 @@ dependencies {
     // v1.8: the barcode scanner of Google Play services (no camera permission: Play services shows its own scanner screen)
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("androidx.core:core:1.12.0")                                   // FileProvider: a photo taken with the camera for a packet
+    // 1.44: GymDay's own barcode screen (ScanActivity): CameraX and ML Kit's barcode reader with its model inside the app
+    implementation("androidx.camera:camera-camera2:1.6.2")
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
+    implementation("androidx.activity:activity:1.12.4")                           // ScanActivity is a ComponentActivity (back handling, the camera's lifecycle)
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // 1.55: the page is served from https://appassets.androidplatform.net (WebViewAssetLoader) instead of file://
+    implementation("androidx.webkit:webkit:1.18.0")
+    // 1.59: GymDay's own listener (Ears.java): Moonshine's speech library (MIT licence, github.com/moonshine-ai/moonshine).
+    // Only its own classes and native code: the extras it lists (AppCompat, Material, OkHttp, WorkManager) are for its sample
+    // screens and its downloader, which GymDay doesn't use.
+    implementation("ai.moonshine:moonshine-voice:0.1.6") { isTransitive = false }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
 }

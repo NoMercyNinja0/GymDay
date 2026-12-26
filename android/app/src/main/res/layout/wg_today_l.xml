@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The Today widget: readiness, and beside it the calories left, the protein and the next workout. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/t_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:paddingStart="6dp" android:paddingEnd="16dp" android:background="@drawable/wg_bg_dawn_l">
+    <ImageView android:id="@+id/t_ring" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="visible" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/t_ringd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:visibility="gone" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="5dp" android:orientation="vertical">
+        <TextView android:id="@+id/t_date" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#A8480A" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+        <ImageView android:id="@+id/t_word" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:tint="#0B1B3A" android:importantForAccessibility="no" android:layout_marginTop="5dp" />
+        <LinearLayout android:id="@+id/t_rows" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:orientation="vertical">
+            <LinearLayout android:id="@+id/t_kcalr" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_wg_flame" android:tint="#A8480A" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/t_kcal" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#0B1B3A" android:textSize="13.5sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="8dp" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/t_protr" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="7dp">
+                <ImageView android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_wg_fork" android:tint="#0B7466" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/t_prot" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#0B1B3A" android:textSize="13.5sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="8dp" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/t_nextr" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="7dp">
+                <ImageView android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_wg_dumbbell" android:tint="#1F62E6" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/t_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#0B1B3A" android:textSize="13.5sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="8dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

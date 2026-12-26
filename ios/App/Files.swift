@@ -1,7 +1,8 @@
 import Foundation
 
 /// The same files as on Android: the workout data, this device's own sign-in and sync notes ("meta"), and the setup and meal
-/// photos, in the app's Application Support folder (which iPhone backs up to iCloud with the rest of the phone).
+/// photos, in the app's Application Support folder (which iPhone backs up to iCloud with the rest of the phone). 1.64: the sign-in notes are left out of the backups, as on Android, so a restored or copied backup carries no
+/// sign-in; that phone signs in again.
 final class Files {
     static let shared = Files()
 
@@ -13,6 +14,7 @@ final class Files {
         dir = base.appendingPathComponent("GymDay", isDirectory: true)
         photos = dir.appendingPathComponent("photos", isDirectory: true)
         try? FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+        Self.keepOut(dir.appendingPathComponent("gymday-meta.json"))          // a file written by an older build too
     }
 
     private var dataFile: URL { dir.appendingPathComponent("gymday-data.json") }
@@ -22,7 +24,19 @@ final class Files {
     func loadMeta() -> String { (try? String(contentsOf: metaFile, encoding: .utf8)) ?? "" }
 
     @discardableResult func saveData(_ json: String) -> Bool { write(json, to: dataFile) }
-    @discardableResult func saveMeta(_ json: String) -> Bool { write(json, to: metaFile) }
+    @discardableResult func saveMeta(_ json: String) -> Bool {
+        let ok = write(json, to: metaFile)
+        if ok { Self.keepOut(metaFile) }          // each write makes a new file, so the mark goes on again every time
+        return ok
+    }
+
+    /// Marks a file as not to be backed up (iCloud, or a computer).
+    static func keepOut(_ file: URL) {
+        var u = file
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? u.setResourceValues(v)
+    }
 
     private func write(_ s: String, to url: URL) -> Bool {
         do {

@@ -14,24 +14,25 @@
   const BODY = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Core', 'Quads', 'Hamstrings', 'Glutes', 'Calves'];
   const GROUP_OF = [[/forearm|brachiorad|grip|wrist/i, 'Forearms'], [/chest|pec/i, 'Chest'], [/delt|shoulder|rotator/i, 'Shoulders'], [/tricep/i, 'Triceps'], [/bicep|brachialis/i, 'Biceps'],
     [/\blats?\b|trap|rhomboid|back|erector|teres/i, 'Back'], [/quad/i, 'Quads'], [/hamstring/i, 'Hamstrings'], [/glute/i, 'Glutes'], [/calf|calves|soleus/i, 'Calves'], [/\babs?\b|core|oblique/i, 'Core']];
-  const groupOf = name => { for (const [re, g] of GROUP_OF) if (re.test(name)) return g; return null; };
-  // A ticked set counts fully for the exercise's own body part and half for each other part it also works.
-  function muscleStats(from, to) {
+  const gKept = new Map(), groupOf = name => { let g = gKept.get(name); if (g === undefined) { g = null; for (const [re, x] of GROUP_OF) if (re.test(name)) { g = x; break; } if (gKept.size < 2000) gKept.set(name, g); } return g; };          // 1.72: kept, a year's recap asks for it thousands of times
+  // A ticked set counts fully for each body part the exercise is mainly for (a squat: quads and glutes) and half for each part that helps, so the numbers are rounded to whole sets.
+  // only: the sets of that time alone, without when each part was last used (1.72: a month or a year does not need the rest of the log)
+  function muscleStats(from, to, only) {
     const sets = {}, last = {}; BODY.forEach(g => { sets[g] = 0; last[g] = 0; });
-    for (const s of D.sessions) for (const it of s.items) {
+    for (const s of only ? D.sessions.filter(x => x.start >= from && x.start < to) : D.sessions) for (const it of s.items) {
       if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue;
       const n = it.sets.filter(S.work).length; if (!n) continue;
-      const g = BODY.includes(ex.group) ? ex.group : groupOf((ex.primary || []).join(' '));
-      const also = [...new Set((ex.secondary || []).map(groupOf).filter(x => x && x !== g))];
-      [g].concat(also).forEach(x => { if (x && s.start > last[x]) last[x] = s.start; });      // any work counts towards "when was it last used"
+      const { main, help } = partsOf(ex);          // 1.37 (1): all its main body parts in full (a squat's glutes too), helpers half
+      main.concat(help).forEach(x => { if (x && s.start > last[x]) last[x] = s.start; });      // any work counts towards "when was it last used"
       if (s.start < from || s.start >= to) continue;
-      if (g) sets[g] += n;
-      also.forEach(x => { sets[x] += n / 2; });
+      main.forEach(x => { sets[x] += n; });
+      help.forEach(x => { sets[x] += n / 2; });
     }
     return { sets, last };
   }
   const lvl = v => (v >= 10 ? 3 : v >= 5 ? 2 : v > 0 ? 1 : 0), COL = ['var(--bf-mus)', 'var(--bf-h1)', 'var(--bf-h2)', 'var(--bf-h3)'];      // 1.35: the anatomy figure's colours
-  const fmtSets = v => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+  const fmtSets = v => (v > 0 && v < 0.5 ? '<1' : String(Math.round(v)));          // 1.36 (18): whole sets in words (a helping part counts half)
+  const sOf = v => (/^<?1$/.test(fmtSets(v)) ? '' : 's');          // "1 set", "<1 set", "2 sets": by the number shown
   // The body figure itself is drawn in body.js. level(part) = 0 … 3.
   // level(areaId) = 0 … 3; opt: see BodyFig.svg. Under the two figures sits the line that names a tapped part.
   const F = window.BodyFig;
@@ -73,23 +74,25 @@
     for (const a of Object.keys(sets)) sets[a] = Math.round(sets[a] * 100) / 100;
     return sets;
   }
-  const setsTip = (sets, when) => id => `${F.name(id)} · ${sets[id] ? fmtSets(sets[id]) + (sets[id] === 1 ? ' set' : ' sets') : 'not worked'} ${when}`;
+  const setsTip = (sets, when) => id => `${F.name(id)} · ${sets[id] ? fmtSets(sets[id]) + ' set' + sOf(sets[id]) : 'not worked'} ${when}`;
   // the body parts an exercise works: its main ones, and the ones that help
+  const pKept = new WeakMap();
   function partsOf(ex) {
+    const k = ex.mine ? null : pKept.get(ex); if (k) return k;          // 1.72: kept for the exercises of the list; one of the person's own can be changed
     const main = new Set(); if (BODY.includes(ex.group)) main.add(ex.group);
     (ex.primary || []).forEach(m => { const g = groupOf(m); if (g) main.add(g); });
     const help = new Set((ex.secondary || []).map(groupOf).filter(g => g && !main.has(g)));
-    return { main: [...main], help: [...help] };
+    const r = { main: [...main], help: [...help] }; if (!ex.mine) pKept.set(ex, r); return r;
   }
-  // One workout: ticked sets per body part (full credit for the exercise's own part, half for each helper), as a picture.
+  // One workout: ticked sets per body part (full credit for each part it is mainly for, half for each helper), as a picture.
   function sessionSets(s) {
     const sets = {}; BODY.forEach(g => { sets[g] = 0; });
     for (const it of (s.items || [])) {
       if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue;
       const n = (it.sets || []).filter(S.work).length; if (!n) continue;
-      const g = BODY.includes(ex.group) ? ex.group : groupOf((ex.primary || []).join(' '));
-      if (g) sets[g] += n;
-      [...new Set((ex.secondary || []).map(groupOf).filter(x => x && x !== g))].forEach(x => { sets[x] += n / 2; });
+      const { main, help } = partsOf(ex);          // 1.37 (1): every main body part in full, helpers half
+      main.forEach(x => { sets[x] += n; });
+      help.forEach(x => { sets[x] += n / 2; });
     }
     return sets;
   }
@@ -119,31 +122,43 @@
       const parts = areaSets(D.sessions.filter(s => s.start >= from && s.start < to));
       const order = BODY.slice().sort((a, b) => sets[b] - sets[a]), missed = BODY.filter(g => !sets[g]), got = order.filter(g => sets[g] > 0);
       let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Muscles</h1><div class="sub">${mOff === 0 ? 'This week' : mOff === -1 ? 'Last week' : 'Week of ' + dm(from)} · ${dm(from)} – ${dm(to - 1)}</div></div>
-        <button class="btn icon" data-act="muscleWeek" data-d="-1" aria-label="Earlier week">‹</button><button class="btn icon" data-act="muscleWeek" data-d="1" aria-label="Later week" ${mOff >= 0 ? 'disabled' : ''}>›</button></div>
+        ${A.steps({ act: 'muscleWeek', d: 1, t: ['Earlier week', 'Later week'], n: ['Earlier week', 'Later week'], off: [false, mOff >= 0] })}
         <div class="card">${bodies(id => lvl(parts[id] || 0), '', { tip: setsTip(parts, mOff === 0 ? 'this week' : 'that week') })}
         <div class="legend">${['none', '1–4 sets', '5–9', '10+'].map((t, i) => `<span><i style="background:${COL[i]}"></i>${t}</span>`).join('')}</div></div>`;
       if (!got.length) h += `<div class="card"><p class="small muted">No workouts logged in this week${mOff === 0 ? ' yet' : ''}.</p></div>`;
       else {
         const lo = got[got.length - 1], hi = got[0];
-        h += `<div class="card"><p class="small">${got.length > 1 && sets[hi] >= 2 * sets[lo] ? `<b>${hi}</b> got ${fmtSets(sets[hi])} set${sets[hi] === 1 ? '' : 's'}, <b>${lo}</b> only ${fmtSets(sets[lo])}.` : `${plural(got.length, 'body part')} trained.`}${missed.length ? ` <span class="muted">Not trained${mOff === 0 ? ' yet' : ''}: ${missed.join(', ')}.</span>` : ''}</p></div>`;
+        h += `<div class="card"><p class="small">${got.length > 1 && sets[hi] >= 2 * sets[lo] ? `<b>${hi}</b> got ${fmtSets(sets[hi])} set${sOf(sets[hi])}, <b>${lo}</b> only ${fmtSets(sets[lo])}.` : `${plural(got.length, 'body part')} trained.`}${missed.length ? ` <span class="muted">Not trained${mOff === 0 ? ' yet' : ''}: ${missed.join(', ')}.</span>` : ''}</p></div>`;
       }
       // v1.27: against the person's own weekly target for each body part (Plus.setsGoal), 10 unless they set one
       const goalOf = g => (window.Plus && window.Plus.setsGoal ? window.Plus.setsGoal(g) : 10), own = !!(window.Plus && window.Plus.customGoals && window.Plus.customGoals());
       const capOf = g => Math.max(20, goalOf(g) + 10);
       const SC = Math.max(25, max, ...BODY.map(capOf)), inR = BODY.filter(g => sets[g] >= goalOf(g) && sets[g] <= capOf(g)).length;      // one scale with room for every band
-      h += `<div class="card"><div class="row mb8"><div class="grow small"><b>${inR} of ${BODY.length}</b> ${own ? 'body parts at your weekly target' : 'body parts in the 10–20 sets range'}${mOff === 0 ? ' so far' : ''}</div>${own ? '' : '<span class="mzkey"><i class="mband"></i>10–20</span>'}<button class="btn sm" data-act="setsGoalOpen" style="margin-left:8px">${own ? 'Your targets' : 'Set targets'}</button></div>`;
+      // 1.65.2: the sentence on its own line, the colour key and the button under it (it was squeezed into four short lines)
+      h += `<div class="card"><div class="mzhead"><div class="small"><b>${inR} of ${BODY.length}</b> ${own ? 'body parts at your weekly target' : 'body parts in the 10–20 sets range'}${mOff === 0 ? ' so far' : ''}</div><div class="row">${own ? '' : '<span class="mzkey"><i class="mband"></i>10–20 sets a week</span>'}<button class="btn sm" data-act="setsGoalOpen">${own ? 'Your targets' : 'Set targets'}</button></div></div>`;
+      // 1.37 (3): ready or not by the same estimate as Recovery and Readiness (it said "ready · 2 days rest" by the days alone while
+      // Recovery called the same muscle sore)
+      // (sore first, by the same guess as Today and Recovery; then how recovered, as on Recovery and in Readiness)
+      const P = window.Progress, rg = mOff === 0 && P && P.recovery && P.groupRecovery ? P.groupRecovery(P.recovery()) : null;
+      const SO = mOff === 0 && window.Sore && window.Sore.levelsOn ? window.Sore.levelsOn(Date.now()) : null;
       for (const g of order) {
-        const days = last[g] ? Math.floor((Date.now() - last[g]) / DAY) : null;
-        const rest = mOff !== 0 ? '' : days == null ? `<span class="dim">never trained</span>` : days >= 2 ? `<span class="green">ready</span> <span class="dim">· ${days} days rest</span>` : `<span class="accent">resting</span> <span class="dim">· worked ${days ? 'yesterday' : 'today'}</span>`;
+        const days = last[g] ? A.daysAgo(last[g]) : null, pct = rg && rg[g] ? rg[g].pct : null, sl = SO ? SO.groups[g] || 0 : 0;
+        const restFor = 'worked ' + A.agoDays(days);          // 1.65.2: by the dates; "2 days rest" now says the same as the others
+        const rest = mOff !== 0 ? '' : days == null ? `<span class="dim">never trained</span>`
+          : sl >= 2 ? `<span class="red">${sl >= 3 ? 'very sore' : 'sore'}</span> <span class="dim">· ${restFor}</span>`
+          : sl === 1 ? `<span class="accent">a bit sore</span> <span class="dim">· ${restFor}</span>`
+          : pct != null ? (pct >= 100 ? `<span class="green">ready</span> <span class="dim">· ${restFor}</span>` : `<span class="accent">recovering ${pct}%</span> <span class="dim">· ${restFor}</span>`)
+          : days >= 2 ? `<span class="green">ready</span> <span class="dim">· ${restFor}</span>` : `<span class="accent">resting</span> <span class="dim">· ${restFor}</span>`;
         const mine = F.PARTS.filter(id => F.group(id) === g);       // the parts of this body part, with their own sets
         const sub = mine.length > 1 && mine.some(id => parts[id]) ? `<div class="mparts">${mine.map(id => `<span class="${parts[id] ? '' : 'zero'}">${esc(F.name(id))} <b>${fmtSets(parts[id] || 0)}</b></span>`).join('')}</div>` : '';
         const v = sets[g], gl = goalOf(g), cap = capOf(g), z = v > cap ? 'hi' : v >= gl ? 'ok' : 'lo';          // v1.20: against the 10 to 20 hard sets a week many lifters aim for
-        const zt = gl === 10 ? (z === 'ok' ? 'in 10–20 ✓' : z === 'hi' ? 'over 20' : mOff === 0 ? `${fmtSets(10 - v)} to 10` : 'under 10')
-          : (z === 'ok' ? `your ${gl} ✓` : z === 'hi' ? `over ${cap}` : mOff === 0 ? `${fmtSets(gl - v)} to your ${gl}` : `under your ${gl}`);
-        h += `<div class="mrow"><div class="row"><span class="nm grow">${g}</span><span class="xs">${rest}</span><span class="n">${fmtSets(v)}</span></div><div class="bar mz10"><i class="mband" style="left:${(gl * 100 / SC).toFixed(2)}%;width:${((cap - gl) * 100 / SC).toFixed(2)}%"></i><div class="mz-${z}" style="width:${Math.min(100, v / SC * 100).toFixed(1)}%"></div></div>
-          <div class="mzt mz-${z}">${zt}</div>${sub}</div>`;
+        const zt = gl === 10 ? (z === 'ok' ? 'in 10–20 ✓' : z === 'hi' ? 'over 20' : mOff === 0 ? `${fmtSets(10 - v)} to go` : 'under 10')          // 1.37 (10): was "3 to 10"
+          : (z === 'ok' ? `your ${gl} ✓` : z === 'hi' ? `over ${cap}` : mOff === 0 ? `${fmtSets(gl - v)} to go of ${gl}` : `under your ${gl}`);
+        // 1.65.2: the name and its sets; under the bar how recovered it is, and what is left (the middle text ran into "Shoulders")
+        h += `<div class="mrow"><div class="row"><span class="nm grow">${g}</span><span class="n">${fmtSets(v)} <small>${fmtSets(v) === '1' || fmtSets(v) === '<1' ? 'set' : 'sets'}</small></span></div><div class="bar mz10"><i class="mband" style="left:${(gl * 100 / SC).toFixed(2)}%;width:${((cap - gl) * 100 / SC).toFixed(2)}%"></i><div class="mz-${z}" style="width:${Math.min(100, v / SC * 100).toFixed(1)}%"></div></div>
+          <div class="mzl"><span class="xs">${rest}</span><span class="mzt mz-${z}">${zt}</span></div>${sub}</div>`;
       }
-      return h + `</div><p class="xs dim" style="margin:0 2px">A ticked set counts fully for the exercise's own body part and half for each other part it also works. The small numbers under a body part are its parts: a set counts for every part the exercise is for. Many lifters aim for roughly 10 to 20 sets a week for each body part.</p>`;
+      return h + `</div><p class="xs dim" style="margin:0 2px">A ticked set counts fully for each body part the exercise is mainly for (a squat: quads and glutes) and half for each part that helps, so the numbers are rounded to whole sets. The small numbers under a body part are its parts: a set counts for every part the exercise is for. 10 to 20 sets a week for each body part is the range studies point to.</p>${srcLine('sets')}`;
     },
     leave() { mOff = 0; }
   };
@@ -202,10 +217,10 @@
       for (const it of s.items) {
         if (it.skipped) continue; const done = it.sets.filter(x => x.done); if (!done.length) continue;
         const ex = S.getEx(it.ex); sets += done.length; exN[it.ex] = (exN[it.ex] || 0) + 1;
-        if (ex && ex.track !== 'time') vol += done.reduce((t, x) => t + A.num(x.w) * A.num(x.r), 0);
+        if (ex && ex.track !== 'time') vol += done.reduce((t, x) => t + S.volOf(ex, x, s.start), 0);
       }
     }
-    const mu = muscleStats(a, b).sets, topG = BODY.slice().sort((p, q) => mu[q] - mu[p])[0], topEx = Object.entries(exN).sort((p, q) => q[1] - p[1])[0];
+    const mu = muscleStats(a, b, true).sets, topG = BODY.slice().sort((p, q) => mu[q] - mu[p])[0], topEx = Object.entries(exN).sort((p, q) => q[1] - p[1])[0];
     const bestWd = wd.indexOf(Math.max(...wd));
     return { n: ss.length, ms, sets, vol, prs, topG: mu[topG] ? topG : null, topGSets: mu[topG], topEx: topEx ? { ex: S.getEx(topEx[0]), n: topEx[1] } : null, longest, wd: ss.length ? bestWd : null, wdN: wd[bestWd] };
   }
@@ -215,12 +230,12 @@
       const t = monthStats(rec.y, rec.m), p = new Date(rec.y, rec.m - 1, 1), q = monthStats(p.getFullYear(), p.getMonth());
       const tile = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
       let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${A.MONTHS_LONG[rec.m]} ${rec.y}</h1><div class="sub">${cur ? 'Your month so far' : 'Your month'}</div></div>
-        <button class="btn icon" data-act="recapMonth" data-d="-1" aria-label="Earlier month">‹</button><button class="btn icon" data-act="recapMonth" data-d="1" aria-label="Later month" ${cur ? 'disabled' : ''}>›</button></div>`;
+        ${A.steps({ act: 'recapMonth', d: 1, t: ['Earlier month', 'Later month'], n: ['Earlier month', 'Later month'], off: [false, cur] })}`;
       if (!t.n) return h + `<div class="empty"><div class="big">📅</div><h2>No workouts${cur ? ' yet' : ''}</h2><p>${cur ? 'Finish a workout and this month starts filling in.' : 'Nothing was logged in this month.'}</p></div>`;
       h += `<div class="stats">${tile(t.n, plural(t.n, 'workout').replace(/^\d+ /, ''))}${tile(A.fmtDur(t.ms), 'in the gym')}</div><div class="stats">${tile(t.sets, 'sets')}${A.repsOn() && t.vol ? tile(A.fmtBig(t.vol), A.unit() + ' lifted') : ''}</div><div class="card">`;
-      const row = (k, v) => `<div class="cmp-row"><span class="grow muted">${k}</span><span style="text-align:right">${v}</span></div>`;
+      const row = (k, v) => `<div class="cmp-row"><span class="cmp-k muted">${k}</span><span class="cmp-v">${v}</span></div>`;          // 1.65.2: a long value wraps instead of running over its name
       if (t.prs) h += row('New records', `🏆 ${t.prs}`);
-      if (t.topG) h += row('Most trained', `${t.topG} · ${fmtSets(t.topGSets)} set${t.topGSets === 1 ? '' : 's'}`);
+      if (t.topG) h += row('Most trained', `${t.topG} · ${fmtSets(t.topGSets)} set${sOf(t.topGSets)}`);
       if (t.topEx && t.topEx.ex) h += row('Most done exercise', `${esc(t.topEx.ex.name)} · ${t.topEx.n}×`);
       if (t.longest) h += row('Longest workout', `${A.fmtDur(t.longest.d)} · ${esc(t.longest.s.dayName)}`);
       if (t.wd != null) h += row('Favourite day', `${WD[t.wd]} · ${t.wdN}×`);
@@ -234,6 +249,8 @@
     leave() { const n = new Date(); rec.y = n.getFullYear(); rec.m = n.getMonth(); }
   };
   ACT.openRecap = () => A.go('recap');
+  // 1.66.1: a month of the Year page's calendar opens that month (never one that hasn't begun)
+  ACT.recapAt = el => { const y = +el.dataset.y, m = +el.dataset.m, n = new Date(); if (!(y > 2000) || !(m >= 0 && m < 12) || new Date(y, m, 1) > n) return; rec.y = y; rec.m = m; A.go('recap'); };
   ACT.recapMonth = el => { const d = new Date(rec.y, rec.m + (+el.dataset.d), 1); rec.y = d.getFullYear(); rec.m = d.getMonth(); A.rerender(); };
 
   // =====================================================================================================
@@ -242,7 +259,7 @@
   const topOf = (id, skip) => (A.recordsFor(id, skip).w || {}).v || 0;
   function goalBar(g, cur) {
     const from = Math.min(g.from || 0, g.w - 0.01), done = cur >= g.w, pct = done ? 100 : Math.max(0, Math.min(100, ((cur - from) / (g.w - from)) * 100));
-    const left = g.by ? Math.ceil((g.by - Date.now()) / DAY) : null;
+    const left = g.by ? -A.daysAgo(g.by) : null;          // 1.65.2: by the dates (the day itself says "due today"; it said "1 day left")
     return `<div class="meter"><div style="width:${pct}%;${done ? 'background:var(--green)' : ''}"></div></div><div class="row small"><span class="grow">${done ? '<b class="green">Reached 🎉</b>' : `<b>${A.fmtW(cur)}</b> of ${A.fmtW(g.w)} ${A.unit()} · ${A.fmtW(Math.round((g.w - cur) * 100) / 100)} to go`}</span><span class="xs muted">${left == null || done ? '' : left < 0 ? 'date passed' : left === 0 ? 'due today' : plural(left, 'day') + ' left'}</span></div>`;
   }
   function goalCard(ex) {
@@ -251,23 +268,70 @@
     if (!g) return `<div class="card" id="goalCard"><div class="row"><div class="grow"><h3>Goal</h3><div class="xs muted mt4">Pick a weight to work towards.</div></div><button class="btn sm" data-act="goalSet" data-id="${ex.id}">Set a goal</button></div></div>`;
     return `<div class="card" id="goalCard"><div class="row"><h3 class="grow">Goal: ${A.fmtW(g.w)} ${A.unit()}${g.by ? ` <span class="xs muted" style="font-weight:400">by ${dm(g.by)}</span>` : ''}</h3><button class="btn sm ghost" data-act="goalSet" data-id="${ex.id}">Change</button></div>${goalBar(g, topOf(ex.id))}${window.Patterns && window.Patterns.liftLine(ex.id) ? `<p class="xs muted mt8 goal-eta">${window.Patterns.liftLine(ex.id)}</p>` : ''}</div>`;
   }
+  // 1.63 (spec 9): "In 12 weeks": where the heaviest set could be, as a likely range (Patterns.liftRange replays the log 2,000 times)
+  const rgW = v => A.fmtW(v);
+  function rangeChart(ex, r) {
+    if (window.Graph172 && window.Graph172.on()) return window.Graph172.range(ex.id);          // 1.72: drawn like Insights
+    const W = 320, H = 150, L = 8, R = 8, T = 10, B = 20, u = r.unit, now = r.now, t0 = now - 56 * DAY, t1 = r.last + 84 * DAY;
+    const vals = r.dots.map(p => p.v).concat(r.wk.map(w => w.lo), r.wk.map(w => w.hi), [r.startR]);
+    const tk = A.ticks3(Math.min(...vals), Math.max(...vals), false), lo = tk[0], hi = tk[2], span = hi - lo || 1;
+    const x = t => L + (W - L - R) * ((t - t0) / (t1 - t0)), y = v => T + (H - T - B) * (1 - (v - lo) / span), f = v => String(Math.round(v * 100) / 100);
+    const at = [{ t: r.last, lo: r.start, mid: r.start, hi: r.start }].concat(r.wk.map(w => ({ t: r.last + w.w * 7 * DAY, lo: w.lo, mid: w.mid, hi: w.hi })));
+    const up = at.map(p => `${x(p.t).toFixed(1)},${y(p.hi).toFixed(1)}`), dn = at.slice().reverse().map(p => `${x(p.t).toFixed(1)},${y(p.lo).toFixed(1)}`);
+    const pts = r.dots.map(p => [x(p.t), y(p.v), A.fmtDate(p.t), `${rgW(p.v)} ${u}`]).concat(r.wk.map((w, i) => [x(r.last + w.w * 7 * DAY), y(w.mid), `In ${w.w} weeks`, r.one && i === 2 ? `about ${rgW(w.mid)} ${u}` : `${rgW(w.lo)} to ${rgW(w.hi)} ${u}`]));
+    const lastDot = r.dots[r.dots.length - 1];
+    return A.withY(`<svg class="chart rg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Your heaviest sets over the last 8 weeks, then where they could be in 12 weeks: ${r.one ? 'about ' + rgW(r.mid) : rgW(r.lo) + ' to ' + rgW(r.hi)} ${u}`)}"${A.ptsAttr(pts)}>${A.gridY(tk, y, L, W - R)}
+      <line class="rg-now" x1="${x(now).toFixed(1)}" x2="${x(now).toFixed(1)}" y1="${T}" y2="${H - B}"/>
+      <polygon class="rg-band" points="${up.concat(dn).join(' ')}"/>
+      <polyline class="rg-mid" fill="none" points="${at.map(p => `${x(p.t).toFixed(1)},${y(p.mid).toFixed(1)}`).join(' ')}"/>
+      ${r.dots.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${p === lastDot ? 4.5 : 3}" fill="${p === lastDot ? 'var(--accent)' : 'var(--bg2)'}" stroke="var(--accent)" stroke-width="2"/>`).join('')}
+      <text x="${L}" y="${H - 4}" font-size="11" fill="var(--dim)">${esc(dm(t0))}</text><text x="${x(now).toFixed(1)}" y="${H - 4}" font-size="11" fill="var(--dim)" text-anchor="middle">Today</text><text x="${W - R}" y="${H - 4}" font-size="11" fill="var(--dim)" text-anchor="end">${esc(dm(t1))}</text>
+      </svg>`, tk, y, H, v => f(v), 'mt8');
+  }
+  function rangeCard(ex) {
+    if (window.__v163 === false || !ex || ex.track !== 'weight' || !window.Patterns || !window.Patterns.liftRange) return '';
+    const r = window.Patterns.liftRange(ex.id); if (r.kind === 'none') return '';
+    const head = `<div class="row"><h3 class="grow">In 12 weeks</h3></div>`;
+    if (r.kind === 'few') return `<div class="card rg-card" id="rangeCard">${head}<p class="small muted mt8">Do this exercise in 6 workouts over 4 weeks and GymDay will show where it could be in 12 weeks.</p></div>`;
+    if (r.kind === 'old') return `<div class="card rg-card" id="rangeCard">${head}<p class="small muted mt8">This was last done on ${esc(dm(r.last))}, so there is nothing recent to go on. Do it again and GymDay will show where it could be in 12 weeks.</p></div>`;
+    const u = r.unit, g = r.goal;
+    const head2 = r.one ? (r.flat ? `At this pace it stays around <b>${rgW(r.mid)} ${u}</b>` : r.down ? `At this pace it slips to about <b>${rgW(r.mid)} ${u}</b>` : `Likely about <b>${rgW(r.mid)} ${u}</b>`)
+      : r.flat ? `At this pace it stays around <b>${rgW(r.mid)} ${u}</b>` : r.down ? `At this pace it slips to about <b>${rgW(r.mid)} ${u}</b>` : `Likely <b>${rgW(r.lo)} to ${rgW(r.hi)} ${u}</b>, most likely about <b>${rgW(r.mid)}</b>`;
+    const sub = !r.one && (r.flat || r.down) ? `<p class="small muted mt4">Likely ${rgW(r.lo)} to ${rgW(r.hi)} ${u}, most likely about ${rgW(r.mid)}.</p>` : '';
+    const goalLine = g ? `<p class="small mt8 rg-goal">${g.tens <= 0 ? 'Hardly any runs' : g.tens >= 10 ? 'Nearly every run' : `About <b>${g.tens} in 10</b> runs`} ${g.tens >= 10 ? 'reaches' : 'reach'} <b>${rgW(g.w)} ${u}</b> by ${g.by ? esc(dm(g.by)) : 'then'}.</p>` : '';
+    return `<div class="card rg-card" id="rangeCard">${head}<p class="rg-big mt8">${head2}</p>${sub}${rangeChart(ex, r)}${goalLine}<p class="xs muted mt8">A range, not a promise: it replays how your heaviest set and your gaps between workouts went, 2,000 times.</p><button class="btn sm ghost mt8" data-act="rangeHow" data-id="${esc(ex.id)}">How this is worked out</button></div>`;
+  }
+  ACT.rangeHow = el => {
+    const ex = S.getEx(el.dataset.id), r = ex && window.Patterns ? window.Patterns.liftRange(ex.id) : null; if (!r || r.kind !== 'range') return;
+    const u = r.unit, wk = n => Math.round(n / 7);
+    A.openSheet(`<div class="here-h"><span class="here-ic" aria-hidden="true">📈</span><h2>In 12 weeks</h2></div>
+      <p class="small">GymDay took the heaviest working set of each of your <b>${r.n} workouts</b> with ${esc(ex.name)} from ${esc(dm(r.first))} to ${esc(dm(r.last))}. Your latest is <b>${rgW(r.start)} ${u}</b>.</p>
+      <p class="small mt8">Then it played the next 12 weeks forward <b>2,000 times</b>. Each time it keeps adding a gap between workouts and a change in weight, both picked from your own log (a typical gap here is about ${Math.max(1, Math.round(r.how.gap))} day${Math.round(r.how.gap) === 1 ? '' : 's'}, and the changes run from ${rgW(Math.round(r.how.chgLo * 100) / 100)} to ${rgW(Math.round(r.how.chgHi * 100) / 100)} ${u}). It never goes under 70% or over 160% of where you are now.</p>
+      <p class="small mt8">The range is the middle 8 of every 10 runs, rounded to ${rgW(r.step)} ${u}. "Most likely" is the middle run. The same log gives the same numbers every time you look.</p>
+      <p class="small muted mt8">It cannot know about a rest week, an injury, a new plan or a bad month. Use it as a rough guide. Nothing here leaves your phone.</p>
+      <div class="row mt16"><button class="btn primary grow" data-act="closeSheet">Got it</button></div>`);
+  };
   ACT.goalSet = el => {
     const id = el.dataset.id, ex = S.getEx(id); if (!ex) return; const g = (D.ex[id] || {}).goal, now = new Date();
     const iso = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
     A.openSheet(`<h2>Goal for ${esc(ex.name)}</h2>
-      <div class="field"><label class="lbl">Weight to reach (${A.unit()})</label><input class="input" id="goalW" type="number" inputmode="decimal" step="any" value="${g ? A.fmtW(g.w) : ''}" placeholder="e.g. 80" style="font-size:22px;font-weight:800"></div>
-      <div class="field"><label class="lbl">By when (optional)</label><input class="input" id="goalBy" type="date" min="${iso(now)}" value="${g && g.by ? iso(g.by) : ''}"></div>
+      ${A.fl({ id: 'goalW', label: 'Weight to reach', kind: 'num', value: g ? A.fmtW(g.w) : '', suffix: A.unit(), ph: 'e.g. 80' })}
+      ${A.fl({ id: 'goalBy', label: 'By when (optional)', kind: 'date', value: g && g.by ? iso(g.by) : '', attrs: `min="${iso(now)}"`, cls: 'up' })}
       <p class="xs dim mb12">Your heaviest logged set so far: ${topOf(id) ? A.fmtW(topOf(id)) + ' ' + A.unit() : 'none yet'}.</p>
       <div class="row"><button class="btn grow" data-act="${g ? 'goalDel' : 'closeSheet'}" data-id="${id}">${g ? 'Remove goal' : 'Cancel'}</button><button class="btn primary grow" data-act="goalSave" data-id="${id}">Save</button></div>`);
   };
   ACT.goalSave = el => {
-    const w = A.num($('#goalW').value), by = $('#goalBy').value; if (!(w > 0)) { toast('Type the weight you want to reach'); return; }
+    const w = A.num($('#goalW').value), by = $('#goalBy').value; if (!(w > 0)) { A.fieldErr('goalW', 'Type the weight you want to reach.'); return; }
     const xd = S.exData(el.dataset.id), old = xd.goal;
     xd.goal = { w, from: old && old.w === w ? old.from : topOf(el.dataset.id), at: Date.now() };
     if (by) { const [y, m, d] = by.split('-').map(Number); xd.goal.by = new Date(y, m - 1, d, 23, 59).getTime(); }
     S.save(); A.closeSheet(); A.rerender(); toast('Goal saved');
   };
-  ACT.goalDel = el => { const xd = S.exData(el.dataset.id); delete xd.goal; S.save(); A.closeSheet(); A.rerender(); toast('Goal removed'); };
+  ACT.goalDel = el => {
+    const id = el.dataset.id, xd = S.exData(id), was = xd.goal; delete xd.goal; S.save(); A.closeSheet(); A.rerender();
+    const back = () => { const x = S.exData(id); if (!x.goal && was) { x.goal = was; S.save(true); A.rerender(); } };      // 1.62 (12): with a way back
+    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Goal removed', back); else toast('Goal removed');
+  };
   const goalIds = () => Object.keys(D.ex).filter(id => D.ex[id].goal && S.getEx(id));
   function goalsHome() {
     const ids = goalIds(); if (!ids.length) return '';
@@ -289,7 +353,7 @@
   }
   function autoFeel(s) { if (s.feel && s.feelBy === 'you') return; const f = feelFromWatch(s); if (f) { s.feel = f; s.feelBy = 'watch'; } }
   function feelHtml(s) {
-    const cap = s.feel ? (s.feelBy === 'watch' ? `Worked out from your watch (average ♥ ${s.hc && s.hc.avg}). Tap to change it.` : 'Your own rating.') : 'How did it feel?';
+    const cap = s.feel ? (s.feelBy === 'watch' ? `From your watch's heart rate (average ♥ ${s.hc && s.hc.avg}). Tap to change it.` : 'Your own rating.') : 'How did it feel?';
     return `<div class="feel" data-feel="${esc(s.id)}"><div class="xs muted mb8">${cap}</div><div class="row">${FEEL.map(f => `<button class="chip ${s.feel === f[0] ? 'on' : ''}" data-act="feelSet" data-id="${esc(s.id)}" data-v="${f[0]}">${f[1]}</button>`).join('')}</div></div>`;
   }
   ACT.feelSet = el => {
@@ -308,7 +372,7 @@
     html() {
       const list = (D.body || []).slice().sort((a, b) => b.t - a.t);
       let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Body weight</h1><div class="sub">${list.length ? plural(list.length, 'entry').replace('entrys', 'entries') : 'Only you see this'}</div></div></div>
-        <div class="card"><div class="row"><input class="input grow" id="bodyIn" type="text" inputmode="decimal" autocomplete="off" placeholder="Today's weight in ${A.unit()}" enterkeyhint="done"><button class="btn primary" data-act="bodyAdd">Add</button></div>
+        <div class="card"><div class="row fl-row"><div class="grow">${A.fl({ id: 'bodyIn', label: 'Today’s weight', suffix: A.unit(), attrs: 'inputmode="decimal" autocomplete="off" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="bodyAdd">Add</button></div>
         ${window.Health && window.Health.weightButton ? window.Health.weightButton() : ''}</div>`;
       if (list.length >= 2) {
         const pts = list.slice(0, 60).reverse(), tk = A.ticks3(Math.min(...pts.map(p => p.kg)), Math.max(...pts.map(p => p.kg)), true), lo = tk[0], hi = tk[2], span = hi - lo || 1, W = 320, H = 120;      // 1.33: round numbers on the left
@@ -318,7 +382,9 @@
           <text x="8" y="${H - 4}" font-size="11" fill="var(--dim)">${dm(pts[0].t)}</text><text x="${W - 8}" y="${H - 4}" font-size="11" fill="var(--dim)" text-anchor="end">${dm(pts[pts.length - 1].t)}</text></svg>`, tk, y, H, t => A.fmtW(t))}
           <p class="xs muted">Now <b>${A.fmtW(pts[pts.length - 1].kg)} ${A.unit()}</b> · ${d ? `${d > 0 ? '+' : '−'}${A.fmtW(Math.abs(Math.round(d * 10) / 10))} ${A.unit()} since ${dm(pts[0].t)}` : 'no change since ' + dm(pts[0].t)}</p></div>`;
       }
-      if (list.length) h += `<div class="card">${list.map(b => `<div class="list-item"><div class="grow"><div class="small" style="font-weight:600">${A.fmtW(b.kg)} ${A.unit()}</div><div class="xs muted">${A.fmtDate(b.t)}${b.src ? ' · from Health Connect' : ''}</div></div><button class="ib x" data-act="bodyDel" data-id="${esc(b.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`;
+      // 1.39 (64): two weigh-ins on one day each say their time (both said "Today")
+      const dk = t => new Date(t).toDateString(), nOn = {}; list.forEach(b => { nOn[dk(b.t)] = (nOn[dk(b.t)] || 0) + 1; });
+      if (list.length) h += `<div class="card">${list.map(b => `<div class="list-item wi162"><div class="grow"><div class="small" style="font-weight:600">${A.fmtW(b.kg)} ${A.unit()}</div><div class="xs muted">${A.fmtDate(b.t)}${nOn[dk(b.t)] > 1 ? ' · ' + A.fmtClock(b.t) : ''}${b.src ? ' · from Health Connect' : ''}</div></div><button class="ib x" data-act="bodyDel" data-id="${esc(b.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`;
       else h += `<div class="empty"><p>Add your weight now and then to see how it moves.</p></div>`;
       return h;
     },
@@ -332,7 +398,19 @@
     D.body.push(e); S.save(true); return true;
   }
   ACT.openBody = () => A.go('body');
-  ACT.bodyAdd = () => { const raw = (($('#bodyIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 0)) { toast(raw ? `That isn't a weight. Type it in ${A.unit()}, like ${A.unit() === 'lb' ? '160' : '72.5'}` : 'Type your weight first'); return; } if (v > (A.unit() === 'lb' ? 1100 : 500)) { toast(`${A.fmtW(v)} ${A.unit()} is more than anyone weighs. Check the number.`); return; } addWeight(v, Date.now()); A.rerender(); toast('Added'); };
+  // 1.65.1: a new weight moves today's calorie and protein targets at once (they always used the latest weigh-in); the toast says so,
+  // and the Food widget and the evening protein reminder get the new numbers now instead of within the minute
+  const targetsNow = () => { const F = window.Food; try { return F && F.targets ? F.targets(new Date().setHours(0, 0, 0, 0)) : null; } catch (e) { return null; } };
+  const nf = v => Math.round(v || 0).toLocaleString('en-US');
+  function weighNote(before, said) {
+    said = said || 'Added';
+    if (window.__v1651 === false) return said;
+    if (window.Native && window.Native.changed) { try { window.Native.changed(); } catch (e) { /* not on a phone */ } }
+    const after = targetsNow();
+    if (!after || !before || (after.kcal === before.kcal && after.p === before.p)) return said;
+    return `${said} · today’s target is now ${nf(after.kcal)} kcal and ${nf(after.p)} g protein`;
+  }
+  ACT.bodyAdd = () => { const raw = (($('#bodyIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 0)) { A.fieldErr('bodyIn', raw ? `That isn't a weight. Type it in ${A.unit()}, like ${A.unit() === 'lb' ? '160' : '72.5'}.` : 'Type your weight first.'); return; } if (v > (A.unit() === 'lb' ? 1100 : 500)) { A.fieldErr('bodyIn', `${A.fmtW(v)} ${A.unit()} is more than anyone weighs. Check the number.`); return; } const b0 = targetsNow(); addWeight(v, Date.now()); A.rerender(); toast(weighNote(b0)); };
   ACT.bodyDel = el => { const b = (D.body || []).find(x => x.id === el.dataset.id); if (!b) return; D.body = D.body.filter(x => x !== b); S.save(true); A.rerender();
     if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Weigh-in removed', () => { if (!(D.body || []).includes(b)) { (D.body = D.body || []).push(b); D.body.sort((x, y) => x.t - y.t); S.save(true); A.rerender(); } }); else toast('Removed'); };
 
@@ -372,27 +450,29 @@
   const XGROUPS = [['plan', 'Planning your week'], ['workout', 'During a workout'], ['progress', 'Progress'], ['food', 'Food'], ['phone', 'This phone'], ['other', 'Other']];
   const XMAP = { optSchedule: ['plan', 1], 'act:homeArrange': ['plan', 0.5], optRemind: ['plan', 2], optPlans: ['plan', 3], optTrainer: ['plan', 4], optWarmups: ['plan', 4.1], optRecovery: ['plan', 5], optSorePart: ['plan', 5.1], optDeload: ['plan', 6],
     optNumpad: ['workout', 1], optEffort: ['workout', 2], optPrLive: ['workout', 3], optSetAsk: ['workout', 3.5], optVoice: ['workout', 3.7], optLockNote: ['workout', 4], optLive: ['workout', 5],
-    optStuck: ['progress', 1], optStrength: ['progress', 2], optKcal: ['food', 1], optPNudge: ['food', 3], optSmartKcal: ['food', 2], optUsual: ['food', 4], optSnap: ['food', 5], optNut: ['food', 5.5], optAi: ['food', 5.7], 'act:kcMine': ['food', 6], optPatterns: ['progress', 3], optLock: ['phone', 1], 'act:notifFix': ['phone', 2] };
+    optStuck: ['progress', 1], optReal: ['progress', 4], optStrength: ['progress', 2], optKcal: ['food', 1], optPNudge: ['food', 3], optSmartKcal: ['food', 2], optUsual: ['food', 4], optMealTimes: ['food', 4.1], optSnap: ['food', 5], optNut: ['food', 5.5], optAi: ['food', 5.7], 'act:kcMine': ['food', 6], optMealRem: ['food', 3.1], optBrief: ['plan', 2.1], optWrap: ['plan', 2.2], 'act:kcFavList': ['food', 6.1], optCook: ['food', 6.2], optHealthy: ['food', 6.3], optOver: ['food', 6.4], optRead: ['food', 6.5], 'act:rdMemOpen': ['food', 6.6], optPatterns: ['progress', 3], optLock: ['phone', 1], 'act:notifFix': ['phone', 2], 'act:setGo': ['phone', 0.4], optAsk: ['other', 1] };
   const XICON = { plan: 'calendar', workout: 'dumbbell', progress: 'trend', food: 'food', phone: 'phone', other: 'more' };      // v1.26: an icon on each group
-  function grouped(html) {
+  function grouped(html, only) {
     const t = document.createElement('template'); t.innerHTML = html; const items = [];
     [...t.content.children].forEach((el, i) => {
       const k = el.matches('[data-bind],[data-act]') ? el : el.querySelector('[data-bind],[data-act]'), m = XMAP[k ? (k.dataset.bind || 'act:' + k.dataset.act) : ''];
       if (m || !items.length) items.push({ g: m ? m[0] : 'other', r: m ? m[1] : 99, i, h: el.outerHTML }); else items[items.length - 1].h += el.outerHTML;
     });
-    return XGROUPS.map(([g, title]) => { const its = items.filter(x => x.g === g).sort((a, b) => a.r - b.r || a.i - b.i);
-      return its.length ? `<div class="card xgrp" data-g="${g}"><h3 class="mb8">${window.SetKit ? window.SetKit.ic(XICON[g] || 'more', 16) : ''}${title}</h3>${its.map(x => x.h).join('')}</div>` : ''; }).join('');
+    const split = window.__calm !== false;          // 1.47.1 (10): Food has a page of its own in Settings (only = 'food' draws it)
+    return XGROUPS.filter(([g]) => (only ? g === only : !(split && g === 'food'))).map(([g, title]) => { const its = items.filter(x => x.g === g).sort((a, b) => a.r - b.r || a.i - b.i);
+      return its.length ? `<div class="card xgrp" data-g="${g}">${only ? '' : `<h3 class="mb8">${window.SetKit ? window.SetKit.ic(XICON[g] || 'more', 16) : ''}${title}</h3>`}${its.map(x => x.h).join('')}</div>` : ''; }).join('');
   }
-  function settingsCard() {
+  function settingsCard(only) {
     const st = D.settings, wk = st.week || {};
     const sw = (bind, on, title, sub) => `<div class="row" style="padding:6px 0"><div class="grow">${title}<div class="xs dim">${sub}</div></div><input type="checkbox" data-bind="${bind}" ${on ? 'checked' : ''} style="width:22px;height:22px"></div>`;
-    return `<div id="extrasCard"><p class="small dim" style="margin:0 4px 12px">Switch on the extras you want. Each one says what it does.</p>${grouped(`
+    return `<div id="extrasCard"><p class="small dim" style="margin:0 4px 12px">${only === 'food' ? 'What the Food tab counts, shows and remembers. Each one says what it does.' : 'Switch on the extras you want. Each one says what it does.'}</p>${grouped(`
       ${sw('optSchedule', st.schedule, 'Weekly schedule', 'Give each weekday a day; the Today page shows what is on today')}
       ${st.schedule ? `<div class="sched">${[1, 2, 3, 4, 5, 6, 0].map(n => `<div class="row"><span class="small" style="width:92px">${WD[n]}</span><select class="input grow" data-bind="schedDay" data-n="${n}"><option value="">Rest</option>${D.days.map(d => `<option value="${d.id}" ${wk[n] === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}
+      ${window.WeekSim && window.__v163 !== false ? `<div class="ws-try"><button class="linkish" data-act="weekSimOpen">Try a week ›</button></div>` : ''}
       ${sw('optPlans', st.plans, 'Ready-made plans', 'Adds a Plans button above your days on the Today page')}
       ${window.Extras ? window.Extras.settingsRows() : ''}
       ${(window.SettingsRows || []).map(f => f()).join('')}
-      ${window.Native ? window.Native.settingsRows() : ''}`)}</div>`;
+      ${window.Native ? window.Native.settingsRows() : ''}`, only)}</div>`;
   }
   document.addEventListener('change', e => {
     const t = e.target, b = t.dataset.bind;
@@ -413,23 +493,37 @@
   const TOUR_NEW = [['🏋️', 'Your days and workouts', 'A day is your list of exercises, like Push day or Leg day. Press Start, tap an exercise and tick each set: GymDay remembers your weights for next time.'],
     ['🍽', 'Food', 'Log what you eat with a photo, a barcode or a few typed words, and see it against your daily limits.'],
     ['📈', 'See yourself improve', 'Records, charts and the muscles you trained are under History. With an account you can also train with friends in clubs.']];
-  const TOUR = window.__calm === false ? TOUR_OLD : TOUR_NEW;
+  // 1.48: the tour asks first what GymDay will be used for (use.js) and shows only the steps of that
+  const TOUR_GYM = [TOUR_NEW[0], ['📈', 'See yourself improve', 'Records, charts and the muscles you trained are under History. With an account you can also train with friends in clubs.']];
+  const TOUR_FOOD = [TOUR_NEW[1], ['📈', 'See how you are doing', 'Your food days, weight and Insights are under History. With an account you can also share meals with friends in clubs.']];
+  // 1.66: the new pages. The picture of each step is made of what the page itself shows (pages166.js, TourArt)
+  const T6 = { gym: ['gym', 'Today and your workouts', 'Today shows your next workout: press Start workout, tick each set, and GymDay remembers your weights for next time. Your days and every exercise are on Workouts.'],
+    food: ['food', 'Food', 'Log what you eat with a photo, a barcode or a few typed words, and see what is left of your day’s calories and protein.'],
+    prog: ['prog', 'Progress', 'This week, your records, how rested you are, your charts and every workout you did.'], progF: ['prog', 'Progress', 'Your food days, your weight and what changes from week to week.'],
+    more: ['more', 'Ask, search and settings', 'The box at the bottom of Today searches everything and answers questions, and + adds things. Settings and Help are under the round button at the top.'] };
+  let TOUR = window.__calm === false ? TOUR_OLD : TOUR_NEW;
+  const tourPick = () => { const m = window.__calm !== false && window.Use ? window.Use.mode() : 'both'; TOUR = window.__calm === false ? TOUR_OLD : window.N166 && window.N166.on() ? (m === 'food' ? [T6.food, T6.progF, T6.more] : m === 'gym' ? [T6.gym, T6.prog, T6.more] : [T6.gym, T6.food, T6.prog, T6.more]) : m === 'gym' ? TOUR_GYM : m === 'food' ? TOUR_FOOD : TOUR_NEW; };
   // 1.33: the tour ends with one question, "Do you wear a smartwatch?" (watch.js): No hides everything that needs one. Skip
   // goes to the question too, so it is asked once on every new phone; an account that already answered is not asked again.
   let tourI = 0;
   const askWatch = () => !!window.Watch && !window.Watch.answered();
   function tourSheet() {
-    const n = TOUR.length + (askWatch() || tourI === TOUR.length ? 1 : 0), dots = `<div class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i === tourI ? 'on' : ''}"></i>`).join('')}</div>`;
+    const n = TOUR.length + (askWatch() || tourI === TOUR.length ? 1 : 0), dots = A.steps162 ? A.steps162('tour', tourI, n) : `<div class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i === tourI ? 'on' : ''}"></i>`).join('')}</div>`;      // 1.62 (8): joined by a line that fills
     if (tourI >= TOUR.length) {
       A.openSheet(`<div class="tour" id="tourWatch"><div class="big">⌚</div><h2>Do you wear a smartwatch?</h2><p class="muted">GymDay can bring in your sleep, heart rate and steps from a watch or band. No watch? Those parts stay out of your way. You can change this in Settings.</p>${dots}</div>
         <div class="row mt16"><button class="btn grow" data-act="tourWatch" data-v="0">No watch</button><button class="btn primary grow" data-act="tourWatch" data-v="1">Yes, I have one</button></div>`);
       return;
     }
     const t = TOUR[tourI], lastOne = tourI === TOUR.length - 1, more = askWatch();
-    A.openSheet(`<div class="tour"><div class="big">${t[0]}</div><h2>${t[1]}</h2><p class="muted">${t[2]}</p>${dots}</div>
+    A.openSheet(`<div class="tour">${window.TourArt && window.TourArt[t[0]] ? `<div class="pg-art">${window.TourArt[t[0]]()}</div>` : `<div class="big">${t[0]}</div>`}<h2>${t[1]}</h2><p class="muted">${t[2]}</p>${dots}</div>
       <div class="row mt16">${lastOne && (!more || window.__calm === false) ? '' : `<button class="btn grow" data-act="${more ? 'tourSkip' : 'closeSheet'}">Skip</button>`}<button class="btn primary grow" data-act="${lastOne && !more ? 'closeSheet' : 'tourNext'}">${lastOne && !more ? "Let's go" : 'Next'}</button></div>`);
   }
-  ACT.tourOpen = () => { tourI = 0; tourSheet(); };
+  ACT.tourOpen = () => {
+    // 1.71: whoever has just hired a trainer has answered enough questions: only the one about a watch is left (the tour itself is in Settings, About)
+    const go = just => { tourPick(); if (just === 'hired') { if (!askWatch()) return; TOUR = []; } tourI = 0; tourSheet(); };
+    const ask = () => { if (window.Trainer171 && window.Trainer171.askFirst(go)) return; go(); };
+    if (window.Use && window.Use.ask && window.Use.ask(ask)) return; ask();
+  };
   ACT.tourNext = () => { tourI = Math.min(TOUR.length - (askWatch() ? 0 : 1), tourI + 1); tourSheet(); };
   ACT.tourSkip = () => { tourI = TOUR.length; tourSheet(); };
   ACT.tourWatch = el => { A.closeSheet(); if (window.Watch) window.Watch.set(el.dataset.v === '1', true); if (el.dataset.v !== '1') window.toast('No watch: those parts are hidden. Settings brings them back.'); };
@@ -455,7 +549,7 @@
     let sets = 0, vol = 0; const lines = [];
     for (const it of (s.items || [])) {
       if (it.skipped) continue; const ex = S.getEx(it.ex), done = (it.sets || []).filter(x => x.done); if (!ex || !done.length) continue;
-      sets += done.length; if (ex.track !== 'time') done.forEach(x => { vol += A.num(x.w) * A.num(x.r); });
+      sets += done.length; if (ex.track !== 'time') done.forEach(x => { vol += S.volOf(ex, x, s.start); });
       lines.push([ex.name, A.setsSummary(done, ex)]);
     }
     const tiles = [[A.fmtDur(S.gymMs(s)), 'gym time'], [String(lines.length), lines.length === 1 ? 'exercise' : 'exercises'], [String(sets), sets === 1 ? 'set' : 'sets']];
@@ -503,11 +597,13 @@
     let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
+  let csvOnly = null;          // 1.62 (15): the workouts ticked in History (a Set of ids); null = all of them
   function historyCsv() {
-    const p2 = n => String(n).padStart(2, '0'), rows = [];
+    const p2 = n => String(n).padStart(2, '0'), rows = [], only = csvOnly;
     const head = ['Date', 'Start time', 'Day', 'Exercise', 'Body part', 'Set', `Weight (${A.unit()})`, 'Reps', 'Minutes', 'Km or level', 'Set time (seconds)', 'Gym time (minutes)'];
     let sets = 0, workouts = 0;
     for (const s of D.sessions.slice().sort((a, b) => a.start - b.start)) {              // oldest first
+      if (only && !only.has(s.id)) continue;
       const d = new Date(s.start), date = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, time = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
       const gym = Math.round(S.gymMs(s) / 60000); let any = false;
       for (const it of (s.items || [])) {
@@ -536,8 +632,9 @@
       ${NB ? `<div class="row mt16"><button class="btn primary grow" data-act="sheetShare">Share</button><button class="btn grow" data-act="sheetSave">Save on this phone</button></div>
         <p class="xs dim mt8">Share sends it to Drive, WhatsApp, email or any other app, and keeps a copy in Downloads → GymDay.</p>`
         : `<button class="btn primary block mt16" data-act="sheetSave">Download the file</button>`}
-      <button class="btn block mt8" data-act="closeSheet">Cancel</button>`, null, () => { csvOut = null; });
+      <button class="btn block mt8" data-act="closeSheet">Cancel</button>`, null, () => { csvOut = null; csvOnly = null; });
   };
+  ACT.sheetExportOnly = ids => { csvOnly = new Set(ids); ACT.sheetExport(); if (!csvOut) csvOnly = null; };          // 1.62 (15): only the workouts ticked in History
   ACT.sheetShare = () => {
     if (!csvOut) return; let ok = false;
     try { ok = !!(NB && NB.shareFile && NB.shareFile(csvName(), 'text/csv', csvOut.text)); } catch (e) { }
@@ -557,5 +654,5 @@
   };
 
   const summaryExtra = s => summaryExtra0(s) + sessionBody(s), detailExtra = s => sessionBody(s) + detailExtra0(s);
-  window.Insights = { exerciseBody, sessionBody, sessionSets, partsOf, exAreas, areaSets, bodies, monthStats, historyCsv, homeCards, goalCard, summaryExtra, detailExtra, settingsCard, autoFeel, feelHtml, addWeight, muscleStats };
+  window.Insights = { goalsReached, fmtSets, targetsNow, weighNote, exerciseBody, sessionBody, sessionSets, partsOf, exAreas, areaSets, bodies, monthStats, historyCsv, homeCards, goalCard, rangeCard, summaryExtra, detailExtra, settingsCard, autoFeel, feelHtml, addWeight, muscleStats };
 })();

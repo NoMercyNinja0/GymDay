@@ -19,7 +19,11 @@ enum AppGroup {
 
     // What the page writes (the same JSON as on Android: see Brief.java, FoodWidget.java and WeekWidget.java there)
     static let todayKey = "tData", foodKey = "fData", weekKey = "wData"
-    /// A screen to open the next time GymDay comes to the front: mealphoto, food, foodtab, weight, supps, or start:<day id>.
+    /// 1.61: how recovered each muscle group and day is, for the Recovery widget (see Rec in GymDayWidgets.swift)
+    static let recKey = "rData"
+    /// 1.60: GymDay's theme as the page sends it ("light", "dark" or "auto"): the widgets and the Lock Screen card follow it.
+    static let themeKey = "wTheme"
+    /// A screen to open the next time GymDay comes to the front: mealphoto, food, foodtab, weight, supps, recovery, or start:<day id>.
     static let goKey = "go"
     /// A button pressed on the running workout's Lock Screen card while the app was not running: tick, next, pause, resume, finish.
     static let actionKey = "liveAction"
@@ -75,4 +79,6 @@ extension Notification.Name {
     static let gymdayLiveAction = Notification.Name("app.gymday.liveAction")
     /// A Control Center button or shortcut that opens a screen, while the app is running (object: the screen).
     static let gymdayGo = Notification.Name("app.gymday.go")
+    /// 1.66: a food was logged (or taken back) from a widget or a reminder: the page adds it if it is running.
+    static let gymdayLogged = Notification.Name("app.gymday.logged")
 }

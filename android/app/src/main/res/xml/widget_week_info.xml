@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: the picture in the widget list is drawn by LookTest from the widget itself -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp" android:minHeight="110dp" android:targetCellWidth="4" android:targetCellHeight="2"
-    android:minResizeWidth="180dp" android:minResizeHeight="50dp"
-    android:updatePeriodMillis="3600000"
-    android:initialLayout="@layout/widget_week" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" />
+    android:minResizeWidth="250dp" android:minResizeHeight="50dp"
+    android:updatePeriodMillis="1800000" android:description="@string/widget_main_desc"
+    android:initialLayout="@layout/wg_face" android:previewImage="@drawable/wg_prev_main" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" />

@@ -44,7 +44,30 @@ final class SharedPhoto {
         }
     }
 
-    static String dataUrl(ContentResolver cr, Uri u, int max) {
+    /** 1.62 (B4): only a picture another app hands over through its own content provider. file:// addresses (and anything that
+     *  is not content://) are refused, and so are GymDay's own files (its FileProvider, and any other address of this app). */
+    static boolean allowed(Uri u, String own) {
+        if (u == null || !"content".equalsIgnoreCase(u.getScheme())) return false;
+        String a = bareAuthority(u);
+        if (a.isEmpty()) return false;
+        String o = own == null ? "" : own.toLowerCase(java.util.Locale.ROOT);
+        return o.isEmpty() || !(a.equals(o) || a.startsWith(o + "."));
+    }
+
+    /** The provider's name in an address without what Android lets ride along with it: a user id ("0@"), a port, upper case
+     *  (1.62: "content://0@app.gymday.files/..." reaches the same provider as "content://app.gymday.files/..."). */
+    static String bareAuthority(Uri u) {
+        String a = u == null ? null : u.getAuthority();
+        if (a == null) return "";
+        int at = a.lastIndexOf('@');
+        if (at >= 0) a = a.substring(at + 1);
+        int colon = a.indexOf(':');
+        if (colon >= 0) a = a.substring(0, colon);
+        return a.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    static String dataUrl(ContentResolver cr, Uri u, int max, String own) {
+        if (!allowed(u, own)) return null;
         try {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The Quick log widget: Start, Food, Photo and Weight. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/q_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center" android:baselineAligned="false" android:paddingStart="8dp" android:paddingEnd="8dp" android:background="@drawable/wg_bg_quick_d">
+    <LinearLayout android:id="@+id/q_start" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+        <FrameLayout android:id="@+id/q_startc" android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/wg_btn_d">
+            <ImageView android:id="@+id/q_starti" android:layout_width="21dp" android:layout_height="21dp" android:src="@drawable/ic_wg_play" android:tint="#03101E" android:importantForAccessibility="no" android:layout_gravity="center" />
+        </FrameLayout>
+        <TextView android:id="@+id/q_startt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Start" android:textColor="#C3D0E6" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="6dp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/q_food" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+        <FrameLayout android:id="@+id/q_foodc" android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/wg_chip_d">
+            <ImageView android:id="@+id/q_foodi" android:layout_width="21dp" android:layout_height="21dp" android:src="@drawable/ic_wg_plus" android:tint="#EEF4FF" android:importantForAccessibility="no" android:layout_gravity="center" />
+        </FrameLayout>
+        <TextView android:id="@+id/q_foodt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Food" android:textColor="#C3D0E6" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="6dp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/q_photo" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+        <FrameLayout android:id="@+id/q_photoc" android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/wg_chip_d">
+            <ImageView android:id="@+id/q_photoi" android:layout_width="21dp" android:layout_height="21dp" android:src="@drawable/ic_wg_camera" android:tint="#EEF4FF" android:importantForAccessibility="no" android:layout_gravity="center" />
+        </FrameLayout>
+        <TextView android:id="@+id/q_photot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Photo" android:textColor="#C3D0E6" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="6dp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/q_weight" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+        <FrameLayout android:id="@+id/q_weightc" android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/wg_chip_d">
+            <ImageView android:id="@+id/q_weighti" android:layout_width="21dp" android:layout_height="21dp" android:src="@drawable/ic_wg_scale" android:tint="#EEF4FF" android:importantForAccessibility="no" android:layout_gravity="center" />
+        </FrameLayout>
+        <TextView android:id="@+id/q_weightt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Weight" android:textColor="#C3D0E6" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="6dp" />
+    </LinearLayout>
+</LinearLayout>

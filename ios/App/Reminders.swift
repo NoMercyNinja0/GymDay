@@ -4,15 +4,67 @@ import UserNotifications
 /// GymDay's reminders on iPhone: gym days, "still training?", supplements, the evening protein reminder, the morning brief and
 /// the evening wrap-up, from the same JSON the page gives Android. An iPhone runs no code when a reminder is due, so each one is
 /// written in full ahead of time and written again whenever the page sends new numbers. iOS keeps at most 64 waiting reminders
-/// for an app, so the nearest ones are kept first.
+/// for an app, so the nearest ones are kept first. 1.66: in the new look, with a picture (NotePictures.swift) and buttons that answer
+/// them without opening GymDay ("Add Dosa, curd", "Taken", "In an hour"), as on Android (Notes.java, Nudges.java, MealCheck.java).
+@MainActor
 final class Reminders {
     static let shared = Reminders()
     private let center = UNUserNotificationCenter.current()
     private let defaults = UserDefaults.standard
     private let cap = 60
+    /// The sets of buttons in use. A button's words are part of its set, so each food has a set of its own.
+    private var sets: [String: UNNotificationCategory] = [:]
 
+    /// The sets the reminders on the Lock Screen already have stay as they are.
     func registerCategories() {
-        center.setNotificationCategories([])
+        center.getNotificationCategories { old in
+            Task { @MainActor in
+                for c in old where self.sets[c.identifier] == nil && self.sets.count < 120 { self.sets[c.identifier] = c }
+                self.center.setNotificationCategories(Set(self.sets.values))
+            }
+        }
+    }
+
+    /// A reminder's buttons: (what it does, its words). "food" and "photo" open GymDay there; the others answer without opening it.
+    private func buttons(_ c: UNMutableNotificationContent, _ list: [(String, String)]) {
+        let id = list.map { $0.0 + ":" + $0.1 }.joined(separator: "|")
+        if sets[id] == nil {
+            let a = list.map { UNNotificationAction(identifier: $0.0, title: $0.1, options: $0.0 == "food" || $0.0 == "photo" ? [.foreground] : []) }
+            sets[id] = UNNotificationCategory(identifier: id, actions: a, intentIdentifiers: [], options: [])
+            center.setNotificationCategories(Set(sets.values))
+        }
+        c.categoryIdentifier = id
+    }
+
+    /// What a food or supplement button logs goes with the reminder.
+    private func logs(_ c: UNMutableNotificationContent, _ o: [String: Any], meal: String) {
+        c.userInfo["log"] = J.text(o)
+        c.userInfo["meal"] = meal
+    }
+
+    private func short(_ o: [String: Any]) -> String { J.str(o, "s").isEmpty ? J.str(o, "n") : J.str(o, "s") }
+
+    /// A button on a reminder was pressed. Returns the screen to open, or "".
+    func answer(_ action: String, _ n: UNNotification) -> String {
+        let c = n.request.content
+        switch action {
+        case "add", "taken":
+            if let s = c.userInfo["log"] as? String, let o = J.parse(s) as? [String: Any] {
+                WLog.add(o, meal: c.userInfo["meal"] as? String ?? "")
+                GymDayIntents.told()
+                rescheduleAll()          // tonight's protein reminder and the meal reminder count it
+            }
+        case "hour":
+            if let again = c.mutableCopy() as? UNMutableNotificationContent {
+                again.attachments = []
+                let t = UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)
+                center.add(UNNotificationRequest(identifier: "later." + n.request.identifier, content: again, trigger: t))
+            }
+        case "photo": return "mealphoto"
+        case "food": return "food"
+        default: return c.userInfo["to"] as? String ?? ""
+        }
+        return ""
     }
 
     /// Everything again (after notifications were allowed, say).
@@ -46,6 +98,12 @@ final class Reminders {
             let room = Swift.max(0, Swift.min(max, self.cap - others))
             for r in list.prefix(room) { self.center.add(r) }
         }
+    }
+
+    /// A time of day in minutes from the JSON (dflt when missing or no number).
+    private func mins(_ o: [String: Any], _ k: String, _ dflt: Int) -> Int {
+        let v = J.num(o, k, Double(dflt))
+        return v.isFinite ? Int(Swift.max(0, Swift.min(1439, v))) : dflt
     }
 
     private func time(_ mins: Int, daysAhead: Int, from now: Date = Date()) -> Date? {
@@ -93,9 +151,19 @@ final class Reminders {
             .sorted { $0.0 < $1.0 }
         var list: [UNNotificationRequest] = []
         for (n, (t, o)) in items.enumerated() {
-            let title = J.str(o, "title").isEmpty ? "Supplement" : J.str(o, "title")
-            let text = J.str(o, "text").isEmpty ? "Time to take it. Tap to tick it off." : J.str(o, "text")
-            list.append(at(t, id: "supp.\(n)", content(title, text, to: "supps")))
+            let meal = J.str(o, "go") == "foodtab"          // the meal reminders come the same way: a tap opens the Food tab
+            let title = J.str(o, "title").isEmpty ? (meal ? "Meal" : "Supplement") : J.str(o, "title")
+            let text = J.str(o, "text").isEmpty && !meal ? "Time to take it. Tap to tick it off." : J.str(o, "text")
+            let c = content(title, text, to: meal ? "foodtab" : "supps")
+            if meal {
+                let d = DayFacts(t), m = Face.mealAt(d.min)
+                if let u = d.usual(m) { buttons(c, [("add", "Add " + short(u)), ("photo", "Meal photo")]); logs(c, u, meal: m) }
+            } else {
+                buttons(c, [("taken", "Taken"), ("hour", "In an hour")])
+                logs(c, ["k": "supp", "n": title, "ids": [J.str(o, "id")]], meal: "")
+                if let p = NotePictures.attach("pill", NoteBadge(sign: "pills.fill")) { c.attachments = [p] }
+            }
+            list.append(at(t, id: "supp.\(n)", c))
         }
         replace(prefix: "supp.", with: list, max: 36)
     }
@@ -108,29 +176,52 @@ final class Reminders {
         var list: [UNNotificationRequest] = []
         // only today can be known: it is written again each time food is logged
         if J.bool(o, "on"), J.str(o, "day") == AppGroup.dayKey(), let t = time(Int(J.num(o, "mins", 1140)), daysAhead: 0), t > Date() {
-            let got = Int(J.num(o, "got").rounded()), goal = Int(J.num(o, "goal").rounded()), left = goal - got
+            let got = Int((J.num(o, "got") + WLog.sums(Date()).1).rounded()), goal = Int(J.num(o, "goal").rounded()), left = goal - got
             if goal > 0 && left >= 10 {
-                list.append(at(t, id: "protein.0", content("Protein: \(got) of \(goal) g today",
-                                                           "\(left) g to go. Dal, paneer, curd, eggs, chicken, fish or a glass of milk with dinner gets you there.", to: "foodtab")))
+                // 1.66: a food of the person's own that covers it, added in one tap; and the ring beside the words
+                let d = DayFacts(t), c: UNMutableNotificationContent
+                if let f = d.protein(Double(left)) {
+                    let p = J.num(f, "p"), l = Double(left)
+                    let how = p >= l - 1 ? " covers it." : p >= l * 0.6 ? " covers most of it." : " brings \(Int(p.rounded())) g of it."
+                    c = content("\(left) g protein to go", J.str(f, "n") + how + " \(got) of \(goal) g so far.", to: "foodtab")
+                    buttons(c, [("add", "Add " + short(f)), ("food", "Something else")])
+                    logs(c, f, meal: d.got("d") ? "es" : "d")
+                } else {
+                    c = content("Protein: \(got) of \(goal) g today",
+                                "\(left) g to go. Dal, paneer, curd, eggs, chicken, fish or a glass of milk with dinner gets you there.", to: "foodtab")
+                    buttons(c, [("food", "Add food")])
+                }
+                if let p = NotePictures.attach("ring170|\(got)|\(goal)", NoteBadge(v: Double(got) / Double(goal), hues: Glow(dark: true).colors(.go), num: "\(got)")) { c.attachments = [p] }
+                list.append(at(t, id: "protein.0", c))
             }
         }
         replace(prefix: "protein.", with: list, max: 1)
     }
 
-    // MARK: the morning brief and the evening wrap-up, for the next seven days, from "tData"
+    // MARK: the morning brief, the meal reminder (1.64) and the evening wrap-up, for the next seven days, from "tData"
+    // (the page's "v": 2 data gets Android's words, fresh each day: Words.brief2, wrap2 and meal)
 
     func briefAndWrap() {
         let d = AppGroup.json(AppGroup.todayKey)
         let now = Date()
+        let v2 = J.num(d, "v", 1) >= 2
         var list: [UNNotificationRequest] = []
         for i in 0..<7 {
-            if J.bool(d, "bOn"), let t = time(Int(J.num(d, "bMin", 420)), daysAhead: i, from: now), t > now.addingTimeInterval(30) {
-                let b = Words.brief(d, on: t)
-                list.append(at(t, id: "brief.\(i)", content(b.0, b.1)))
+            if J.bool(d, "bOn"), let t = time(mins(d, "bMin", 420), daysAhead: i, from: now), t > now.addingTimeInterval(30) {
+                let b = v2 ? Words.brief2(d, on: t) : Words.brief(d, on: t)
+                list.append(at(t, id: "brief.\(i)", d["x"] == nil ? content(b.0, b.1) : morning(b, t)))
             }
-            if J.bool(d, "wOn"), let t = time(Int(J.num(d, "wMin", 1260)), daysAhead: i, from: now), t > now.addingTimeInterval(30),
-               let w = Words.wrap(d, on: t) {
-                list.append(at(t, id: "brief.w\(i)", content(w.0, w.1, to: w.2 ? "foodtab" : "")))
+            if v2, J.bool(d, "mOn"), let t = time(mins(d, "mMin", 840), daysAhead: i, from: now), t > now.addingTimeInterval(30),
+               let m = Words.meal(d, on: t) {
+                let c = content(m.0, m.1, to: "food"), f = DayFacts(t), k = Face.mealAt(f.min)
+                // 1.66: the usual meal of this time in one tap, or Add food; and a photo of the meal
+                if let u = f.usual(k) { buttons(c, [("add", "Add " + short(u)), ("photo", "Meal photo")]); logs(c, u, meal: k) }
+                else { buttons(c, [("food", "Add food"), ("photo", "Meal photo")]) }
+                list.append(at(t, id: "brief.m\(i)", c))
+            }
+            if J.bool(d, "wOn"), let t = time(mins(d, "wMin", 1260), daysAhead: i, from: now), t > now.addingTimeInterval(30),
+               let w = v2 ? Words.wrap2(d, on: t) : Words.wrap(d, on: t) {
+                list.append(at(t, id: "brief.w\(i)", d["x"] == nil ? content(w.0, w.1, to: w.2 ? "foodtab" : "") : evening(w, t)))
             }
         }
         list.sort { a, b in
@@ -138,6 +229,66 @@ final class Reminders {
             let y = (b.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture
             return x < y
         }
-        replace(prefix: "brief.", with: list, max: 14)
+        replace(prefix: "brief.", with: list, max: 21)
+    }
+
+    // MARK: 1.66: the new look of the morning and the evening (Brief.picture and Wrap.picture on Android)
+
+    /// A sunrise with the readiness (or, before GymDay was opened that day, the week's workouts), over what the day holds:
+    /// "Push day, about 55 min", "2,960 kcal and 112 g protein today" and the week's count, each on its own line.
+    private func morning(_ b: (String, String), _ when: Date) -> UNMutableNotificationContent {
+        let t = DayFacts(when), r = Words.ready(t.d, today: t.today), due = t.due, sl = t.fresh ? Words.int(t.d, "sl") : 0
+        var title = b.0
+        if let r = r {
+            let adv = due == nil && t.later != nil ? "A rest day." : Face.say(J.str(t.x, "adv").isEmpty ? r.1 : J.str(t.x, "adv")) + "."
+            title = title.trimmingCharacters(in: CharacterSet(charactersIn: ".!:")) + ". " + adv
+        }
+        var s: [String] = []
+        if let q = due {
+            let m = Words.int(J.obj(J.obj(t.x, "days"), q.1), "m")
+            s.append(q.0 + (m > 0 ? ", about \(m) min" : " today"))
+        } else if !t.nextWords.isEmpty { s.append(t.nextWords) }
+        if t.food && t.kt > 0 { s.append(Words.n0(t.kt) + " kcal" + (t.pt > 0 ? " and " + Words.n0(t.pt) + " g protein" : "") + " today") }
+        let week = Words.weekLine(t.d, at: when)
+        if r == nil && sl == 0 { s.append(Words.word(t.d, "mf", "Tap for today's readiness and sleep", on: when)) } else if r != nil && !week.isEmpty { s.append(week) }
+        let c = content(title, s.isEmpty ? b.1 : s.joined(separator: "\n"))
+        let v = r.map { max(0, min(1, (Double($0.0) ?? 0) / 100)) } ?? (t.goal > 0 ? min(1, Double(t.n) / Double(t.goal)) : 0)
+        let num = r?.0 ?? String(t.n), unit = r != nil || t.goal <= 0 ? "" : "/\(t.goal)"
+        let cap = r != nil ? (sl > 0 ? "ready · " + Face.hm(sl) + " asleep" : "ready") : sl > 0 ? "this week · " + Face.hm(sl) + " asleep" : "workouts this week"
+        if let p = NotePictures.attach("sun|\(num)|\(unit)|\(cap)|\(v)", SunriseCard(num: num, unit: unit, cap: cap, v: v)) { c.attachments = [p] }
+        return c
+    }
+
+    /// The day as three rings over a night sky: the workout (or the week's count on a day without one), the calories and the protein.
+    /// A day with no food logged keeps its plain words, with Add food as a button.
+    private func evening(_ w: (String, String, Bool), _ when: Date) -> UNMutableNotificationContent {
+        if w.2 {
+            let c = content(w.0, w.1, to: "food")
+            buttons(c, [("food", "Add food")])
+            return c
+        }
+        let t = DayFacts(when), wn = t.fresh ? J.str(t.d, "wn") : "", min0 = t.fresh ? Words.int(t.d, "wmin") : 0, nm = t.fresh ? Words.int(t.d, "nm") : 0
+        let trained = !wn.isEmpty, k = t.kt > 0 && t.kcal >= t.kt * 0.9 && t.kcal <= t.kt * 1.1, p = t.pt > 0 && t.p >= t.pt * 0.97
+        let g = Glow(dark: true)
+        var parts: [NightPart] = []
+        if t.gym {
+            parts.append(trained ? NightPart(v: 1, hues: g.colors(.ok), num: min0 > 0 ? "\(min0) min" : "Done", word: wn, sign: "dumbbell.fill")
+                         : NightPart(v: t.goal > 0 ? min(1, Double(t.n) / Double(t.goal)) : 0, hues: g.colors(Face.Hue.reach(Double(t.n), Double(t.goal))), num: t.goal > 0 ? "\(t.n) of \(t.goal)" : "\(t.n)", word: "this week", sign: "dumbbell.fill"))
+        }
+        if t.food && t.kcal > 0 {
+            parts.append(NightPart(v: t.kt > 0 ? min(1, t.kcal / t.kt) : 1, hues: g.colors(Face.Hue.kcal(t.kcal, t.kt)), num: Words.n0(t.kcal), word: t.kt > 0 ? "of \(Words.n0(t.kt)) kcal" : "kcal", sign: "flame.fill"))
+            if t.pt > 0 { parts.append(NightPart(v: min(1, t.p / t.pt), hues: g.colors(Face.Hue.reach(t.p, t.pt * 0.97)), num: Words.n0(t.p) + " g", word: "of \(Words.n0(t.pt)) g protein", sign: "fork.knife")) }
+        }
+        if parts.isEmpty { return content(w.0, w.1) }
+        let next = Words.tomorrow(t.d, after: when), week = trained ? Words.weekLine(t.d, at: when) : ""
+        let wl = trained ? J.str(t.d, "wl") : ""          // 1.71: "You lifted an elephant today.", first
+        var text = (nm > 0 ? "\(nm) \(nm == 1 ? "meal" : "meals")\(wl.isEmpty ? " today" : ""). " : "") + (next.isEmpty ? "" : next + ".")
+        text = text.trimmingCharacters(in: .whitespaces)
+        if !wl.isEmpty { text = text.isEmpty ? wl + " today." : wl + " today.\n" + text }
+        if !week.isEmpty { text = text.isEmpty ? week : text + "\n" + week }
+        let c = content(trained && k && p ? "All three done tonight" : trained && !t.food ? wn + " done" : w.0, text.isEmpty ? w.1 : text)
+        let key = parts.map { "\($0.num)|\($0.word)|\($0.v)" }.joined(separator: "|")
+        if let a = NotePictures.attach("night|" + key, NightCard(parts: parts)) { c.attachments = [a] }
+        return c
     }
 }

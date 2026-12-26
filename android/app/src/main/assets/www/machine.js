@@ -1,4 +1,4 @@
-/* GymDay – a photo of a gym machine (v1.20; on its own since 1.21.2, when the Coach was taken out at the owner's request).
+/* GymDay – a photo of a gym machine (v1.20; on its own since 1.21.2, when the Coach was taken out).
    A photo of a machine, bench or rack in the gym says what it is, which exercises in the library are done on it (with the person's
    own setup photos and notes for them), a few others, and how to set it up. Library → 📷 Machine. */
 (function () {
@@ -25,7 +25,7 @@
     const o = mc; if (!o) return;
     const pic = o.pics && o.pics[0] ? `<img class="mc-pic" src="${o.pics[0].thumb || o.pics[0].big}" alt="Your photo">` : '';
     let body;
-    if (o.busy) body = `<p class="small"><span class="kc-spin"></span> Looking at the machine…</p><p class="xs dim mt4">The photo is sent to the AI service set up for your account, only to be read.</p>`;
+    if (o.busy) body = A.aiWait('Looking at the machine…', 'The photo is sent to the AI service set up for your account, only to be read.');
     else if (o.err) body = `<p class="small">${esc(o.err)}</p>`;
     else {
       const m = o.res.machine || {}, exs = (m.ids || []).map(id => S.getEx(id)).filter(Boolean);

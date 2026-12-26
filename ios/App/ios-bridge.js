@@ -47,6 +47,7 @@
     pendingGo: function () { return take('go'); },
     pendingStart: function () { return take('start'); },
     pendingJoin: function () { return take('join'); },
+    pendingDays: function () { return take('days'); },          // 1.59.1: days someone shared (gymday://days/CODE)
     // the running workout (a Live Activity on the Lock Screen)
     workoutCard: function (json) { post('workoutCard', [String(json)]); },
     workoutSaved: function (title, text) { post('workoutSaved', [String(title || ''), String(text || '')]); },
@@ -66,11 +67,33 @@
     todayData: function (json) { post('todayData', [String(json)]); },
     foodWidgetData: function (json) { post('foodWidgetData', [String(json)]); },
     widgetData: function (json) { post('widgetData', [String(json)]); },
+    recoveryData: function (json) { post('recoveryData', [String(json)]); },          // 1.61: the Recovery widget
+    // 1.66: what was logged from a widget or a reminder in one tap ({"add":[…],"undo":[ids]}), until the page has added it
+    widgetLogs: function () { return G.wlogs || ''; },
+    widgetLogsDone: function (ids) { G.wlogs = ''; post('widgetLogsDone', [String(ids || '[]')]); },
     // the phone
     themeBars: function (light) { post('themeBars', [!!light]); },
+    widgetTheme: function (t) { post('widgetTheme', [String(t)]); },          // 1.60: the widgets follow GymDay's theme
     fontScale: function () { return +G.font || 1; },
     voiceOk: function () { return !!G.voice; },
     voiceListen: function (lang, prompt) { post('voiceListen', [String(lang || 'en-IN'), String(prompt || '')]); },
+    // 1.59.1: speaking instead of typing, as on Android (speech.js): the iPhone's speech recognition ("the phone's speech
+    // service") and GymDay's own voice model (Ears.swift); what is heard comes back through window.onSpeech, the model's
+    // download through window.onEars, and the model's state (earsInfo) is kept in window.__GD.ears by the app
+    speechOk: function () { return !!G.voice; },
+    speechStart: function (lang, words) { post('speechListen', [String(lang || 'en-IN'), String(words || '[]'), false]); },
+    speechListen: function (lang, words, cont) { post('speechListen', [String(lang || 'en-IN'), String(words || '[]'), !!cont]); },
+    speechStop: function (done) { post('speechStop', [!!done]); },
+    // 1.65: speaking (Do it for me reads its questions and answers aloud): the iPhone's own voice; window.onSpeak(kind, id)
+    ttsOk: function () { return true; },
+    speak: function (text, lang) { G.spk = (G.spk || 0) + 1; var id = 'gs' + G.spk; post('speak', [String(text || '').slice(0, 600), String(lang || 'en-IN'), id]); return id; },
+    speakStop: function () { post('speakStop'); },
+    earsInfo: function () { return JSON.stringify(G.ears || { can: false }); },
+    earsGet: function () { var e = G.ears; if (e && e.can && !e.have) e.dl = true; post('earsGet'); },
+    earsCancel: function () { post('earsCancel'); },
+    earsRemove: function () { post('earsRemove'); },
+    earsListen: function (text, max, cont) { post('earsListen', [String(text || ''), +max || 0, !!cont]); },
+    is24h: function () { return !!G.h24; },
     canLock: function () { return !!G.lock; },
     unlock: function () { post('unlock'); },
     share: function (text) { post('share', [String(text || '')]); },

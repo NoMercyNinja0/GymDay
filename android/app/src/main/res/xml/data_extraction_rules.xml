@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.55: Android 12 and newer. The cloud backup leaves out gymday-meta.json (the sign-in tokens), so they are never kept in a
+     backup (after a restore the person signs in again; the data file, photos and settings come back). Moving straight to a new
+     phone (device transfer) has no section here, so it still takes everything, as before. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="gymday-meta.json" />
+    </cloud-backup>
+</data-extraction-rules>

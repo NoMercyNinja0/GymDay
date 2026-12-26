@@ -117,7 +117,7 @@
     const ready = SP.ready && SP.ready();
     const keys = logged.map(d => SP.keyOf(d.t0));
     const ex = keys.map(k => SP.dayExtra(k)), dd = ready ? keys.map(k => SP.dayData(k)) : [];
-    const lim = { sg: ex.reduce((a, x) => a + x.sg, 0) / n, sf: ex.reduce((a, x) => a + x.sf, 0) / n, salt: ready ? dd.reduce((a, x) => a + ((x.tot || {}).na || 0), 0) / n * 2.5 / 1000 : null };
+    const lim = { sg: ex.reduce((a, x) => a + x.sg, 0) / n, sf: ex.reduce((a, x) => a + x.sf, 0) / n, salt: ready ? (dd.reduce((a, x) => a + ((x.tot || {}).na || 0), 0) + (window.__v163 !== false ? ex.reduce((a, x) => a + (x.na || 0), 0) : 0)) / n * 2.5 / 1000 : null };          // 1.63: with the foods the AI read
     const nofig = ex.reduce((a, x) => a + (x.foods - Math.min(x.nsg, x.nsf)), 0);
     const good = [], miss = [], over = [], cut = [], easy = [];
     const sofar = partial ? ' so far' : '', week = span > 1;
@@ -168,7 +168,7 @@
         if (s.k === 'omega') { miss.push({ k: s.use, h: 'Low on omega-3', t: `${s.pct}% of what you need${week ? ' a day' : ''}. Plant omega-3 (flax, chia, walnuts) or fish once or twice a week both count.`, sug: (diet === 'nonveg' ? suggest('o3').map(x => Object.assign(x, { unit: unitOf('o3') })) : []).concat(suggest('al').map(x => Object.assign(x, { unit: unitOf('al') }))).slice(0, 3), unit: unitOf(s.use), micro: true, omega: true }); continue; }
         miss.push({ k: s.k, h: `Low on ${lowName(s.k)}`, t: `${s.pct}% of what you need${week ? ' a day' : ''}.${NOTE[s.k] ? ' ' + NOTE[s.k] : ''}`, sug: suggest(s.k), unit: unitOf(s.k), micro: true });
       }
-      for (const s of SP.KEYS.map(k => SP.standing(k, avgD, N)).filter(s => s.over || s.hi)) over.push({ k: s.k, h: `${nameOf(s.k)} above the safe limit`, t: `Mostly from ${s.scope === 'supp' ? 'supplements' : 'what you ate'}: check the doses on the Supplements page.` });
+      for (const s of SP.KEYS.map(k => SP.standing(k, avgD, N)).filter(s => s.over || s.hi)) over.push({ k: s.k, h: `${nameOf(s.k)} above the safe limit`, t: `Mostly from ${s.scope === 'supp' ? 'supplements' : 'what you ate'}: check how much you take on the Supplements page.` });
     }
     // what to cut down: the foods behind each thing that is over
     const ent = []; for (const d of logged) for (const e of d.food) ent.push(e);
@@ -215,10 +215,17 @@
   let span = 1, loading = false;
   function card(d) {
     const F = window.Food, SP = window.Supps; if (!F || !F.targets || !F.targets(d.t0)) return '';
-    if (SP && SP.ready && !SP.ready() && !loading && D.food.length) { loading = true; SP.loadMicro().then(() => { loading = false; redraw(); }).catch(() => { loading = false; }); }
+    if (SP && SP.ready && !SP.ready() && !loading && D.food.length) { loading = true; SP.loadMicro({ idle: true }).then(() => { loading = false; redraw(); }).catch(() => { loading = false; }); }
     const o = look(d.t0, span);
     const head = `<div class="row"><div class="k2 grow">Overview</div><div class="rv-span"><button class="chip ${span === 1 ? 'on' : ''}" data-act="rvSpan" data-n="1">${d.t0 === new Date().setHours(0, 0, 0, 0) ? 'Today' : 'That day'}</button><button class="chip ${span === 7 ? 'on' : ''}" data-act="rvSpan" data-n="7">7 days</button></div></div>`;
-    if (!o || o.empty) return `<div class="card" id="rvCard">${head}<p class="small muted mt8">Log your food and this shows what is going well, what is missing and what to cut down.</p></div>`;
+    if (!o || o.empty) {
+      if (window.__v1651 !== false) {          // 1.65.1 (cleanup): no empty card on a day with nothing logged; the week's view is still one tap away when it has food
+        if (span === 7) return `<div class="card" id="rvCard">${head}<p class="small muted mt8">Nothing logged in these 7 days yet.</p></div>`;
+        const o7 = look(d.t0, 7); if (!o7 || o7.empty) return '';
+        return `<div class="card" id="rvCard">${head}<p class="small muted mt8">Nothing logged ${d.t0 === new Date().setHours(0, 0, 0, 0) ? 'today' : 'that day'} yet.</p></div>`;
+      }
+      return `<div class="card" id="rvCard">${head}<p class="small muted mt8">Log your food and this shows what is going well, what is missing and what to cut down.</p></div>`;
+    }
     const lines = [];
     const named = o.over.length && o.over[0].from && o.over[0].from.length ? o.over[0].from[0] : '';
     if (o.over.length) lines.push(['warn', '⚠', `${o.over[0].h}${named ? `: mostly ${named}` : ''}`]);
@@ -253,7 +260,7 @@
       ${sec('Over the limit', 'warn', overs)}${sec('Cut down', 'cut', cuts)}${sec(o.partial ? 'Still to go' : 'Missing', 'miss', misses)}${sec('Going well', 'good', goods)}${sec('Easy to forget', 'easy', easies)}
       ${!o.ready ? '<p class="xs dim mt8"><span class="kc-spin"></span> Adding up vitamins and minerals…</p>' : ''}
       <p class="xs dim mt12">${esc(diet)}. <span class="accent" data-act="rvPrefs">Change</span></p>
-      <p class="xs dim mt4">Worked out by the app from what you logged: a guide over days and weeks, not exact for one meal. Suggestions are everyday foods with the most of what is missing for their size.</p>
+      <p class="xs dim mt4">Worked out by the app from what you logged: a guide over days and weeks, not exact for one meal. Suggestions are everyday foods with the most of what is missing for their size.</p>${srcRows('nin', 'dgi', 'who')}
       <button class="btn block mt12" data-act="closeSheet">Close</button>`);
     if (!o.ready && window.Supps) window.Supps.loadMicro().then(() => { if (document.querySelector('#sheet .rv-sec, #sheet .kc-spin')) sheet(); }).catch(() => { });
   }
@@ -279,5 +286,5 @@
     const k = e.add === 'sugar' ? 'rvNoSugar' : 'rvNoGhee'; st()[k] = true; S.save(true); sheet(); redraw();
     undoToast("OK, it won't ask again", () => { delete st()[k]; S.save(true); redraw(); });
   };
-  window.Review = { askCard, card, look, suggest };
+  window.Review = { askCard, card, look, suggest, DIETS };          // 1.47.1: DIETS for the daily-limits form
 })();

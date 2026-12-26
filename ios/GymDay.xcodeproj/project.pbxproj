@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0007B475E8EADEE95D1817C3 = {isa = PBXBuildFile; fileRef = 239F92B252796D383C611859; };
 		01599CCCFE0D9DE92566E876 = {isa = PBXBuildFile; fileRef = 6F566503663863655405395E; };
+		036A561AB62B940EB5AD20BB = {isa = PBXBuildFile; fileRef = 572952B3EDFDC783EA396022; };
 		0EFD90C62D34F3F9F5C3DAD9 = {isa = PBXBuildFile; fileRef = E91CFEF06AACAD3984A18B7B; };
 		1591F987E4CCF00EBD9663B3 = {isa = PBXBuildFile; fileRef = 0EEB0794AB5AF8F36DDF0BC4; };
 		16C53F7033A15AC473517360 = {isa = PBXBuildFile; fileRef = 2719E30735A6152B8C081A88; };
@@ -18,6 +19,8 @@
 		289C6DEF7E85EBCFE79381D7 = {isa = PBXBuildFile; fileRef = DBEF39D656486A5C7073707D; };
 		3040ECC3559045DC942AAFF7 = {isa = PBXBuildFile; fileRef = 80F0EEAE9EFB42EFF7F6D304; };
 		340313073E9955CF7567394C = {isa = PBXBuildFile; fileRef = ACF28C61210B3B779ABE4758; };
+		346E54C2B5EA12F0675CC4AE = {isa = PBXBuildFile; fileRef = 67D8677AC9B9F51F77A7A94D; };
+		3CC6AC5FE0014689C27DB158 = {isa = PBXBuildFile; fileRef = 418A4D151D55A819C26ED9A7; };
 		4B3D3CF205416B047498D6C0 = {isa = PBXBuildFile; fileRef = 3E74362ECECB8BCAD190DDED; };
 		57CE04A4EEA388A696E29366 = {isa = PBXBuildFile; fileRef = CCF6F9924E5FE4C74CF78983; };
 		5C458BB3C800274D33FDAAFD = {isa = PBXBuildFile; fileRef = CE46F655DEE454F7C0A50796; };
@@ -33,19 +36,31 @@
 		RemoveHeadersOnCopy,
 	);
 }; };
+		6A476344D756160BCEB55F6B = {isa = PBXBuildFile; fileRef = 7D097AA7DF0091F7410E0117; };
+		6E3C0908B274D9161F1E54A4 = {isa = PBXBuildFile; fileRef = 67D8677AC9B9F51F77A7A94D; };
 		7B6883000342AEC1034D127A = {isa = PBXBuildFile; fileRef = 6F566503663863655405395E; };
 		80BC8FCB9E3BF0FDA784A245 = {isa = PBXBuildFile; fileRef = 4A0D8259E9DC890D3E3E8B87; };
+		83A1F4C45944C611D0571EFB = {isa = PBXBuildFile; fileRef = 25F171C7CC7EDF9E89B7980D; };
 		92C6134891F849F1DAB2A2EB = {isa = PBXBuildFile; fileRef = 80F0EEAE9EFB42EFF7F6D304; };
+		A8362696588C209809368D02 = {isa = PBXBuildFile; fileRef = 553EDDE7994ADDF87E8EF608; };
 		AA5612E1948E1C9C5C485D05 = {isa = PBXBuildFile; fileRef = BF51D29000CAA026E4048B39; };
 		AC23865D67B079443330ECFB = {isa = PBXBuildFile; fileRef = D9A2374830ABC4E90614E841; };
+		B0D52EF84334BC9C9C54EAC4 = {isa = PBXBuildFile; fileRef = A88C296E040A05134672210B; };
+		B59C711F80FE8661A0150A6B = {isa = PBXBuildFile; fileRef = 418A4D151D55A819C26ED9A7; };
+		BA13893E9DCCB23AF6D4AD2E = {isa = PBXBuildFile; fileRef = A654C062CDD03BCDDC33BBC4; };
 		BBD722D236FCA336F0A81E94 = {isa = PBXBuildFile; fileRef = ACF28C61210B3B779ABE4758; };
 		BF052511F4973AD08C2E4DAC = {isa = PBXBuildFile; fileRef = F0DE8F32DE5A461880759D2D; };
+		C0F0E52443B68982C035F1F8 = {isa = PBXBuildFile; fileRef = 7D097AA7DF0091F7410E0117; };
 		C81687267BAF91D4D62AFA60 = {isa = PBXBuildFile; fileRef = 6E75B00A6B3CB5EF74BC9A70; };
 		CEB5DF01DCD6082CDEFFEDBB = {isa = PBXBuildFile; fileRef = BE3DD798CEA80CEBFB5C14EB; };
 		D4F6AC6B1E3936D34BCBF5E5 = {isa = PBXBuildFile; fileRef = 0F22FE66DFB33F0CA458B06F; };
 		DDD9C8305F00C302D70E67B7 = {isa = PBXBuildFile; fileRef = AB47B1BD6339E3961FB1A6FB; };
+		E263E4BB2963AED937965E5E = {isa = PBXBuildFile; fileRef = EB78C9BB15CA833FF3A364AB; };
+		E4DDB7A584C4B45DE87B5175 = {isa = PBXBuildFile; fileRef = AA0322A9E82651FED60FC3A6; };
 		ED4185DFA781C89D1BABFC48 = {isa = PBXBuildFile; fileRef = 620EF64523A6FF7888CF9974; };
 		F071EB4B838BD7C17DD1510E = {isa = PBXBuildFile; fileRef = 0EEB0794AB5AF8F36DDF0BC4; };
+		F3C742FB6561BF9DFCDE29BF = {isa = PBXBuildFile; fileRef = A88C296E040A05134672210B; };
+		FBB03056DF51C2153779B688 = {isa = PBXBuildFile; fileRef = AA0322A9E82651FED60FC3A6; };
 		FCFAA2E14BC93DB1D7659A99 = {isa = PBXBuildFile; fileRef = 80F0EEAE9EFB42EFF7F6D304; };
 /* End PBXBuildFile section */
 
@@ -87,21 +102,30 @@
 		0F22FE66DFB33F0CA458B06F = {isa = PBXFileReference; lastKnownFileType = folder; path = www; sourceTree = "<group>"; };
 		22A7EE18682E66EC0879B76B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWorkout.swift; sourceTree = "<group>"; };
 		239F92B252796D383C611859 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		25F171C7CC7EDF9E89B7980D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Listen.swift; sourceTree = "<group>"; };
 		2719E30735A6152B8C081A88 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		35E287EA411108EF2764FB5B = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GymDayShare.entitlements; sourceTree = "<group>"; };
 		3E74362ECECB8BCAD190DDED = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bridge.swift; sourceTree = "<group>"; };
+		418A4D151D55A819C26ED9A7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Face.swift; sourceTree = "<group>"; };
 		4A0D8259E9DC890D3E3E8B87 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4D1D7FEFA6350AE8C35288D1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
 		534B09939BF09C042A985536 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		553EDDE7994ADDF87E8EF608 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Moonshine.xcframework; sourceTree = "<group>"; };
+		572952B3EDFDC783EA396022 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ears.swift; sourceTree = "<group>"; };
 		5908BAE33666513345CAF8F6 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GymDayShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5CAB61E4A8BF020AF3DF4E47 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GymDay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		620EF64523A6FF7888CF9974 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		67D8677AC9B9F51F77A7A94D = {isa = PBXFileReference; lastKnownFileType = file; path = "Outfit-Medium.ttf"; sourceTree = "<group>"; };
 		6A4DEE83B8F1DAB4E10510E1 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		6E75B00A6B3CB5EF74BC9A70 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWorkoutWidget.swift; sourceTree = "<group>"; };
 		6F566503663863655405395E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Words.swift; sourceTree = "<group>"; };
+		7D097AA7DF0091F7410E0117 = {isa = PBXFileReference; lastKnownFileType = file; path = "Outfit-SemiBold.ttf"; sourceTree = "<group>"; };
 		80F0EEAE9EFB42EFF7F6D304 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGroup.swift; sourceTree = "<group>"; };
 		8DE2764F6CB4E7943C430FE2 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GymDayWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		9ED9D56FBCED35C6DFEB00D5 = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "ios-bridge.js"; sourceTree = "<group>"; };
+		A654C062CDD03BCDDC33BBC4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotePictures.swift; sourceTree = "<group>"; };
+		A88C296E040A05134672210B = {isa = PBXFileReference; lastKnownFileType = folder; path = Look; sourceTree = "<group>"; };
+		AA0322A9E82651FED60FC3A6 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glow.swift; sourceTree = "<group>"; };
 		AB47B1BD6339E3961FB1A6FB = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
 		ACF28C61210B3B779ABE4758 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivity.swift; sourceTree = "<group>"; };
 		BC4ABF937C7E53CC96A60F4A = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -115,6 +139,7 @@
 		DCADA3C0882F6EED5A392322 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		E276E992D8B60C58C9ABC862 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GymDayWidgets.entitlements; sourceTree = "<group>"; };
 		E91CFEF06AACAD3984A18B7B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymDayWidgets.swift; sourceTree = "<group>"; };
+		EB78C9BB15CA833FF3A364AB = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mic.swift; sourceTree = "<group>"; };
 		F0DE8F32DE5A461880759D2D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		FB40667268EE492DDF65D244 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reminders.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -138,6 +163,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A8362696588C209809368D02,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -150,11 +176,15 @@
 				239F92B252796D383C611859,
 				4A0D8259E9DC890D3E3E8B87,
 				3E74362ECECB8BCAD190DDED,
+				572952B3EDFDC783EA396022,
 				CCF6F9924E5FE4C74CF78983,
 				024F2E49B63EA551B5F9B052,
 				BF51D29000CAA026E4048B39,
 				DCADA3C0882F6EED5A392322,
+				25F171C7CC7EDF9E89B7980D,
 				22A7EE18682E66EC0879B76B,
+				EB78C9BB15CA833FF3A364AB,
+				A654C062CDD03BCDDC33BBC4,
 				BE3DD798CEA80CEBFB5C14EB,
 				CE46F655DEE454F7C0A50796,
 				FB40667268EE492DDF65D244,
@@ -165,6 +195,15 @@
 				9ED9D56FBCED35C6DFEB00D5,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		245E38A9131F3D9B0B936200 = {
+			isa = PBXGroup;
+			children = (
+				67D8677AC9B9F51F77A7A94D,
+				7D097AA7DF0091F7410E0117,
+			);
+			path = Fonts;
 			sourceTree = "<group>";
 		};
 		25F946B2520370CD8F6A5ED2 = {
@@ -180,6 +219,14 @@
 			path = Widgets;
 			sourceTree = "<group>";
 		};
+		2A3FBD7560CEE5909170F4FA = {
+			isa = PBXGroup;
+			children = (
+				553EDDE7994ADDF87E8EF608,
+			);
+			path = Vendor;
+			sourceTree = "<group>";
+		};
 		55C88A25E026F3DA18BECA41 = {
 			isa = PBXGroup;
 			children = (
@@ -187,6 +234,9 @@
 				25F946B2520370CD8F6A5ED2,
 				CB555C1AD20A21D05F53DDE5,
 				C64F91A36BC1DFFBFBF7BCE4,
+				245E38A9131F3D9B0B936200,
+				A88C296E040A05134672210B,
+				2A3FBD7560CEE5909170F4FA,
 				0F22FE66DFB33F0CA458B06F,
 				6A4DEE83B8F1DAB4E10510E1,
 				9CD67426B0A52D111E15E078,
@@ -207,6 +257,8 @@
 			isa = PBXGroup;
 			children = (
 				80F0EEAE9EFB42EFF7F6D304,
+				418A4D151D55A819C26ED9A7,
+				AA0322A9E82651FED60FC3A6,
 				0EEB0794AB5AF8F36DDF0BC4,
 				6F566503663863655405395E,
 				ACF28C61210B3B779ABE4758,
@@ -338,6 +390,9 @@
 			files = (
 				ED4185DFA781C89D1BABFC48,
 				16C53F7033A15AC473517360,
+				6E3C0908B274D9161F1E54A4,
+				C0F0E52443B68982C035F1F8,
+				B0D52EF84334BC9C9C54EAC4,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -349,6 +404,9 @@
 				1E1A92FC5E38249ED8B373B6,
 				5C458BB3C800274D33FDAAFD,
 				D4F6AC6B1E3936D34BCBF5E5,
+				346E54C2B5EA12F0675CC4AE,
+				6A476344D756160BCEB55F6B,
+				F3C742FB6561BF9DFCDE29BF,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -360,6 +418,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				92C6134891F849F1DAB2A2EB,
+				B59C711F80FE8661A0150A6B,
+				E4DDB7A584C4B45DE87B5175,
 				F071EB4B838BD7C17DD1510E,
 				01599CCCFE0D9DE92566E876,
 				BBD722D236FCA336F0A81E94,
@@ -383,9 +443,13 @@
 			files = (
 				0007B475E8EADEE95D1817C3,
 				4B3D3CF205416B047498D6C0,
+				036A561AB62B940EB5AD20BB,
 				57CE04A4EEA388A696E29366,
 				AA5612E1948E1C9C5C485D05,
+				83A1F4C45944C611D0571EFB,
 				633C3930269985E9043722DB,
+				E263E4BB2963AED937965E5E,
+				BA13893E9DCCB23AF6D4AD2E,
 				CEB5DF01DCD6082CDEFFEDBB,
 				1A2F082403C41AC3A37763BF,
 				5DAA00BCBA4DD0B9CF9D7D0F,
@@ -393,6 +457,8 @@
 				DDD9C8305F00C302D70E67B7,
 				1BD6A67D7BB5F6B6344946E0,
 				3040ECC3559045DC942AAFF7,
+				3CC6AC5FE0014689C27DB158,
+				FBB03056DF51C2153779B688,
 				1591F987E4CCF00EBD9663B3,
 				7B6883000342AEC1034D127A,
 				340313073E9955CF7567394C,
@@ -474,11 +540,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Widgets/GymDayWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 60;
+				CURRENT_PROJECT_VERSION = 109;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Widgets/Info.plist;
-				MARKETING_VERSION = 1.35.2;
+				MARKETING_VERSION = 1.72.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(GD_ROOT).widgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -506,11 +572,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Share/GymDayShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 60;
+				CURRENT_PROJECT_VERSION = 109;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Share/Info.plist;
-				MARKETING_VERSION = 1.35.2;
+				MARKETING_VERSION = 1.72.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(GD_ROOT).share";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -597,11 +663,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = App/GymDay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 60;
+				CURRENT_PROJECT_VERSION = 109;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
-				MARKETING_VERSION = 1.35.2;
+				MARKETING_VERSION = 1.72.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(GD_ROOT)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -617,6 +683,10 @@
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
 				);
 			};
 			name = Release;
@@ -626,11 +696,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = App/GymDay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 60;
+				CURRENT_PROJECT_VERSION = 109;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
-				MARKETING_VERSION = 1.35.2;
+				MARKETING_VERSION = 1.72.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(GD_ROOT)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -647,6 +717,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
 			};
 			name = Debug;
 		};
@@ -655,11 +729,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Share/GymDayShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 60;
+				CURRENT_PROJECT_VERSION = 109;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Share/Info.plist;
-				MARKETING_VERSION = 1.35.2;
+				MARKETING_VERSION = 1.72.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(GD_ROOT).share";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -685,11 +759,11 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Widgets/GymDayWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 60;
+				CURRENT_PROJECT_VERSION = 109;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Widgets/Info.plist;
-				MARKETING_VERSION = 1.35.2;
+				MARKETING_VERSION = 1.72.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(GD_ROOT).widgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

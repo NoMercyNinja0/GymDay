@@ -31,7 +31,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                 SharedPreferences p = prefs(c);
                 String name = dayName(p, Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1);
                 if (p.getBoolean("remOn", false) && !name.isEmpty()) {
-                    WorkoutNotifier.remind(c, name + " today", "Time for the gym. Tap to open GymDay.");
+                    WorkoutNotifier.gymDay(c, name);
                 }
             }
             schedule(c);

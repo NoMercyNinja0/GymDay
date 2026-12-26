@@ -9,6 +9,7 @@
   const { esc, ACT, $, VIEWS } = A, D = S.data, toast = m => window.toast(m);
   // [key, the name in the list, how to find it on Today]
   const CARDS = [
+    ['recap', 'Your week in review (Sunday evening and Monday)', el => el.id === 'recapCard'],                 // 1.63 (18)
     ['sleepw', 'Last night’s sleep, until it’s in', el => el.id === 'swCard'],                  // v1.32
     ['hero', 'Rings: today’s calories, or the week', el => el.id === 'kcCard' || el.id === 'weekHero'],
     ['tiles', 'Tiles: sleep, the week, readiness', el => el.classList.contains('tts')],
@@ -20,7 +21,7 @@
     ['goals', 'Goals', el => el.id === 'goalsHome'],
     ['stuck', 'Stuck for 4 weeks', el => el.id === 'stuckCard'],
     ['easy', 'Easy-week reminder', el => el.id === 'easyCard'],
-    ['sore', 'How sore are you? (after a workout)', el => el.id === 'soreCard'],      // 1.35
+    ['sore', 'Sore today / Still sore? (after a workout)', el => el.id === 'soreCard'],      // 1.35; 1.38 (17): the card's own names
     ['rec', 'Recovery', el => el.id === 'recCard'],
     ['trainer', 'Trainer and programs', el => el.id === 'trainerCard' || el.id === 'progCard'],
     ['busy', 'Busy week', el => el.id === 'busyCard'],
@@ -31,11 +32,20 @@
     ['mile', 'Next milestone', el => el.id === 'mileCard'],
     ['wrapd', 'Your year, wrapped', el => el.id === 'wrapCard'],
   ];
+  // 1.66: the new Today (new166.js) starts with today's workout, then readiness, sleep and the week, food, and the soreness check. Its order is
+  // its own (settings.home2); what the person had switched off before stays off
+  const nw = () => !!(window.N166 && window.N166.on()), HK = () => (nw() ? 'home2' : 'home');
+  if (nw()) {
+    const NM = { next: 'Today’s workout', tiles: 'Readiness, sleep and the week', hero: 'Food: calories and protein', sore: 'How your muscles feel (after a workout)', today: 'Tomorrow in your weekly plan' };
+    CARDS.forEach(c => { if (NM[c[0]]) c[1] = NM[c[0]]; });
+    const first = ['next', 'tiles', 'hero', 'sore']; CARDS.sort((a, b) => { const i = first.indexOf(a[0]), j = first.indexOf(b[0]); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
+  }
+  if (nw() && window.__tr171 !== false) { const i = CARDS.findIndex(c => c[0] === 'trainer'); if (i >= 0) CARDS.splice(i, 1); }          // 1.71: the trainer speaks on Today's workout card; the old card is gone
   const KEYS = CARDS.map(c => c[0]), nameOf = k => (CARDS.find(c => c[0] === k) || [k, k])[1];
   const keyOf = el => { for (const c of CARDS) if (c[2](el)) return c[0]; return ''; };
   function home() {
     // 1.35.2: until the person arranges Today, it starts with five kinds of card (Store.CALM_HIDE are hidden, not gone)
-    const h = D.settings.home || (window.__calm === false ? {} : { hide: S.CALM_HIDE || [] }), order = (Array.isArray(h.order) ? h.order : []).filter(k => KEYS.includes(k)), hide = (Array.isArray(h.hide) ? h.hide : []).filter(k => KEYS.includes(k));
+    const old = D.settings.home || (window.__calm === false ? {} : { hide: S.CALM_HIDE || [] }), h = nw() ? D.settings.home2 || { hide: (Array.isArray(old.hide) ? old.hide : []).filter(k => !['next', 'tiles', 'hero'].includes(k)) } : old, order = (Array.isArray(h.order) ? h.order : []).filter(k => KEYS.includes(k)), hide = (Array.isArray(h.hide) ? h.hide : []).filter(k => KEYS.includes(k));
     return { order, hide, custom: !!(order.length || hide.length) };
   }
   // every card in the person's order: the ones they placed first, then the rest as Today has them
@@ -66,7 +76,7 @@
   const wOn = () => !window.Watch || window.Watch.on();          // 1.33: off = no watch (watch.js)
   const WATCH_KEYS = ['sleepw', 'shot', 'miss'], shown = k => wOn() || !WATCH_KEYS.includes(k);
   const listHtml = () => { const cfg = home(); return ordered(cfg).map(k => (shown(k) ? rowHtml(k, cfg) : `<div class="ar-row" data-k="${k}" hidden></div>`)).join(''); };
-  const save = (order, hide) => { const cfg = home(); D.settings.home = { order: order || ordered(cfg), hide: hide || cfg.hide }; S.save(true); };
+  const save = (order, hide) => { const cfg = home(); D.settings[HK()] = { order: order || ordered(cfg), hide: hide || cfg.hide }; S.save(true); };
   function mount(sh) {
     const list = sh.querySelector('#arList'); if (!list) return;
     let dg = null;
@@ -97,7 +107,7 @@
     const l = $('#arList'); if (l) l.innerHTML = listHtml();
     const b = document.querySelector(`.ar-mv[data-k="${el.dataset.k}"][data-d="${el.dataset.d}"]`); if (b) b.focus();
   };
-  ACT.homeReset = () => { delete D.settings.home; S.save(true); const l = $('#arList'); if (l) l.innerHTML = listHtml(); toast('Today is back to the usual order'); };
+  ACT.homeReset = () => { delete D.settings[HK()]; S.save(true); const l = $('#arList'); if (l) l.innerHTML = listHtml(); toast('Today is back to the usual order'); };
   document.addEventListener('change', e => {
     const t = e.target; if (!t || !t.dataset || t.dataset.bind !== 'homeShow') return;
     const cfg = home(), k = t.dataset.k, hide = cfg.hide.filter(x => x !== k); if (!t.checked) hide.push(k);

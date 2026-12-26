@@ -9,11 +9,14 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -56,6 +59,30 @@ public class Brief extends BroadcastReceiver {
 
     static String n0(double v) {
         return String.format(Locale.US, "%,d", Math.round(v));
+    }
+
+    /**
+     * 1.63: notifications in fresh words. The page sends "wd": lists of wordings for some fixed words (mt and mf for this brief,
+     * et, en, er and ed for the evening wrap-up, mr for the meal reminder). One of each list is picked by the day of the year, so
+     * a notification says the same all day and something new the next day; the first of each list is the wording up to 1.62.
+     * Only words, never numbers: anything that is not a short line of text falls back to the fixed words.
+     */
+    static String word(JSONObject d, String key, String fixed, long now) {
+        try {
+            JSONObject wd = d == null ? null : d.optJSONObject("wd");
+            JSONArray a = wd == null ? null : wd.optJSONArray(key);
+            if (a == null || a.length() == 0) return fixed;
+            Calendar c = Calendar.getInstance();
+            c.setTimeInMillis(now);
+            Object o = a.opt(c.get(Calendar.DAY_OF_YEAR) % a.length());
+            if (!(o instanceof String)) return fixed;
+            String w = ((String) o).trim();
+            if (w.isEmpty() || w.length() > 90) return fixed;
+            for (int i = 0; i < w.length(); i++) if (Character.isISOControl(w.charAt(i))) return fixed;
+            return w;
+        } catch (Exception e) {
+            return fixed;
+        }
     }
 
     private static JSONObject planOf(JSONObject d, String key) {
@@ -102,8 +129,56 @@ public class Brief extends BroadcastReceiver {
         return up.isEmpty() ? "Rest day" : "Next: " + up;
     }
 
+    /**
+     * 1.51: this week's workouts against the weekly goal: "2 of 4 workouts done this week · 2 to go", with " in 2 days" (or
+     * " today") when every day left is needed, "… done this week ✓", or "3 workouts this week" with no goal; "" when the page
+     * has not said. "wkEnd" is when the page's week ends (ms), "wkDone" the workouts done in it, "wkGoal" the goal; once the
+     * week is over, nothing is done in the next one yet.
+     */
+    static String weekLine(JSONObject d, long now) {
+        long end = d.optLong("wkEnd", 0);
+        if (end <= 0) return "";
+        int goal = d.optInt("wkGoal", 0);
+        int done = now < end ? d.optInt("wkDone", 0) : 0;
+        while (now >= end) end += 7 * DAY;
+        if (goal <= 0) return done > 0 ? done + (done == 1 ? " workout" : " workouts") + " this week" : "";
+        if (done >= goal) return done + " of " + goal + " workouts done this week ✓";
+        int left = goal - done;
+        int days = (int) Math.max(1, (end - now + DAY - 1) / DAY);
+        return done + " of " + goal + " workouts done this week · " + left + " to go" + (left >= days ? (days == 1 ? " today" : " in " + days + " days") : "");
+    }
+
+    /** Minutes of sleep as "7 h 20 min", "8 h" or "45 min". */
+    static String sleepText(int mins) {
+        if (mins >= 60) return mins / 60 + " h" + (mins % 60 > 0 ? " " + mins % 60 + " min" : "");
+        return mins + " min";
+    }
+
+    /**
+     * 1.51: the morning brief of the page's "v": 2 data, {"Good morning", text}: readiness and last night's sleep ("sl", minutes)
+     * once the app has them, then on a second line today's workout ("Today: Push day", or "Next: Legs" without a weekly plan)
+     * and the week's count.
+     */
+    static String[] lines2(JSONObject d, long now) {
+        String today = Nudges.dayKey(now);
+        boolean fresh = today.equals(d.optString("day", ""));
+        String[] r = ready(d, today);
+        int sl = fresh ? d.optInt("sl", 0) : 0;
+        String first;
+        if (r != null) first = "Readiness " + r[0] + (sl > 0 ? " · Sleep " + sleepText(sl) : "");
+        else if (sl > 0) first = "Sleep " + sleepText(sl);
+        else first = word(d, "mf", "Tap for today's readiness and sleep", now);
+        JSONObject p = planOf(d, today);
+        String w = p == null ? "" : p.optString("w", ""), up = p == null ? "" : p.optString("up", "");
+        String week = weekLine(d, now);
+        String plan = !w.isEmpty() ? "Today: " + w : !up.isEmpty() ? "Next: " + up : "";
+        if (!plan.isEmpty()) week = week.isEmpty() ? plan : plan + " · " + week;
+        return new String[]{word(d, "mt", "Good morning", now), week.isEmpty() ? first : first + "\n" + week};
+    }
+
     /** The brief for this morning: {title, text}. */
     static String[] lines(JSONObject d, long now) {
+        if (d.optInt("v", 1) >= 2) return lines2(d, now);
         String today = Nudges.dayKey(now);
         JSONObject p = planOf(d, today);
         String w = p == null ? "" : p.optString("w", ""), up = p == null ? "" : p.optString("up", "");
@@ -127,21 +202,55 @@ public class Brief extends BroadcastReceiver {
         nm.createNotificationChannel(ch);
         PendingIntent open = PendingIntent.getActivity(c, REQ, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(c, CH)
+        Notification.Builder b = new Notification.Builder(c, CH)
                 .setSmallIcon(R.drawable.ic_stat_gym)
+                .setColor(0xFF3D9BFF)
                 .setContentTitle(l[0])
-                .setContentText(l[1])
+                .setContentText(l[1].replace("\n", " · "))
                 .setStyle(new Notification.BigTextStyle().bigText(l[1]))
                 .setAutoCancel(true)
-                .setContentIntent(open)
-                .build();
-        nm.notify(ID, n);
+                .setContentIntent(open);
+        if (d.has("x")) picture(c, b, l, System.currentTimeMillis());
+        nm.notify(ID, b.build());
+    }
+
+    /**
+     * 1.66: the new look: closed, a ring beside the words; opened, a sunrise with the readiness (or, before GymDay was opened today, the week's
+     * workouts) on its dial, over what the day holds: "Push day, about 55 min. 2,960 kcal, 112 g protein." and the week's count.
+     */
+    static void picture(Context c, Notification.Builder b, String[] l, long now) {
+        try {
+            Face.Day t = new Face.Day(c, now);
+            String[] r = ready(t.d, t.today), due = t.due();
+            int sl = t.fresh ? t.d.optInt("sl", 0) : 0;
+            String title = l[0];
+            if (r != null) {
+                String adv = due == null && t.later() != null ? "A rest day." : Face.say(t.x.optString("adv", r[1])) + ".";
+                title = l[0].replaceAll("[.!:]$", "") + ". " + adv;
+            }
+            JSONObject days = t.x.optJSONObject("days"), one = due == null || days == null ? null : days.optJSONObject(due[1]);
+            int m = one == null ? 0 : one.optInt("m", 0);
+            List<String> s = new ArrayList<>();
+            if (due != null) s.add(due[0] + (m > 0 ? ", about " + m + " min" : " today"));
+            else if (!t.nextWords().isEmpty()) s.add(t.nextWords());
+            if (t.food && t.kt > 0) s.add(n0(t.kt) + " kcal" + (t.pt > 0 ? " and " + Math.round(t.pt) + " g protein" : "") + " today");
+            // the week's count, or, while the dial shows that, what a tap brings
+            String week = weekLine(t.d, now);
+            if (r == null && sl == 0) s.add(word(t.d, "mf", "Tap for today's readiness and sleep", now));
+            else if (r != null && !week.isEmpty()) s.add(week);
+            float v = r != null ? Integer.parseInt(r[0]) / 100f : t.goal > 0 ? Math.min(1, t.n / (float) t.goal) : 0;
+            String num = r != null ? r[0] : String.valueOf(t.n), unit = r != null ? "" : t.goal > 0 ? "/" + t.goal : "",
+                    cap = r != null ? sl > 0 ? "ready · " + Face.hm(sl) + " asleep" : "ready" : sl > 0 ? "this week · " + Face.hm(sl) + " asleep" : "workouts this week";
+            if (r != null) b.setLargeIcon(Notes.ring(c, v, Look.ready(Integer.parseInt(r[0])), r[0]));
+            Notes.open(b, c, title, String.join("\n", s), Notes.sunrise(c, num, unit, cap, v));
+        } catch (Throwable ignored) {          // the plain words stand
+        }
     }
 
     /** The next time of day the brief is due after now, or 0 when it is off. */
     static long due(JSONObject d, long now) {
         if (!d.optBoolean("bOn", false)) return 0;
-        int mins = Math.max(0, Math.min(1439, d.optInt("bMin", 420)));
+        int mins = Math.max(0, Math.min(1439, d.optInt("bMin", d.optInt("v", 1) >= 2 ? 450 : 420)));   // 1.51: 7:30 am
         Calendar t = Calendar.getInstance();
         t.setTimeInMillis(now);
         t.set(Calendar.HOUR_OF_DAY, mins / 60);

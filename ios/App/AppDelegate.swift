@@ -23,11 +23,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         completionHandler([.banner, .list, .sound])
     }
 
-    // Tapping a reminder opens the screen it is about (the Food tab, the supplements page, …).
+    // Tapping a reminder opens the screen it is about (the Food tab, the supplements page, …); 1.66: its buttons answer it.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let info = response.notification.request.content.userInfo
-        if let to = info["to"] as? String, !to.isEmpty { Router.shared.go(to) }
+        let to = Reminders.shared.answer(response.actionIdentifier, response.notification)
+        if !to.isEmpty && response.actionIdentifier != UNNotificationDismissActionIdentifier { Router.shared.go(to) }
         completionHandler()
     }
 }

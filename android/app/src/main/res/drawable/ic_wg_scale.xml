@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="2" android:pathData="M8.5,4h7a4.5,4.5 0,0 1,4.5 4.5v7a4.5,4.5 0,0 1,-4.5 4.5h-7a4.5,4.5 0,0 1,-4.5 -4.5v-7a4.5,4.5 0,0 1,4.5 -4.5z" /><path android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="2" android:pathData="M8.4,10.4a4.8,4.8 0,0 1,7.2 0M12,10.8l1.7,-2.3" />
+</vector>

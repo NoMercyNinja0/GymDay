@@ -20,6 +20,7 @@ import org.json.JSONObject;
  * The running workout is a card the page describes as JSON (kept in preferences as "wCard"):
  *   {"title":"Push day","text":"Bench press · set 2 of 4","chip":"Set 2/4","base":1731650000000,"paused":false,"elapsed":0,
  *    "done":5,"total":14,"segs":[4,3,3,4],"btns":[["tick","Tick set ✓"],["next","Next exercise"],["pause","Pause"]]}
+ *  (1.63: the card shows two of the buttons, Tick set and Pause, as the widget does; see WeekWidget.two.)
  * The timer counts by itself from base; while paused it stands still at elapsed. A button sends its first word back to
  * the page through {@link ActionReceiver}. When the page is not in memory the buttons could do nothing, so the card
  * is then shown without them ("wOpenOnly") and a tap opens the app.
@@ -53,6 +54,24 @@ final class WorkoutNotifier {
     static PendingIntent action(Context c, String what) {
         Intent i = new Intent(c, ActionReceiver.class).setAction(ACT + what);
         return PendingIntent.getBroadcast(c, 20, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** The page's word for one of its buttons (the first one with that name); a plain word when the page gave none. */
+    static String wordOf(JSONArray btns, String what) {
+        for (int i = 0; btns != null && i < btns.length(); i++) {
+            JSONArray one = btns.optJSONArray(i);
+            if (one != null && what.equals(one.optString(0))) {
+                String t = one.optString(1, "").trim();
+                if (!t.isEmpty()) return t.length() > 40 ? t.substring(0, 40) : t;
+            }
+        }
+        switch (what) {
+            case "tick": return "Tick set";
+            case "pause": return "Pause";
+            case "resume": return "Resume";
+            case "finish": return "Finish workout";
+            default: return "Open";
+        }
     }
 
     static boolean allowed(Context c) {
@@ -107,7 +126,6 @@ final class WorkoutNotifier {
         Notification.Builder b = new Notification.Builder(c, CH_WORKOUT)
                 .setSmallIcon(R.drawable.ic_stat_gym)
                 .setContentTitle(paused ? title + " · paused at " + clock((long) card.optDouble("elapsed", 0)) : title)
-                .setContentText(buttons ? card.optString("text", "") : "Tap to open GymDay and carry on")
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -115,20 +133,27 @@ final class WorkoutNotifier {
                 .setColor(colorized ? 0xFF0E1726 : 0xFF3D9BFF)       // tinted: the app's dark navy as the card's background
                 .setContentIntent(open(c));
         if (colorized) b.setColorized(true);
-        if (total > 0) b.setSubText(done + " of " + total + " sets");
+        // 1.63: the page's line with the next set and its weight ("sub") goes on the sub text, which is the
+        // line some phones show under the timer and stock Android shows at the top; the text line then has
+        // the count, so no phone says the same thing twice. A card without "sub" (older pages) is as before.
+        String text = card.optString("text", ""), sub = buttons ? card.optString("sub", "").trim() : "", count = total > 0 ? done + " of " + total + " sets" : "";
+        if (sub.length() > 120) sub = sub.substring(0, 120);
+        b.setContentText(!buttons ? "Tap to open GymDay and carry on" : !sub.isEmpty() ? (count.isEmpty() ? null : count) : text);
+        if (!sub.isEmpty()) b.setSubText(sub);
+        else if (total > 0) b.setSubText(count);
         if (paused) {
             b.setShowWhen(false);
         } else {
             b.setWhen(base).setShowWhen(true).setUsesChronometer(true);
         }
         if (buttons) {
+            // 1.63: only Tick set and Pause on the card, the same two as on the widget (1.60), so both words
+            // show in full: Tick set (Resume when paused, Finish when every set is ticked) and Pause (Finish when paused). Next
+            // exercise is not on the card. The words are the page's own.
             JSONArray btns = card.optJSONArray("btns");
-            int added = 0;                                       // Android shows three at most
-            for (int i = 0; btns != null && i < btns.length() && added < 3; i++) {
-                JSONArray one = btns.optJSONArray(i);
-                if (one == null || !ActionReceiver.known(one.optString(0))) continue;
-                b.addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_stat_gym), one.optString(1), action(c, one.optString(0))).build());
-                added++;
+            for (String w : WeekWidget.two(btns)) {
+                if (w == null) continue;
+                b.addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_stat_gym), wordOf(btns, w), action(c, w)).build());
             }
         }
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
@@ -144,7 +169,49 @@ final class WorkoutNotifier {
             }
         }
         if (!styled && total > 0) b.setProgress(total, Math.min(done, total), false);
+        if (!styled && buttons) live(c, b, card, paused);
         return b.build();
+    }
+
+    /** 1.66, before Android 16: the opened card in the new look, with its own Tick set and Pause (so the plain buttons go). */
+    private static void live(Context c, Notification.Builder b, JSONObject card, boolean paused) {
+        try {
+            android.widget.RemoteViews v = new android.widget.RemoteViews(c.getPackageName(), R.layout.note_live);
+            String ex = card.optString("ex", ""), set = card.optString("set", ""), aim = card.optString("aim", "");
+            v.setTextViewText(R.id.l_ex, ex.isEmpty() ? card.optString("title", "Workout") : ex);
+            v.setTextViewText(R.id.l_set, (paused ? "Paused · " : "") + (set.isEmpty() ? card.optString("text", "") : aim.isEmpty() ? set : set + " · " + aim));
+            long now = System.currentTimeMillis(), base = (long) card.optDouble("base", now);
+            v.setViewVisibility(R.id.l_timer, paused ? android.view.View.GONE : android.view.View.VISIBLE);
+            v.setViewVisibility(R.id.l_frozen, paused ? android.view.View.VISIBLE : android.view.View.GONE);
+            v.setChronometer(R.id.l_timer, android.os.SystemClock.elapsedRealtime() - Math.max(0, now - base), null, !paused);
+            v.setTextViewText(R.id.l_frozen, clock((long) card.optDouble("elapsed", 0)));
+            int done = card.optInt("done", 0), total = card.optInt("total", 0);
+            JSONArray s = card.optJSONArray("segs");
+            v.setViewVisibility(R.id.l_segs, total > 0 && s != null && s.length() > 0 ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (total > 0 && s != null && s.length() > 0) {
+                int[] list = new int[s.length()];
+                for (int i = 0; i < list.length; i++) list[i] = s.optInt(i, 0);
+                v.setImageViewBitmap(R.id.l_seg, Look.segsOf(c, false, 300, list, done));
+                v.setImageViewBitmap(R.id.l_segd, Look.segsOf(c, true, 300, list, done));
+                v.setContentDescription(R.id.l_segs, done + " of " + total + " sets done");
+            }
+            String[] two = WeekWidget.two(card.optJSONArray("btns"));
+            int[][] ids = {{R.id.l_b0, R.id.l_b0t, R.id.l_b0i}, {R.id.l_b1, R.id.l_b1t, R.id.l_b1i}};
+            for (int i = 0; i < 2; i++) {
+                v.setViewVisibility(ids[i][0], two[i] == null ? android.view.View.GONE : android.view.View.VISIBLE);
+                if (two[i] == null) continue;
+                v.setTextViewText(ids[i][1], WeekWidget.label(two[i]));
+                v.setImageViewResource(ids[i][2], WeekWidget.icon(two[i]));
+                v.setContentDescription(ids[i][0], WeekWidget.label(two[i]));
+                v.setOnClickPendingIntent(ids[i][0], action(c, two[i]));
+            }
+            b.setCustomBigContentView(v).setStyle(new Notification.DecoratedCustomViewStyle());
+            // the card has its own two buttons, so the plain ones under it go; a watch, which can't draw the card, keeps them
+            Notification.WearableExtender watch = new Notification.WearableExtender();
+            for (String k : two) if (k != null) watch.addAction(new Notification.Action.Builder(null, WeekWidget.label(k), action(c, k)).build());
+            b.setActions().extend(watch);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** Posts (or updates) the card from what is kept in preferences. keepAlive also keeps the app in memory so the buttons work. */
@@ -189,6 +256,63 @@ final class WorkoutNotifier {
                 .setContentIntent(open(c))
                 .build();
         c.getSystemService(NotificationManager.class).notify(ID_SAVED, n);
+    }
+
+    /**
+     * 1.66: the same with its numbers ({"title":"Push day saved","text":...,"name":"Push day","min":58,"kg":"7,420 kg","sets":16,"rec":"Bench press
+     * 62.5 kg","lit":{...}}): opened, the body with what the workout trained, and the record if there was one.
+     */
+    static void saved(Context c, JSONObject o) {
+        String title = o.optString("title", "Workout saved"), text = o.optString("text", "");
+        channels(c);
+        Notification.Builder b = new Notification.Builder(c, CH_WORKOUT)
+                .setSmallIcon(R.drawable.ic_stat_gym)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setColor(0xFF3D9BFF)
+                .setAutoCancel(true)
+                .setContentIntent(open(c));
+        try {
+            java.util.List<String[]> l = new java.util.ArrayList<>();
+            if (o.optInt("min", 0) > 0) l.add(new String[]{Face.hm(o.optInt("min")), "in the gym"});
+            if (!o.optString("kg", "").isEmpty()) l.add(new String[]{o.optString("kg"), "lifted"});
+            else if (o.optInt("sets", 0) > 0) l.add(new String[]{String.valueOf(o.optInt("sets")), o.optInt("sets") == 1 ? "set" : "sets"});
+            JSONObject x = Brief.data(c).optJSONObject("x");
+            int sets = o.optInt("sets", 0);
+            Notes.open(b, c, title, (sets > 0 ? sets + (sets == 1 ? " set. " : " sets. ") : "") + "Tap to see how it went.", Notes.lifted(c, x != null && "f".equals(x.optString("sex")), o.optJSONObject("lit"), o.optString("name", "Workout"), ", done", l.toArray(new String[0][]), o.optString("rec", "")));
+        } catch (Throwable ignored) {
+        }
+        c.getSystemService(NotificationManager.class).notify(ID_SAVED, b.build());
+    }
+
+    /** 1.66: the reminder on a planned gym day: opened, the day's muscles and how long it takes, with Start. */
+    static void gymDay(Context c, String name) {
+        channels(c);
+        String text = "Time for the gym. Tap to open GymDay.";
+        Notification.Builder b = new Notification.Builder(c, CH_REMIND)
+                .setSmallIcon(R.drawable.ic_stat_gym)
+                .setColor(0xFF3D9BFF)
+                .setContentTitle(name + " today")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setContentIntent(open(c));
+        try {
+            Face.Day t = new Face.Day(c, System.currentTimeMillis());
+            String[] due = t.due();
+            if (due != null && due[0].equals(name)) {
+                JSONObject days = t.x.optJSONObject("days"), one = days == null ? null : days.optJSONObject(due[1]);
+                int n = one == null ? 0 : one.optInt("n", 0), m = one == null ? 0 : one.optInt("m", 0);
+                Intent go = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", due[1]).putExtra("tok", MainActivity.widgetToken(c)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                b.addAction(Notes.action(c, "Start", PendingIntent.getActivity(c, 81, go, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)));
+                java.util.List<String[]> l = new java.util.ArrayList<>();
+                if (n > 0) l.add(new String[]{String.valueOf(n), n == 1 ? "exercise" : "exercises"});
+                if (m > 0) l.add(new String[]{"About " + m + " min", ""});
+                if (one != null && one.optJSONObject("lit") != null) Notes.open(b, c, name + " today", "Time for the gym.", Notes.lifted(c, "f".equals(t.x.optString("sex")), one.optJSONObject("lit"), name, "", l.toArray(new String[0][]), ""));
+            }
+        } catch (Throwable ignored) {
+        }
+        c.getSystemService(NotificationManager.class).notify(ID_REMIND, b.build());
     }
 
     static void remind(Context c, String title, String text) {

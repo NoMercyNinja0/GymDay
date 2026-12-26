@@ -10,7 +10,7 @@
   const onDay = t => { const d = A.fmtDate(t); return /^(Today|Yesterday)$/.test(d) ? d.toLowerCase() : 'on ' + d; };
 
   // ============================================================== "Still training?" (a workout left running)
-  const STILL_MS = 2 * 3600000;           // the owner's choice: ask after 2 hours with no set ticked
+  const STILL_MS = 2 * 3600000;           // ask after 2 hours with no set ticked
   const lastTick = a => { let t = 0; for (const it of a.items) for (const x of (it.sets || [])) if (x.done && x.t > t) t = x.t; return t; };
   // the last sign of life: start, an exercise started or finished, a set ticked, or "yes, still going"
   function lastTouch(a) {
@@ -39,7 +39,7 @@
   setTimeout(stillCheck, 1500);
 
   // ============================================================== stuck alerts
-  const STUCK_DAYS = 28;                  // the owner's choice: 4 weeks without progress
+  const STUCK_DAYS = 28;                  // 4 weeks without progress
   const TIPS = ['Try fewer reps with a little more weight for two weeks.', 'Take one lighter week at about 90%, then come back to it.', 'Add one more set at the same weight before going heavier.'];
   // how strong a set is: weight scaled by reps (so 60 × 8 beats 60 × 6); reps alone for body-weight moves
   const strength = x => { const w = A.num(x.w), r = A.num(x.r); return w > 0 ? (A.repsOn() && r > 0 ? w * (1 + Math.min(r, 12) / 30) : w) : r; };
@@ -70,12 +70,14 @@
 
   // ============================================================== your own badges
   const kg = v => v * (D.settings.unit === 'lb' ? 0.45359237 : 1);
-  function totals() {
-    const t = { n: D.sessions.length, vol: 0, dayVol: 0, prs: 0, ms: 0, early: 0, weekMax: 0, exN: 0, streak: 0 };
+  // upTo (1.36): only the workouts finished by then, to find the day a badge was really earned
+  function totals(upTo) {
+    const ss = upTo ? D.sessions.filter(s => (s.end || s.start) <= upTo) : D.sessions;
+    const t = { n: ss.length, vol: 0, dayVol: 0, prs: 0, ms: 0, early: 0, weekMax: 0, exN: 0, streak: 0 };
     const weeks = {}, exs = new Set();
-    for (const s of D.sessions) {
+    for (const s of ss) {
       let v = 0;
-      for (const it of s.items) { if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue; const done = (it.sets || []).filter(x => x.done); if (!done.length) continue; exs.add(ex.id); if (ex.track !== 'time') done.forEach(x => { v += A.num(x.w) * A.num(x.r); }); }
+      for (const it of s.items) { if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue; const done = (it.sets || []).filter(x => x.done); if (!done.length) continue; exs.add(ex.id); if (ex.track !== 'time') done.forEach(x => { v += S.volOf(ex, x, s.start); }); }
       v = kg(v); t.vol += v; if (v > t.dayVol) t.dayVol = v;
       t.prs += (s.prs || []).length; t.ms += Math.max(0, S.gymMs(s));
       if (new Date(s.start).getHours() < 7) t.early++;
@@ -112,31 +114,83 @@
   ];
   // Marks what has been earned (kept in settings.badges with the date) and returns the ones earned just now.
   // The very first check only takes stock, so an update does not announce twenty old badges at once.
+  // 1.36 (10): the day a badge was really earned, from the log: the end of the workout that reached it (every badge only ever goes
+  // up as workouts are added). After a backup was put back or on a new phone, every old badge
+  // said "Earned today"; now it says the day, and a date already kept that is later than the log's is put right
+  // 1.72: all of them in one go through the log, oldest workout first, instead of adding up the log again and again for each badge
+  function earnedAll() {
+    const ss = D.sessions.map(s => [s.end || s.start || 0, s]).sort((p, q) => p[0] - q[0]), at = {}, left = new Set(BADGES), t = { n: 0, vol: 0, dayVol: 0, prs: 0, ms: 0, early: 0, weekMax: 0, exN: 0, streak: 0 }, weeks = new Map(), run = new Map(), exs = new Set(), w0 = ss.length ? A.weekStartOf(ss[0][1].start) : 0;
+    for (let i = 0; i < ss.length; i++) {
+      const [end, s] = ss[i]; let v = 0; t.n++;
+      for (const it of s.items) { if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue; const done = (it.sets || []).filter(x => x.done); if (!done.length) continue; exs.add(ex.id); if (ex.track !== 'time') done.forEach(x => { v += S.volOf(ex, x, s.start); }); }
+      v = kg(v); t.vol += v; if (v > t.dayVol) t.dayVol = v; t.prs += (s.prs || []).length; t.ms += Math.max(0, S.gymMs(s)); if (new Date(s.start).getHours() < 7) t.early++; t.exN = exs.size;
+      const w = A.weekStartOf(s.start), was = weeks.get(w) || 0; weeks.set(w, was + 1); if (was + 1 > t.weekMax) t.weekMax = was + 1;
+      if (!was) { const k = Math.round((w - w0) / WEEK), l = run.get(k - 1) || 0, r = run.get(k + 1) || 0, n = l + r + 1; run.set(k, n); run.set(k - l, n); run.set(k + r, n); if (n > t.streak) t.streak = n; }          // the run of weeks this one joins
+      if (!(end > 0) || (i + 1 < ss.length && ss[i + 1][0] === end)) continue; for (const b of left) { const [x, need] = b[4](t); if (x >= need) { at[b[0]] = end; left.delete(b); } } if (!left.size) break;
+    }
+    return at;
+  }
   function checkBadges() {
-    const first = !D.settings.badges, have = D.settings.badges || (D.settings.badges = {}), t = totals(), fresh = [];
-    for (const b of BADGES) { const [v, need] = b[4](t); if (v >= need && !have[b[0]]) { have[b[0]] = Date.now(); if (!first) fresh.push(b); } }
-    if (fresh.length || first) S.save();
+    const first = !D.settings.badges, when = earnedAll(), have = D.settings.badges || (D.settings.badges = {}), t = totals(), fresh = [];
+    let moved = false;
+    for (const b of BADGES) {
+      const [v, need] = b[4](t); if (v < need) continue;
+      const at = when[b[0]] || 0;
+      if (!have[b[0]]) { have[b[0]] = at || Date.now(); if (!first) fresh.push(b); }
+      else if (at && at < have[b[0]]) { have[b[0]] = at; moved = true; }
+    }
+    if (fresh.length || first || moved) S.save();
     return fresh;
   }
+  // 1.62: the badges as a carousel with depth (the card in the middle is full size, the
+  // ones beside it smaller and paler), earned ones first (newest first), then the nearest to earn. The grid is one tap away
+  // (Store.meta.badgeView: 'car' | 'grid', kept on this phone).
+  const calmNow = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   VIEWS.badges = {
     html() {
-      checkBadges(); const have = D.settings.badges || {}, t = totals(), got = BADGES.filter(b => have[b[0]]).length;
-      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Badges</h1><div class="sub">${got} of ${BADGES.length} earned</div></div></div><div class="bgrid">`;
-      for (const b of BADGES) {
+      checkBadges(); const have = D.settings.badges || {}, t = totals(), got = BADGES.filter(b => have[b[0]]).length, grid = M.badgeView === 'grid';
+      const card = b => {
         const [v, need] = b[4](t), on = !!have[b[0]];
-        h += `<div class="bdg ${on ? 'on' : ''}"><div class="em">${b[1]}</div><div class="nm">${b[2]}</div><div class="xs ${on ? 'muted' : 'dim'}">${on ? 'Earned ' + onDay(have[b[0]]) : esc(b[3])}</div>
+        return `<div class="bdg ${on ? 'on' : ''}"${grid ? '' : ' role="listitem"'}>${window.Medal ? window.Medal(b[0], on) : `<div class="em" aria-hidden="true">${b[1]}</div>`}<div class="nm">${b[2]}</div><div class="xs ${on ? 'muted' : 'dim'}">${on ? 'Earned ' + onDay(have[b[0]]) : esc(b[3])}</div>
           ${on ? '' : `<div class="meter"><div style="width:${Math.min(100, (v / need) * 100)}%"></div></div><div class="xs dim">${big(Math.min(v, need))} of ${big(need)}</div>`}</div>`;
-      }
-      return h + `</div><p class="xs dim mt12">Badges count everything on this phone, with or without a club.</p>`;
-    }
+      };
+      const share = b => { const [v, need] = b[4](t); return need ? Math.min(1, v / need) : 0; };
+      const order = grid ? BADGES : BADGES.filter(b => have[b[0]]).sort((x, y) => have[y[0]] - have[x[0]]).concat(BADGES.filter(b => !have[b[0]]).sort((x, y) => share(y) - share(x)));
+      let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Badges</h1><div class="sub">${got} of ${BADGES.length} earned</div></div></div>
+        <div class="bview162 chips" role="group" aria-label="Show the badges as"><button class="chip ${grid ? '' : 'on'}" data-act="bView" data-v="car" aria-pressed="${!grid}">Carousel</button><button class="chip ${grid ? 'on' : ''}" data-act="bView" data-v="grid" aria-pressed="${grid}">Grid</button></div>`;
+      h += grid ? `<div class="bgrid">${order.map(card).join('')}</div>`
+        : `<div class="bcar162" role="list" aria-label="Badges, earned ones first" tabindex="0">${order.map(card).join('')}</div><div class="bcar162-n xs dim" aria-hidden="true">1 of ${order.length}</div>`;
+      return h + `<p class="xs dim mt12">Badges count everything on this phone, with or without a club.</p>`;
+    },
+    mount() {
+      const row = $('#view .bcar162'); if (!row) return;
+      const n = $('#view .bcar162-n'), cards = [...row.children];
+      let raf = 0;
+      const apply = () => {
+        raf = 0; const r = row.getBoundingClientRect(); if (!r.width) return;
+        const mid = r.left + r.width / 2, calm = calmNow();
+        let best = 0, bestD = 1e9;
+        cards.forEach((c, i) => {
+          const cr = c.getBoundingClientRect(), d = (cr.left + cr.width / 2 - mid) / (cr.width + 12), ad = Math.min(1.6, Math.abs(d));
+          if (Math.abs(d) < bestD) { bestD = Math.abs(d); best = i; }
+          if (calm) { c.style.transform = ''; c.style.opacity = ''; return; }
+          c.style.transform = `perspective(900px) rotateY(${(-Math.max(-1, Math.min(1, d)) * 16).toFixed(1)}deg) scale(${(1 - ad * 0.13).toFixed(3)})`;
+          c.style.opacity = (1 - ad * 0.36).toFixed(2);
+        });
+        if (n) n.textContent = `${best + 1} of ${cards.length}`;
+      };
+      row.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(apply); }, { passive: true });
+      apply();
+    },
   };
+  ACT.bView = el => { M.badgeView = el && el.dataset.v === 'grid' ? 'grid' : 'car'; S.saveMeta(); A.rerender(); };
   ACT.openBadges = () => A.go('badges');
   // new badges show on the "Workout saved" summary
   let lastNew = { id: null, list: [] };
   const summary0 = I.summaryExtra;
+  const newBadges = s => { if (lastNew.id !== s.id) lastNew = { id: s.id, list: checkBadges() }; return lastNew.list; };
   I.summaryExtra = s => {
-    if (lastNew.id !== s.id) lastNew = { id: s.id, list: checkBadges() };
-    return summary0(s) + lastNew.list.map(b => `<div class="pr">🎖 New badge: ${b[1]} ${esc(b[2])}</div>`).join('');
+    return summary0(s) + newBadges(s).map(b => `<div class="pr">🎖 New badge: ${b[1]} ${esc(b[2])}</div>`).join('');
   };
 
   // ============================================================== the year in review
@@ -156,7 +210,7 @@
       }
     }
     const top = Object.entries(exN).sort((p, q) => q[1] - p[1])[0]; out.topEx = top ? { ex: S.getEx(top[0]), n: top[1] } : null;
-    const mu = I.muscleStats(a, b).sets, g = Object.keys(mu).sort((p, q) => mu[q] - mu[p])[0]; out.topG = g && mu[g] ? g : null;
+    const mu = I.muscleStats(a, b, true).sets, g = Object.keys(mu).sort((p, q) => mu[q] - mu[p])[0]; out.topG = g && mu[g] ? g : null;
     out.longest = longest; out.heavy = heavy; out.wd = ss.length ? wd.indexOf(Math.max(...wd)) : null; out.wdN = Math.max(...wd);
     const ws = [...weeks].sort((p, q) => p - q); let run = 0, best = 0, prev = null;
     for (const w of ws) { run = prev !== null && Math.abs(w - prev - WEEK) < 2 * 3600000 ? run + 1 : 1; prev = w; if (run > best) best = run; }
@@ -170,12 +224,12 @@
       const now = new Date(), cur = yr.y === now.getFullYear(), t = yearStats(yr.y);
       const tile = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
       let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${yr.y}</h1><div class="sub">${cur ? 'Your year so far' : 'Your year'}</div></div>
-        <button class="btn icon" data-act="yearStep" data-d="-1" aria-label="Earlier year">‹</button><button class="btn icon" data-act="yearStep" data-d="1" aria-label="Later year" ${cur ? 'disabled' : ''}>›</button></div>`;
+        ${A.steps({ act: 'yearStep', d: 1, t: ['Earlier year', 'Later year'], n: ['Earlier year', 'Later year'], off: [false, cur] })}`;
       if (!t.n) return h + `<div class="empty"><div class="big">🗓</div><h2>No workouts${cur ? ' yet' : ''}</h2><p>${cur ? 'Finish a workout and this year starts filling in.' : 'Nothing was logged in this year.'}</p></div>`;
       h += `<div class="stats">${tile(t.n, t.n === 1 ? 'workout' : 'workouts')}${tile(A.fmtDur(t.ms), 'in the gym')}</div><div class="stats">${tile(big(t.sets), 'sets')}${A.repsOn() && t.vol ? tile(A.fmtBig(t.vol), A.unit() + ' lifted') : ''}</div>`;
       const max = Math.max(1, ...t.months.map(m => m.n));
       h += `<div class="card"><h3>Workouts each month</h3><div class="ybars">${t.months.map((m, i) => `<div class="yb ${i === t.bestM ? 'best' : ''}"><span class="n">${m.n || ''}</span><i style="height:${m.n ? Math.max(6, (m.n / max) * 100) : 2}%"></i><span class="m">${A.MONTHS_LONG[i].slice(0, 1)}</span></div>`).join('')}</div></div>`;
-      const row = (k, v) => `<div class="cmp-row"><span class="grow muted">${k}</span><span style="text-align:right">${v}</span></div>`;
+      const row = (k, v) => `<div class="cmp-row"><span class="cmp-k muted">${k}</span><span class="cmp-v">${v}</span></div>`;          // 1.65.2: a long value wraps instead of running over its name
       h += `<div class="card">`;
       if (t.bestM !== null) h += row('Best month', `${A.MONTHS_LONG[t.bestM]} · ${plural(t.months[t.bestM].n, 'workout')}`);
       if (t.streak > 1) h += row('Longest run', `🔥 ${t.streak} weeks in a row`);
@@ -199,6 +253,7 @@
     if (window.__pickImage) return Promise.resolve(window.__pickImage());              // tests
     return new Promise(resolve => {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none'; document.body.appendChild(inp);
+      inp.addEventListener('cancel', () => { inp.remove(); resolve(null); });      // 1.46.1: closed without a photo
       inp.addEventListener('change', () => {
         const f = inp.files && inp.files[0]; inp.remove(); if (!f) { resolve(null); return; }
         const url = URL.createObjectURL(f), img = new Image();
@@ -237,5 +292,5 @@
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optStuck') { D.settings.stuck = t.checked; S.save(); } });
 
   const home0 = I.homeCards; I.homeCards = () => home0() + stuckCard();
-  window.Extras = { lastTouch, lastTick, stillCheck, STILL_MS, stuckList, totals, checkBadges, BADGES, yearStats, exerciseExtra, settingsRows };
+  window.Extras = { newBadges, lastTouch, lastTick, stillCheck, STILL_MS, stuckList, totals, checkBadges, BADGES, yearStats, exerciseExtra, settingsRows };
 })();

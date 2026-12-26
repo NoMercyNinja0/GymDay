@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp" android:shape="rectangle">
+    <gradient android:type="linear" android:angle="90" android:startColor="#F20B1322" android:centerColor="#F20B1322" android:endColor="#000B1322" />
+    <corners android:bottomLeftRadius="@dimen/wg_radius" android:bottomRightRadius="@dimen/wg_radius" />
+</shape>

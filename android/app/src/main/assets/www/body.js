@@ -59,7 +59,7 @@
     [/\blats?\b|trap|rhomboid|back|erector|teres|neck/i, 'Back'], [/quad|thigh/i, 'Quads'], [/hamstring/i, 'Hamstrings'], [/glute|hip/i, 'Glutes'], [/calf|calves|soleus|shin/i, 'Calves'], [/\babs?\b|core|oblique/i, 'Core']];
   function areasOf(name) {
     const k = String(name || '').trim().toLowerCase(); if (!k) return [];
-    if (NAMES[k]) return NAMES[k];
+    if (Object.prototype.hasOwnProperty.call(NAMES, k)) return NAMES[k];          // 1.62 (A4): "constructor" is not a muscle
     for (const [re, g] of GUESS) if (re.test(k)) return inGroup(g);
     return [];
   }
@@ -81,32 +81,37 @@
     catch (e) { return 'm'; }
   }
 
-  // the shading every part shares lives once in the page, in a hidden drawing of its own
+  // 1.66: the new body. The shapes are flat, coloured by level with a soft light in the middle; one picture of light and shadow
+  // (img/body, made from the same 3D model as the shapes) lies over all of them, so every colour looks like a real muscle.
+  const PAIR = [['1', 'h1'], ['2', 'h2'], ['3', 'h3'], ['g', 'g'], ['y', 'y'], ['r', 'r'], ['b', 'b'], ['s1', 's1'], ['s2', 's2'], ['s3', 's3']];
   function defs() {
     if (document.getElementById('bf-defs')) return;
     const holder = document.createElement('div');
-    holder.innerHTML = `<svg id="bf-defs" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true"><defs>
-      <radialGradient id="bf-shade" cx=".38" cy=".3" r=".78"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".24"/></radialGradient></defs></svg>`;
+    holder.innerHTML = `<svg id="bf-defs" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true"><defs>${PAIR.map(([id, v]) => `<radialGradient id="bf-${id}" cx=".46" cy=".38" r=".66"><stop offset="0" style="stop-color:var(--bg-${v}a)"/><stop offset="1" style="stop-color:var(--bg-${v}b)"/></radialGradient>`).join('')}
+      <filter id="bf-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6.5"/></filter></defs></svg>`;
     (document.body || document.documentElement).appendChild(holder.firstChild);
   }
   const escA = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const MIRROR = 'transform="translate(200,0) scale(-1,1)"';
+  const both = (d, a) => `<path d="${d}" ${a}/><path d="${d}" ${MIRROR} ${a}/>`;
+  const allOf = V => V.parts.concat(V.also || []);          // also: a part seen from its other side (the outer thigh from behind)
 
   function svg(level, back, opt) {
     defs(); opt = opt || {};
-    const sx = opt.sex === 'f' || opt.sex === 'm' ? opt.sex : sex(), V = DATA[sx][back ? 'b' : 'f'];
-    const parts = V.parts.map(([id, , d, fb]) => {
+    const sx = opt.sex === 'f' || opt.sex === 'm' ? opt.sex : sex(), v = back ? 'b' : 'f', V = DATA[sx][v], lv = {};
+    const parts = allOf(V).map(([id, , d]) => {
       if (!BY[id]) return '';
-      const l = Math.max(0, Math.min(3, level(id) | 0)), tip = opt.tip ? opt.tip(id) : BY[id].name, more = opt.cls ? opt.cls(id) : '';
-      return `<g class="bm bm${l}${opt.sel === id ? ' sel' : ''}${more ? ' ' + more : ''}" data-part="${id}" data-tip="${escA(tip)}"${opt.act ? ` data-act="${opt.act}"` : ''}><title>${escA(BY[id].name)}</title>`
-        + `<path class="bmf" d="${d}"/>${fb ? `<path class="bmx" d="${fb}"/>` : ''}<path class="bms" d="${d}"/></g>`;
+      const l = lv[id] = Math.max(0, Math.min(3, level(id) | 0)), tip = opt.tip ? opt.tip(id) : BY[id].name, more = opt.cls ? opt.cls(id) : '';
+      return `<g class="bm bm${l}${opt.sel === id ? ' sel' : ''}${more ? ' ' + more : ''}" data-part="${id}" data-tip="${escA(tip)}"${opt.act ? ` data-act="${opt.act}"` : ''}><title>${escA(BY[id].name)}</title><path class="bmf" d="${d}"/></g>`;
     }).join('');
-    const hair = V.hair ? `<path class="bf-hair" d="${V.hair}"/>` : '', extra = V.extra ? `<path class="bf-x" d="${V.extra}"/>` : '';
-    return `<svg viewBox="22 6 156 424" class="bodyfig anat" data-sex="${sx}" role="img" aria-label="${back ? 'Back' : 'Front'} of the body">
-      <g class="bf-base"><path d="${V.sil}"/><g ${MIRROR}><path d="${V.sil}"/></g>${extra}<g ${MIRROR}>${extra}</g></g>${hair ? `<g>${hair}<g ${MIRROR}>${hair}</g></g>` : ''}
-      <g>${parts}</g><g ${MIRROR}>${parts}</g>
-      <g class="bf-lines"><path d="${V.lines}"/><g ${MIRROR}><path d="${V.lines}"/></g></g></svg>`;
+    const glow = allOf(V).filter(([id]) => lv[id] >= 2).map(([id, , d]) => both(d, `class="bg${lv[id]}" data-part="${id}"`)).join('');
+    const shade = t => `<image class="bf-sh${t}" href="img/body/${sx}${v}_${t}.webp" x="22" y="6" width="156" height="424" preserveAspectRatio="none"/>`;
+    return `<svg viewBox="22 6 156 424" class="bodyfig anat" data-sex="${sx}" role="img" aria-label="${back ? 'Back' : 'Front'} of the body">${glow ? `<g class="bf-glow" filter="url(#bf-blur)">${glow}</g>` : ''}
+      <g class="bf-base">${both(V.sil, 'class="bf-skin"')}${V.head ? both(V.head, 'class="bf-head"') : ''}${both(V.hair, 'class="bf-hair"')}</g>
+      <g>${parts}</g><g ${MIRROR}>${parts}</g>${shade('d')}${shade('l')}<g class="bf-pick">${opt.sel ? ring(V, opt.sel) : ''}</g></svg>`;
   }
+  const ring = (V, id) => allOf(V).filter(p => p[0] === id).map(([, , d]) => both(d, '')).join('');          // the line round a picked part, over the shading
+  function pick(fig, id) { const g = fig.querySelector('.bf-pick'), V = DATA[fig.dataset.sex === 'f' ? 'f' : 'm'][/^Back/.test(fig.getAttribute('aria-label') || '') ? 'b' : 'f']; if (g) g.innerHTML = id ? ring(V, id) : ''; }
 
   // Tapping an area names it under the figure (in the nearest .bodies box, which holds a .bf-tip line), with a link to the
   // exercises that work it hardest (1.35). A figure whose parts are buttons of their own (opt.act) handles the tap itself.
@@ -115,6 +120,7 @@
     const wrap = p.closest('.bodies'); if (!wrap) return;
     wrap.querySelectorAll('.bm.sel').forEach(x => x.classList.remove('sel'));
     wrap.querySelectorAll(`[data-part="${p.dataset.part}"]`).forEach(x => x.classList.add('sel'));
+    wrap.querySelectorAll('.bodyfig').forEach(x => pick(x, p.dataset.part));
     const tip = wrap.parentNode.querySelector('.bf-tip'); if (!tip) return;
     tip.textContent = p.dataset.tip || ''; tip.classList.add('on');
     if (wrap.dataset.find !== 'no' && window.App && window.App.ACT && window.App.ACT.bodyFind) {

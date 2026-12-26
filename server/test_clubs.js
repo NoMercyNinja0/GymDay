@@ -1,0 +1,32 @@
+// Clubs: a member's whole log for those who say yes, a summary or nothing for those who don't, and blocking. Run: node test_clubs.js
+const path = require('path'), fs = require('fs'), assert = require('assert'); const L = f => path.join(__dirname, f);
+const { createMock } = require('./server');
+(async () => {
+  const m = await createMock(), H = t => Object.assign({ apikey: 'k', 'content-type': 'application/json' }, t ? { authorization: 'Bearer ' + t } : {});
+  const post = async (p, body, t) => { const r = await fetch(m.url + p, { method: 'POST', headers: H(t), body: JSON.stringify(body || {}) }), tx = await r.text(); let b = null; try { b = JSON.parse(tx); } catch (e) { b = tx; } return { status: r.status, body: b }; };
+  const rpc = async (fn, args, t) => { const r = await post('/rest/v1/rpc/' + fn, args, t); if (r.status !== 200) throw new Error((r.body && r.body.message) || String(r.status)); return r.body; };
+  const signin = async email => { await post('/auth/v1/otp', { email, create_user: true }); const c = (await post('/__test/code', { email })).body.code, r = await post('/auth/v1/verify', { type: 'email', email, token: c }); return { t: r.body.access_token, id: r.body.user.id }; };
+  const sql = async (q, args) => { const r = await post('/__test/sql', { q, args }); assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300)); return r.body; };
+  let n = 0; const ok = t => console.log('clubs: ' + t + ': ok', ++n), D = 864e5;
+  try {
+    const A = await signin('a122@x.io'), B = await signin('b122@x.io'), E = await signin('e122@x.io'); for (const [X, nm, sh] of [[A, 'Asha', 'all'], [B, 'Bala', 'all'], [E, 'Esha', 'all']]) await rpc('gd_set_profile', { p_name: nm, p_share: sh }, X.t);
+    const c = await rpc('gd_create_club', { p_name: 'Iron 122' }, A.t); await rpc('gd_join_club', { p_code: c.code }, B.t);
+    const w = (i, days) => ({ id: 'w' + i, started_at: new Date(Date.now() - days * D).toISOString(), gym_ms: 3e6, day_name: 'Push', ex_count: 1, set_count: 3, volume: 1000, prs: 1, lifted: 500, detail: { items: [{ name: 'Bench', text: '60 kg × 8, 8, 8', ex: 'bench-press', n: 3, r: 8, b: '60 kg × 8' }], prs: [{ ex: 'bench-press', n: 'Bench', k: 'Heaviest weight', t: '60 kg (was 57.5 kg)' }] } });
+    await rpc('gd_share_workouts', { p_items: Array.from({ length: 70 }, (_, i) => w(i, i * 7 + 1)) }, A.t);          // one a week, 490 days
+    const list = (X, o) => rpc('gd_posts', Object.assign({ p_before: null, p_limit: 30, p_club: null, p_user: null }, o || {}), X.t);
+    const every = async (X, o) => { let L1 = [], b = null, k = 0; for (;;) { const r = await list(X, Object.assign({}, o, { p_before: b })); L1 = L1.concat(r.items); if (!r.more || ++k > 20) break; b = r.items[r.items.length - 1].at; } return L1; };
+    const a = await every(B, { p_user: A.id }); assert.equal(a.length, 70); assert.equal(new Set(a.map(x => x.id)).size, 70); assert.ok(a.every((x, i) => !i || a[i - 1].at >= x.at)); assert.equal(a[69].detail.prs[0].t, '60 kg (was 57.5 kg)'); assert.equal(a[69].detail.items[0].b, '60 kg × 8'); ok('one person: all 70, newest first, with sets and records');
+    assert.deepEqual((await list(E, { p_user: A.id })).items, []); ok('someone in no club with them sees nothing');
+    await rpc('gd_block', { p_user: A.id, p_on: true }, B.t).catch(async () => rpc('gd_block', { p_user: A.id }, B.t)); assert.deepEqual((await list(B, { p_user: A.id })).items, []); assert.deepEqual((await list(A, { p_user: B.id })).items, []); ok('blocked: nothing, both ways');
+    const wk = new Date(Date.now() - 6 * D).toISOString(), mo = new Date(Date.now() - 25 * D).toISOString(), lift = X => rpc('gd_club_lifted', { p_club: c.id, p_week: wk, p_month: mo }, X.t), clubOf = X => rpc('gd_club', { p_club: c.id, p_week: wk, p_now: new Date().toISOString() }, X.t);
+    for (const [X, Y] of [[A, B], [B, A]]) { const l = await lift(X), k = await clubOf(X); assert.deepEqual(l.members.map(m => m.user_id), [X.id]); assert.ok(+l.total.all > 0 && +l.total.people === 2, 'the club total stays'); const y = k.members.find(m => m.user_id === Y.id); assert.ok(y && y.name, 'the name stays in the list'); assert.deepEqual([+y.total, +y.volume_all, +y.lifted_all, +y.prs_all, +y.streak, +y.wins], [0, 0, 0, 0, 0, 0]); assert.ok(!k.board.some(m => m.user_id === Y.id) && !k.feed.some(m => m.owner_id === Y.id)); } ok('blocked: no totals either, both ways; the name and the club’s total stay');
+    await sql('delete from gd_blocks'); assert.equal((await every(B, { p_user: A.id })).length, 70); { const l = await lift(B), k = await clubOf(B), y = k.members.find(m => m.user_id === A.id); assert.equal(l.members.length, 2); assert.equal(+y.total, 70); assert.ok(+y.streak > 0 && +y.lifted_all === 35000); } ok('unblocked: as before');
+    await rpc('gd_set_profile', { p_name: null, p_share: 'summary' }, A.t); const s = await every(B, { p_user: A.id }); assert.equal(s.length, 70); assert.ok(s.every(x => x.detail == null)); ok('back to a summary: no exercises, no weights, no record names');
+    await rpc('gd_set_profile', { p_name: null, p_share: 'none' }, A.t); assert.deepEqual((await list(B, { p_user: A.id })).items, []); ok('nothing shared: nothing there');
+    await rpc('gd_set_profile', { p_name: null, p_share: 'all' }, A.t); await rpc('gd_share_workouts', { p_items: Array.from({ length: 70 }, (_, i) => w(i, i * 7 + 1)) }, A.t); await rpc('gd_leave_club', { p_club: c.id }, B.t); assert.deepEqual((await list(B, { p_user: A.id })).items, []); ok('left the club: nothing');
+    await rpc('gd_join_club', { p_code: c.code }, B.t);
+    const big = Array.from({ length: 2900 }, (_, i) => Object.assign(w(1000 + i, 3 + i * 0.5), {})); for (let i = 0; i < big.length; i += 300) await rpc('gd_share_workouts', { p_items: big.slice(i, i + 300) }, A.t); const t = Date.now(); await list(B, { p_user: A.id }); const ms = Date.now() - t; assert.ok(ms < 400, ms + ' ms'); ok(`2,970 workouts of one person: a page in ${ms} ms`);
+    const pv = await sql("select has_function_privilege('anon', 'public.gd_posts(timestamptz, integer, uuid, uuid)', 'execute') as anon, has_function_privilege('authenticated', 'public.gd_posts(timestamptz, integer, uuid, uuid)', 'execute') as auth"); assert.equal(pv[0].anon, false); assert.equal(pv[0].auth, true); ok('only signed-in people may ask');
+    console.log('all ' + n + ' parts ok'); await m.close(); process.exit(0);
+  } catch (e) { console.error('FAILED', e); await m.close(); process.exit(1); }
+})();

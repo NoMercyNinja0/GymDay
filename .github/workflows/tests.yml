@@ -71,7 +71,7 @@ jobs:
         working-directory: server
         run: npm install --no-audit --no-fund
 
-      - name: Database, sync, clubs and AI function tests
+      - name: Saving, clubs, posts and AI function tests
         working-directory: server
         run: npm test
 

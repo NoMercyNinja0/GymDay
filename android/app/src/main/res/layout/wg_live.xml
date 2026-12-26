@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<!-- The GymDay widget during a workout: the exercise and the time, the next set, how far along, Tick set and Pause. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp"
+    android:id="@+id/g_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="18dp" android:paddingEnd="18dp" android:background="@drawable/wg_bg_live">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="horizontal">
+            <ImageView android:id="@+id/g_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:adjustViewBounds="true" android:tint="@color/wg_ink" android:importantForAccessibility="no" />
+        </LinearLayout>
+        <Chronometer android:id="@+id/g_timer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+            android:textColor="@color/wg_timer" android:textSize="21sp" android:fontFamily="sans-serif-medium" android:includeFontPadding="false" />
+        <TextView android:id="@+id/g_frozen" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/wg_sub" android:textSize="21sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="10dp" android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/g_subs" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:orientation="horizontal">
+        <TextView android:id="@+id/g_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/wg_sub" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+        <TextView android:id="@+id/g_aim" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/wg_ink" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="5dp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/g_segs" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical">
+        <ImageView android:id="@+id/g_seg" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="@integer/wg_if_light" android:importantForAccessibility="no" android:scaleType="fitXY" />
+        <ImageView android:id="@+id/g_segd" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="@integer/wg_if_dark" android:importantForAccessibility="no" android:scaleType="fitXY" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false">
+        <LinearLayout android:id="@+id/g_b0" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:orientation="horizontal" android:gravity="center"
+                android:paddingStart="16dp" android:paddingEnd="19dp" android:background="@drawable/wg_btn48">
+                <ImageView android:id="@+id/g_b0i" android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_wg_check" android:tint="@color/wg_btnink" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/g_b0t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tick set" android:textColor="@color/wg_btnink" android:textSize="14sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="7dp" />
+            </LinearLayout>
+        <LinearLayout android:id="@+id/g_b1" android:layout_width="wrap_content" android:layout_height="48dp" android:orientation="horizontal" android:gravity="center_vertical"
+                android:paddingStart="11dp" android:paddingEnd="14dp" android:background="@drawable/wg_chip48" android:layout_marginStart="8dp">
+                <ImageView android:id="@+id/g_b1i" android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_wg_pause" android:tint="@color/wg_acc" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/g_b1t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Pause" android:textColor="@color/wg_chipink" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="7dp" />
+            </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

@@ -12,7 +12,7 @@ enum Theme {
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
     private(set) var web: WKWebView!
     let bridge = Bridge()
-    private var light = false
+    private var light = UserDefaults.standard.bool(forKey: "light")          // 1.66: as it was last time, from the first moment
     private var loaded = false
     /// Calls that came before the page was ready; run once it is.
     private var waiting: [String] = []
@@ -21,7 +21,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Theme.dark
+        view.backgroundColor = light ? Theme.light : Theme.dark
         bridge.host = self
 
         let cfg = WKWebViewConfiguration()
@@ -37,8 +37,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         w.navigationDelegate = self
         w.uiDelegate = self
         w.isOpaque = false
-        w.backgroundColor = Theme.dark
-        w.scrollView.backgroundColor = Theme.dark
+        w.backgroundColor = light ? Theme.light : Theme.dark
+        w.scrollView.backgroundColor = light ? Theme.light : Theme.dark
         w.scrollView.contentInsetAdjustmentBehavior = .never
         w.scrollView.bounces = false
         w.allowsBackForwardNavigationGestures = false
@@ -49,8 +49,14 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         w.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(w)
         // Clear of the notch and the Home bar; the keyboard pushes the page up like Android's "adjustResize".
+        // 1.70: on an iPad GymDay runs in a window, and the window's three buttons lie over its top left corner, where every page
+        // has its Back button. There the page starts below them. On an iPhone nothing changes.
+        var top = view.safeAreaLayoutGuide.topAnchor
+        if #available(iOS 26.0, *), UIDevice.current.model.hasPrefix("iPad") {
+            top = view.layoutGuide(for: .safeArea(cornerAdaptation: .vertical)).topAnchor
+        }
         NSLayoutConstraint.activate([
-            w.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            w.topAnchor.constraint(equalTo: top),
             w.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             w.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             w.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
@@ -69,6 +75,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
         NotificationCenter.default.addObserver(forName: .gymdayGo, object: nil, queue: .main) { n in
             if let to = n.object as? String { AppGroup.defaults.removeObject(forKey: AppGroup.goKey); Router.shared.go(to) }
+        }
+        NotificationCenter.default.addObserver(forName: .gymdayLogged, object: nil, queue: .main) { [weak self] _ in
+            self?.bridge.handLogs()          // 1.66: a food logged from a widget or a reminder while GymDay runs
         }
         load()
     }
@@ -114,11 +123,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         return "null"
     }
 
-    /// A screen, a club code or a day handed to the page as Android does: kept for the page to ask for (pendingGo, pendingJoin,
-    /// pendingStart) and, when the page is already open, given to it now.
+    /// A screen, a club code, a day or shared days handed to the page as Android does: kept for the page to ask for (pendingGo,
+    /// pendingJoin, pendingStart, pendingDays) and, when the page is already open, given to it now.
     func handOver(_ key: String, _ value: String, fn: String, arg: String? = nil) {
         bridge.pending[key] = value
-        let take = key == "go" ? "pendingGo" : key == "join" ? "pendingJoin" : "pendingStart"
+        let take = key == "go" ? "pendingGo" : key == "join" ? "pendingJoin" : key == "days" ? "pendingDays" : "pendingStart"
         run("window.__gdPend&&window.__gdPend(\(Self.js(key)),\(Self.js(value)));window.\(fn)&&(window.\(fn)(\(Self.js(arg ?? value))),window.Android.\(take)())")
     }
 
@@ -130,6 +139,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     func setTheme(light: Bool) {
         self.light = light
+        UserDefaults.standard.set(light, forKey: "light")
         let c = light ? Theme.light : Theme.dark
         view.backgroundColor = c
         view.window?.backgroundColor = c
@@ -152,13 +162,24 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         let s = url.scheme ?? ""
-        if s == SchemeHandler.scheme || s == "about" || s == "blob" || s == "data" {
-            if action.targetFrame?.isMainFrame == true && s == SchemeHandler.scheme && loaded {
+        // 1.64: the top frame shows only GymDay's own page (and a blank page), so nothing else is ever loaded
+        // where the bridge, the diary and the sign-in are. A link or a script can no longer turn the top frame into a data: or
+        // blob: page. (A new window has no frame: it counts as the top.)
+        let top = action.targetFrame?.isMainFrame ?? true
+        if s == SchemeHandler.scheme {
+            if top && url.host != "localhost" { decisionHandler(.cancel); return }
+            if top && loaded {
                 // the page is loading itself again (after a restore, say): give it the data as it is now
                 loaded = false
                 refreshScripts()
             }
             decisionHandler(.allow)
+            return
+        }
+        if s == "about" && url.absoluteString == "about:blank" { decisionHandler(.allow); return }
+        if s == "about" || s == "blob" || s == "data" || s == "javascript" {
+            // inside the page only (its policy already has frame-src 'none'); the bridge answers the top frame alone
+            decisionHandler(top || s == "javascript" ? .cancel : .allow)
             return
         }
         if s == "gymday" { Router.shared.open(url); decisionHandler(.cancel); return }

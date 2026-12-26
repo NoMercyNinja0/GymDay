@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.66: made by tools/gen_look.py (the new look); change that file, not this one. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseAppTint,HardcodedText,UseCompoundDrawables,SmallSp" android:color="@color/wg_press">
+    <item><shape android:shape="rectangle"><gradient android:type="linear" android:angle="0" android:startColor="#FF4C93FF" android:endColor="#FF22E3FF" /><corners android:radius="23dp" /></shape></item>
+    <item android:id="@android:id/mask"><shape android:shape="rectangle"><solid android:color="#FFFFFFFF" /><corners android:radius="23dp" /></shape></item>
+</ripple>

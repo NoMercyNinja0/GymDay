@@ -164,16 +164,31 @@
   }
 
   // ---------------------------------------------------------------- vitamins and minerals of the food list
-  let FM = null, fmWait = null; const rows = new Map();
-  function loadMicro() {
+  let FM = null, fmWait = null, fmGo = null; const rows = new Map();
+  // 1.55: the vitamins file is 3 MB. A card that only shows it when it is there (o.idle) waits until the first screen is up and
+  // the phone has a quiet moment, so opening the app isn't slowed by it; a tap that needs it (a page, a sheet) loads it at once.
+  const T0 = Date.now();
+  function loadMicro(o) {
     if (FM) return Promise.resolve(FM);
     if (window.FOODMICRO) { FM = window.FOODMICRO; return Promise.resolve(FM); }
-    if (!fmWait) fmWait = new Promise((res, rej) => {
-      const s = document.createElement('script'); s.src = 'foodmicro.js'; s.async = true;
-      s.onload = () => { FM = window.FOODMICRO || null; if (FM) res(FM); else { fmWait = null; rej(new Error('no data')); } };
-      s.onerror = () => { fmWait = null; s.remove(); rej(new Error("The vitamin list couldn't be opened")); };
-      document.head.appendChild(s);
-    });
+    const idle = !!(o && o.idle) && window.__v155 !== false;
+    if (!fmWait) {
+      let started = false;
+      fmWait = new Promise((res, rej) => {
+        fmGo = () => {
+          if (started) return; started = true; fmGo = null;
+          const s = document.createElement('script'); s.src = 'foodmicro.js'; s.async = true;
+          s.onload = () => { FM = window.FOODMICRO || null; if (FM) res(FM); else { fmWait = null; rej(new Error('no data')); } };
+          s.onerror = () => { fmWait = null; s.remove(); rej(new Error("The vitamin list couldn't be opened")); };
+          document.head.appendChild(s);
+        };
+      });
+      if (!idle) fmGo();
+      else {
+        const go = () => { if (fmGo) fmGo(); }, wait = Math.max(0, 2500 - (Date.now() - T0));
+        setTimeout(() => { if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 3000 }); else go(); }, wait);
+      }
+    } else if (!idle && fmGo) fmGo();          // waiting for a quiet moment, but now it is needed: at once
     return fmWait;
   }
   const ready = () => !!(FM || window.FOODMICRO);
@@ -181,6 +196,12 @@
   function rowOf(fid) {
     if (!FM && window.FOODMICRO) FM = window.FOODMICRO;
     if (!FM) return null;
+    if ((fid === 'utea' || fid === 'ucoffee') && window.Food && window.Food.drinkParts) {          // 1.41: your tea and coffee, from its parts
+      const dp = window.Food.drinkParts(fid.slice(1)); if (!dp || !(dp.g > 0)) return null;
+      const out = KEYS.map(() => null), w = KEYS.map(() => 0);
+      for (const p of dp.parts) { const r = p.fid ? rowOf(p.fid) : null; if (!r) continue; r.forEach((v, i) => { if (v != null) { out[i] = (out[i] || 0) + v * p.g / dp.g; w[i] += p.g; } }); }
+      return out.map((v, i) => (v != null && w[i] >= 0.75 * dp.g ? v : null));
+    }
     if (rows.has(fid)) return rows.get(fid);
     const s = FM.d[fid]; let r = null;
     if (s != null) { const parts = s.split(','); r = KEYS.map((k, i) => (parts[i] === undefined || parts[i] === '' ? null : +parts[i])); }
@@ -219,17 +240,31 @@
   }
   // v1.14: the foods of an entry with their grams: a food from the list; each line of a photo meal (its food, or its name's food);
   // a typed food or a web answer (its name's food, for the grams its calories make). [{ fid, g, name }], and the lines with none
+  // 1.63: a food with no list food behind it can still carry its sugars, saturated fat and salt in 100 g, as the AI read them (a meal
+  // read from a photo or from words) or as a packet's label gives them: hx = [sugar, saturated fat, salt] in g, null where there is none.
+  // hxOf turns it into { sg, sf, na } (na: sodium in mg, 1 g of salt = 400 mg of sodium), or null when it has no number at all.
+  const V163 = () => window.__v163 !== false;
+  const hxNum = v => { if (v == null || v === '') return null; const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) && x >= 0 ? Math.min(100, x) : null; };
+  function hxOf(hx) {
+    if (!Array.isArray(hx)) return null;
+    const sg = hxNum(hx[0]), sf = hxNum(hx[1]), sa = hxNum(hx[2]);
+    return sg == null && sf == null && sa == null ? null : { sg, sf, na: sa == null ? null : sa * 400 };
+  }
+  // the grams of a line: what it says, else what its calories make at its calories in 100 g (a line the AI read keeps both)
+  const gramsOf = x => { const g = num(x.g); if (g > 0) return g; const k = x.per && typeof x.per === 'object' ? num(x.per.k) : 0; return k > 0 && num(x.kcal) > 0 ? num(x.kcal) / k * 100 : 0; };
+  const hxPart = x => { const h = V163() ? hxOf(x.hx) : null, g = h ? gramsOf(x) : 0; return h && g > 0 ? { hx: h, g, name: x.name } : null; };
   function partsOf(e) {
     if (Array.isArray(e.items) && e.items.length && !e.fid) {
       const parts = [], miss = [];
       for (const x of e.items) {
         if (x.fid && num(x.g) > 0) parts.push({ fid: String(x.fid), g: num(x.g), name: x.name });
         else if (x.mfid && num(x.mg) > 0) parts.push({ fid: String(x.mfid), g: num(x.mg), name: x.name });
-        else if (num(x.kcal) > 0) miss.push(String(x.name || 'Food'));
+        else { const h = hxPart(x); if (h) parts.push(h); else if (num(x.kcal) > 0) miss.push(String(x.name || 'Food')); }          // 1.63: its own numbers
       }
       return { parts, miss };
     }
     if (!e.fid && e.mfid && num(e.mg) > 0) return { parts: [{ fid: String(e.mfid), g: num(e.mg), name: e.name }], miss: [] };
+    if (!e.fid || String(e.fid).includes(':')) { const h = e.src === 'left' ? null : hxPart(e); if (h) return { parts: [h], miss: [] }; }          // 1.63: a scanned packet's label
     return null;
   }
   // one diary entry -> { v: { key: amount }, gaps: [keys the table has no number for] } or null (no vitamin data)
@@ -276,12 +311,15 @@
   // next `days` days, soonest first: [{ t, id, title, text }]. Today's is left out once it was ticked or changed on the Supplements page.
   const REM_AT = { am: '07:30', bf: '08:30', lu: '14:00', pm: '18:30', nt: '21:30' };
   const remDefault = w => REM_AT[w] || '09:00';
+  // the days in a row up to yesterday on which it was due and taken (60 at most)
+  function streakOf(p, t0) { let n = 0; for (let i = 1; i <= 60; i++) { const k = addDays(t0, -i); if (!due(p, k)) continue; if (takenOn(p, k) > 0) n++; else break; } return n; }
   function reminders(days) {
     lists(); const out = [], now = Date.now(), t0 = today();
     for (const p of D.splans || []) {
       if (!p.rem || !/^\d\d:\d\d$/.test(p.rem) || paused(p)) continue;
       const [h, m] = p.rem.split(':').map(Number), pr = prodOf(p), title = nameOf(pr);
-      const text = `${doseText(pr, num(p.d) || 1)}${(p.x || 1) > 1 ? `, ${(p.x || 1) === 2 ? 'twice' : '3 times'} today` : ''} · tap to tick it off`;
+      const run = window.N166 && window.N166.on && window.N166.on() ? streakOf(p, t0) : 0;          // 1.66: "12 days without a miss"; the notification has its own "Taken"
+      const text = `${doseText(pr, num(p.d) || 1)}${(p.x || 1) > 1 ? `, ${(p.x || 1) === 2 ? 'twice' : '3 times'} today` : ''} · ${run >= 3 ? `${run} days without a miss` : 'tap to tick it off'}`;
       for (let i = 0; i < (days || 14); i++) {
         const key = addDays(t0, i); if (!due(p, key) || (i === 0 && !isMacro(p) && logOf(p, key))) continue;
         const [y, mo, d] = key.split('-').map(Number), t = new Date(y, mo - 1, d, h, m, 0, 0).getTime();
@@ -292,20 +330,32 @@
   }
   // v1.20: one food's sugars and saturated fat, as dayExtra counts them for a day: { sg, sf, nsg, nsf, n } (n: its foods; nsg / nsf:
   // how many of them have a number for it). Leftovers take theirs off.
+  // 1.63: also the foods the AI read (or a packet's label): their sugars and saturated fat count here, and their salt as `na` (sodium in mg)
+  // with `nna` (how many such foods had a salt number). A list food's salt is not here: entryMicro has it, with the cooking salt.
   function entryExtra(e) {
     if (!FM && window.FOODMICRO) FM = window.FOODMICRO;
-    const out = { sg: 0, sf: 0, nsg: 0, nsf: 0, n: 0 }, ig = FM ? FM.k.indexOf('sg') : -1, ifa = FM ? FM.k.indexOf('sf') : -1;
-    const one = (fid, g, sign) => {
-      out.n++; const str = FM && fid && !String(fid).includes(':') ? FM.d[fid] : null; if (str == null || !(g > 0)) return;
+    const out = { sg: 0, sf: 0, na: 0, nsg: 0, nsf: 0, nna: 0, n: 0 }, ig = FM ? FM.k.indexOf('sg') : -1, ifa = FM ? FM.k.indexOf('sf') : -1;
+    const one = (fid, g, sign, hx) => {
+      out.n++;
+      if (hx) {
+        if (!(g > 0)) return;
+        if (hx.sg != null) { out.sg += sign * hx.sg * g / 100; out.nsg++; } if (hx.sf != null) { out.sf += sign * hx.sf * g / 100; out.nsf++; } if (hx.na != null) { out.na += sign * hx.na * g / 100; out.nna++; }
+        return;
+      }
+      const str = FM && fid && !String(fid).includes(':') ? FM.d[fid] : null; if (str == null || !(g > 0)) return;
       const ps = str.split(','), at = i => (i >= 0 && ps[i] !== undefined && ps[i] !== '' ? +ps[i] : null), a = at(ig), b = at(ifa);
       if (a != null) { out.sg += sign * a * g / 100; out.nsg++; } if (b != null) { out.sf += sign * b * g / 100; out.nsf++; }
     };
-    if (e.src === 'left') { for (const x of (e.left && e.left.parts) || []) one(x.fid, num(x.g), -1); return out; }
+    const own = x => (!(x.fid && !String(x.fid).includes(':')) && V163() ? hxOf(x.hx) : null);          // a leftover's own numbers, when no list food is behind it
+    if (e.src === 'left') { for (const x of (e.left && e.left.parts) || []) { const h = own(x); one(h ? '' : x.fid, num(x.g), -1, h); } return out; }
     const pp = partsOf(e);
-    if (pp) { pp.parts.forEach(x => one(x.fid, x.g, 1)); out.n += pp.miss.length; } else one(String(e.fid || ''), num(e.g), 1);
+    if (pp) { pp.parts.forEach(x => one(x.fid, x.g, 1, x.hx)); out.n += pp.miss.length; } else one(String(e.fid || ''), num(e.g), 1);
     return out;
   }
   // everything for one day: { tot, food, supp, by: { key: [{ name, v, from }] }, gaps: { key: n foods }, foods, nodata: [names], plans: [...] }
+  // 1.36 (4): how much of the day GymDay could count: the foods with vitamin numbers against all the foods. Under half, the bars
+  // would read much lower than the day really was ("B12 0%"), so the page and the Food tab say "not enough data"
+  function coverOf(d) { const miss = new Set(d.nodata || []).size, all = (d.foods || 0) + miss; return { have: d.foods || 0, miss, all, thin: all > 0 && miss > all / 2 }; }
   function dayData(key) {
     lists(); fixFlax();
     const out = { key, tot: {}, food: {}, supp: {}, by: {}, gaps: {}, foods: 0, nodata: [], taken: [] };
@@ -331,25 +381,45 @@
   }
   // v1.12: sugars and saturated fat (not vitamins, so kept out of KEYS), for the Food tab's limits:
   // { sg, sf, foods, nsg, nsf } = grams, the foods logged that day, and how many of them had a number for each
+  // 1.63: and salt, for the foods the AI read or a packet's label gave numbers for (their own hx, see partsOf): `na` is their sodium in mg
+  // (a list food's is in dayData().tot.na, with the cooking salt), `nna` how many of the day's foods have a salt number (list or AI),
+  // and `by.na` / by.sg / by.sf rows from the AI carry `ai: 1`. A list food's own numbers always win over an hx.
   function dayExtra(key) {
     if (!FM && window.FOODMICRO) FM = window.FOODMICRO;
-    const out = { sg: 0, sf: 0, foods: 0, nsg: 0, nsf: 0, by: { sg: [], sf: [] } }, ig = FM ? FM.k.indexOf('sg') : -1, ifa = FM ? FM.k.indexOf('sf') : -1;      // v1.13: by = each food's share
+    const out = { sg: 0, sf: 0, na: 0, foods: 0, nsg: 0, nsf: 0, nna: 0, by: { sg: [], sf: [], na: [] } }, ig = FM ? FM.k.indexOf('sg') : -1, ifa = FM ? FM.k.indexOf('sf') : -1, ina = FM ? FM.k.indexOf('na') : -1;      // v1.13: by = each food's share
     for (const e of (D.food || [])) {
       if (!inDay(e, key)) continue;
       if (e.src === 'left') {                                                  // v1.13: leftovers take their sugars and saturated fat off
-        for (const p of (e.left && e.left.parts) || []) { const s = FM && p.fid && !String(p.fid).includes(':') ? FM.d[p.fid] : null; if (!s || !(p.g > 0)) continue;
+        for (const p of (e.left && e.left.parts) || []) { const s = FM && p.fid && !String(p.fid).includes(':') ? FM.d[p.fid] : null; if (!(p.g > 0)) continue;
+          if (!s) {                                                            // 1.63: a food the AI read: the same share of its own numbers
+            const h = !p.fid && V163() ? hxOf(p.hx) : null; if (!h) continue;
+            if (h.sg != null) out.sg -= h.sg * p.g / 100; if (h.sf != null) out.sf -= h.sf * p.g / 100; if (h.na != null) out.na -= h.na * p.g / 100;
+            continue;
+          }
           const ps = s.split(','), at = i => (i >= 0 && ps[i] !== undefined && ps[i] !== '' ? +ps[i] : null), a = at(ig), b = at(ifa);
           if (a != null) out.sg -= a * p.g / 100; if (b != null) out.sf -= b * p.g / 100; }
         continue;
       }
-      const pp = partsOf(e), list = pp ? pp.parts.map(p => ({ fid: p.fid, g: p.g, name: e.items ? `${e.name}: ${p.name}` : e.name })).concat(pp.miss.map(() => ({ fid: '', g: 0 }))) : [{ fid: String(e.fid || ''), g: num(e.g), name: e.name }];
+      const pp = partsOf(e), list = pp ? pp.parts.map(p => ({ fid: p.fid, hx: p.hx, g: p.g, name: e.items ? `${e.name}: ${p.name}` : e.name })).concat(pp.miss.map(() => ({ fid: '', g: 0 }))) : [{ fid: String(e.fid || ''), g: num(e.g), name: e.name }];
       for (const p of list) {                                              // v1.14: each food of a photo meal, and typed foods by their name
         out.foods++;
-        const str = FM && p.fid && !p.fid.includes(':') ? FM.d[p.fid] : null, g = p.g;
-        if (str == null || !(g > 0)) continue;
+        const g = p.g;
+        if (p.hx) {                                                          // 1.63: the AI's numbers (hx), for a food with no list food
+          const h = p.hx, add = (k, nk, v) => { if (v == null) return; out[k] += v * g / 100; out[nk]++; if (v > 0) out.by[k].push({ name: p.name, v: v * g / 100, id: e.id, ai: 1 }); };
+          const own = !e.items && e.fid && String(e.fid).includes(':') ? entryMicro(e, 0) : null;          // your own food with its own sodium: dayData has it already
+          add('sg', 'nsg', h.sg); add('sf', 'nsf', h.sf);
+          if (own && own.v && own.v.na > 0) out.nna++; else add('na', 'nna', h.na);
+          continue;
+        }
+        const str = FM && p.fid && !p.fid.includes(':') ? FM.d[p.fid] : null;
+        if (str == null || !(g > 0)) {
+          if (!e.items && V163() && p.fid && p.fid.includes(':')) { const m = entryMicro(e, 0); if (m && m.v && m.v.na > 0) out.nna++; }          // 1.63: a recipe, your own food or a supplement that has sodium
+          continue;
+        }
         const parts = str.split(','), at = i => (i >= 0 && parts[i] !== undefined && parts[i] !== '' ? +parts[i] : null), sg = at(ig), sf = at(ifa);
         if (sg != null) { out.sg += sg * g / 100; out.nsg++; if (sg > 0) out.by.sg.push({ name: p.name, v: sg * g / 100, id: e.id }); }
         if (sf != null) { out.sf += sf * g / 100; out.nsf++; if (sf > 0) out.by.sf.push({ name: p.name, v: sf * g / 100, id: e.id }); }
+        if (at(ina) != null) out.nna++;                                      // 1.63: a salt number in the table (dayData adds its sodium)
       }
     }
     return out;
@@ -439,7 +509,7 @@
     const key = keyOf(t0 || Date.now()), plans = D.splans.filter(p => prodOf(p) && (due(p, key) || takenOn(p, key) > 0));
     const chips = plans.map(p => {
       const pr = prodOf(p), n = takenOn(p, key), on = n > 0;
-      return `<span class="sp-cw"><button class="sp-chip ${on ? 'on' : ''}" data-act="spToggle" data-id="${esc(p.id)}" data-day="${key}" aria-pressed="${on}"><span class="sp-ck">${on ? '✓' : ''}</span><span class="ellipsis">${esc(nameOf(pr))}</span><span class="xs">${esc(doseText(pr, on ? n : perDay(p)))}</span></button>${on ? `<button class="sp-less" data-act="spLessOne" data-id="${esc(p.id)}" data-day="${key}" aria-label="Take back one dose of ${esc(nameOf(pr))}">−</button>` : ''}</span>`;
+      return `<span class="sp-cw"><button class="sp-chip ${on ? 'on' : ''}" data-act="spToggle" data-id="${esc(p.id)}" data-day="${key}" aria-pressed="${on}"><span class="sp-ck">${on ? A.tick162 : ''}</span><span class="ellipsis">${esc(nameOf(pr))}</span><span class="xs">${esc(doseText(pr, on ? n : perDay(p)))}</span></button>${on ? `<button class="sp-less" data-act="spLessOne" data-id="${esc(p.id)}" data-day="${key}" aria-label="Take back one dose of ${esc(nameOf(pr))}">−</button>` : ''}</span>`;
     }).join('');
     let mini = '';
     if (ready()) {
@@ -447,8 +517,9 @@
       const ss = rowsOf(d, N).filter(s => s.need > 0 || s.maxV);
       const warn = ss.filter(s => s.over || s.hi || s.max), low = ss.filter(s => s.need > 0 && !s.over && ['vd', 'b12', 'fe', 'ca', 'zn', 'mg', 'b9', 'omega', 'vc', 'va'].includes(s.k)).sort((a, b) => a.pct - b.pct);
       const show = warn.concat(low).slice(0, 4), om = s => s.k === 'omega';
-      if (d.foods || d.taken.length) mini = `<div class="sp-mini">${show.map(s => `<div class="sp-m tap" data-act="${om(s) ? 'spOmega' : 'spNut'}" data-k="${s.k}" data-day="${key}"><div class="row"><span class="grow xs">${om(s) ? 'Omega-3' : NUT[s.k].short}${flag(s)}</span><b class="xs">${s.maxV ? fmtN(s.v) + ' mg' : pctText(s)}</b></div>${bar(om(s) ? Object.assign({}, s, { k: s.use }) : s, d)}</div>`).join('')}</div>`;
-    } else if (!cardLoading && (plans.length || (D.food || []).some(e => inDay(e, key)))) { cardLoading = true; loadMicro().then(() => { cardLoading = false; if (A.top().name === 'calories') A.rerender(); }).catch(() => { cardLoading = false; }); }
+      const cv = coverOf(d), thinNote = cv.thin ? `<p class="xs dim mt8" id="spThin"><b>Not enough data:</b> ${cv.miss} of ${key === today() ? "today's" : "the day's"} ${cv.all} foods have no vitamin numbers (typed foods often don't), so these read lower than what was really eaten.</p>` : '';
+      if (d.foods || d.taken.length) mini = thinNote + `<div class="sp-mini${cv.thin ? ' thin' : ''}">${show.map(s => `<div class="sp-m tap" data-act="${om(s) ? 'spOmega' : 'spNut'}" data-k="${s.k}" data-day="${key}"><div class="row"><span class="grow xs">${om(s) ? 'Omega-3' : NUT[s.k].short}${flag(s)}</span><b class="xs">${s.maxV ? fmtN(s.v) + ' mg' : pctText(s)}</b></div>${bar(om(s) ? Object.assign({}, s, { k: s.use }) : s, d)}</div>`).join('')}</div>`;
+    } else if (!cardLoading && (plans.length || (D.food || []).some(e => inDay(e, key)))) { cardLoading = true; loadMicro({ idle: true }).then(() => { cardLoading = false; if (A.top().name === 'calories') A.rerender(); }).catch(() => { cardLoading = false; }); }
     const any = D.splans.some(p => prodOf(p));
     return `<div class="card" id="spCard"><div class="row"><div class="grow"><div class="k2">Supplements and vitamins</div>
         <div class="xs muted">${plans.length ? `${plans.filter(p => takenOn(p, key) > 0).length} of ${plans.length} taken ${key === today() ? 'today' : 'that day'} · tap one to change it` : any ? 'Nothing due that day' : 'Multivitamins, omega-3, vitamin D, zinc… counted with your food'}</div></div>
@@ -469,8 +540,8 @@
       let h = top('Supplements', 'What you take, and when', `<button class="btn sm primary" data-act="spAdd">+ Add</button>`);
       h += `<div class="kc-day"><button class="ib" data-act="spDayGo" data-d="-1" aria-label="The day before">‹</button><div class="grow"><b>${dayText(key)}</b>${key !== t ? ` <span class="xs accent" data-act="spDayGo" data-d="0">· back to today</span>` : ''}</div><button class="ib" data-act="spDayGo" data-d="1" aria-label="The next day" ${key >= t ? 'disabled' : ''}>›</button></div>`;
       if (!all.length) {
-        return h + `<div class="card sp-empty"><div class="sp-big">💊</div><h3>Add what you take</h3><p class="small muted">Pick your multivitamin, omega-3, vitamin D, zinc or any other from popular Indian brands, a plain one by its dose, or take a photo of the label. Say how much and how often, and it is counted for you every day it is due.</p>
-          <button class="btn primary block mt12" data-act="spAdd">+ Add a supplement</button></div>` + microTeaser(key);
+        return h + `<div class="card sp-empty"><div class="sp-big">💊</div><h3>Add what you take</h3><p class="small muted">Pick your multivitamin, omega-3, vitamin D, zinc or any other from popular Indian brands, a plain one by its strength, or take a photo of the label. Say how much and how often, and it is counted for you every day it is due.</p>
+          <button class="btn primary block mt12" data-act="spAdd">+ Add a supplement</button>${srcLine('supp', 'vit')}</div>` + microTeaser(key);
       }
       const dueNow = all.filter(p => due(p, key) || takenOn(p, key) > 0 || changedOn(p, key)), rest = all.filter(p => !dueNow.includes(p));
       h += `<div class="card"><div class="row"><h3 class="grow" style="margin:0">${key === t ? 'Today' : dayText(key)}</h3><span class="xs muted">${dueNow.filter(p => takenOn(p, key) > 0).length} of ${dueNow.length} taken</span></div>`;
@@ -480,7 +551,7 @@
       h += `</div>`;
       h += `<div class="card"><h3>My supplements</h3>${all.map(p => planRow(p)).join('')}
         <button class="btn block mt12" data-act="spAdd">+ Add another</button></div>`;
-      return h + microTeaser(key) + `<p class="xs dim" style="margin:4px 4px 16px">Supplements are counted on the days they are due, from the day you add them. Tick a day off if you skipped it. This is a log, not medical advice: ask a doctor before taking high doses.</p>`;
+      return h + microTeaser(key) + `<p class="xs dim" style="margin:4px 4px 16px">Supplements are counted on the days they are due, from the day you add them. Tick a day off if you skipped it. This is a log, not medical advice: ask a doctor or a pharmacist before you start one, and before taking a lot of one.</p>${srcLine('supp', 'vit')}`;
     },
     refresh() { return Promise.resolve(); }
   };
@@ -489,7 +560,7 @@
     if (!pr) return `<div class="list-item"><span class="sp-ic dim">?</span><div class="grow"><div class="small">A supplement you removed</div></div><button class="btn sm" data-act="spEdit" data-id="${esc(p.id)}">Fix</button></div>`;
     const how = [whenText(p), isMacro(p) ? 'in your food diary' : p.auto !== false && isDue && !ch ? 'counted for you' : ch && isDue && n !== perDay(p) ? (n ? 'changed' : 'skipped') : !isDue && n ? 'an extra day' : ''].filter(Boolean).join(' · ');
     return `<div class="sp-row ${on ? 'on' : ''}" data-id="${esc(p.id)}">
-      <button class="sp-tick" data-act="spToggle" data-id="${esc(p.id)}" data-day="${key}" aria-label="${on ? 'Taken: tap if you skipped it' : 'Not taken: tap when you take it'}" aria-pressed="${on}">${on ? '✓' : ''}</button>
+      <button class="sp-tick" data-act="spToggle" data-id="${esc(p.id)}" data-day="${key}" aria-label="${on ? 'Taken: tap if you skipped it' : 'Not taken: tap when you take it'}" aria-pressed="${on}">${on ? A.tick162 : ''}</button>
       <div class="grow tap" style="min-width:0" data-act="spEdit" data-id="${esc(p.id)}"><div class="small ellipsis" style="font-weight:600">${esc(nameOf(pr))}</div>
         <div class="xs muted ellipsis">${esc(doseText(pr, on ? n : perDay(p)))}${how ? ' · ' + esc(how) : ''}</div><div class="xs dim ellipsis">${esc(mainOf(pr, on ? n : perDay(p)))}</div></div>
       <div class="sp-step"><button class="ib" data-act="spLess" data-id="${esc(p.id)}" data-day="${key}" aria-label="Less">−</button><b>${fmtQ(n)}</b><button class="ib" data-act="spMore" data-id="${esc(p.id)}" data-day="${key}" aria-label="More">+</button></div></div>`;
@@ -506,8 +577,10 @@
     if (!ready()) { loadMicro().then(() => { const n = A.top().name; if (n === 'supps') A.rerender(); }).catch(() => { }); return `<div class="card"><div class="small muted"><span class="kc-spin"></span> Adding up vitamins and minerals…</div></div>`; }
     const d = dayData(key), N = myNeeds(), ss = rowsOf(d, N).filter(s => s.need > 0 || s.maxV);
     const warn = ss.filter(s => s.over || s.hi || s.max), met = ss.filter(s => s.need > 0 && s.pct >= 100).length, half = ss.filter(s => s.need > 0 && s.pct < 50).length;
+    // 1.37 (9): "17 under half" when most foods had no vitamin numbers said the food was poor; it was the data
+    const cv = coverOf(d), thin = cv.thin ? `<div class="xs dim mt4 sp-thin1"><b>Not enough data:</b> ${cv.miss} of ${cv.all} foods have no vitamin numbers, so these read low</div>` : '';
     return `<div class="card tap" data-act="spMicro" data-day="${key}"><div class="row"><div class="grow"><div class="k2">Vitamins and minerals ${key === today() ? 'today' : 'that day'}</div>
-      <div class="small mt4">${d.foods || d.taken.length ? `<b>${met}</b> of ${ss.filter(s => s.need > 0).length} needs met · <b>${half}</b> under half${warn.length ? ` · <span class="red"><b>${warn.length}</b> above the safe limit</span>` : ''}` : 'Log food or tick a supplement to see them'}</div>
+      <div class="small mt4">${d.foods || d.taken.length ? `<b>${met}</b> of ${ss.filter(s => s.need > 0).length} needs met · <b>${half}</b> under half${warn.length ? ` · <span class="red"><b>${warn.length}</b> above the safe limit</span>` : ''}` : 'Log food or tick a supplement to see them'}</div>${d.foods || d.taken.length ? thin : ''}
       <div class="xs muted">Food and supplements together, for ${esc(bandText(N))}</div></div><span class="chev">›</span></div></div>`;
   }
   ACT.spOpen = el => { dayKey = (el && el.dataset.day) || today(); A.go('supps', { day: dayKey }); };
@@ -566,7 +639,7 @@
     const row = c => `<div class="list-item tap" data-act="spPick" data-id="${esc(c.id)}"><span class="sp-ic">${ICON[c.form] || '💊'}</span><div class="grow" style="min-width:0">
       <div class="small ellipsis" style="font-weight:600">${esc(c.b ? c.b + ' ' + c.n : c.n)}</div><div class="xs muted ellipsis">1 ${esc((SD.FORMS[c.form] || [c.form])[0])}: ${esc(mainOf({ per: c.per, kind: 'cat' }, 1, first))}</div></div><span class="chev">›</span></div>`;
     const pins = (D.supps || []).filter(sp => !D.splans.some(p => p.ref === 'n:' + sp.id));
-    return `${brands.length ? `<div class="sp-sub">Brands${brands.length > 12 ? ` · ${brands.length}` : ''}</div>${brands.map(row).join('')}` : ''}${plain.length ? `<div class="sp-sub">Plain, by dose</div>${plain.map(row).join('')}` : ''}${!brands.length && !plain.length ? `<p class="small muted mt12">Nothing by that name in the list. Take a photo of its label or type it in: both work for any brand.</p>` : ''}
+    return `${brands.length ? `<div class="sp-sub">Brands${brands.length > 12 ? ` · ${brands.length}` : ''}</div>${brands.map(row).join('')}` : ''}${plain.length ? `<div class="sp-sub">Plain, by strength</div>${plain.map(row).join('')}` : ''}${!brands.length && !plain.length ? `<p class="small muted mt12">Nothing by that name in the list. Take a photo of its label or type it in: both work for any brand.</p>` : ''}
       ${pins.length && !words.length && (!st.cat || st.cat === 'other') ? `<div class="sp-sub">Your protein and creatine</div>${pins.map(sp => `<div class="list-item tap" data-act="spPickPin" data-id="${esc(sp.id)}"><span class="sp-ic">${sp.kind === 'creatine' ? '⚡' : '🥤'}</span><div class="grow"><div class="small" style="font-weight:600">${esc([sp.brand, sp.name].filter(Boolean).join(' '))}</div><div class="xs muted">Give it a schedule: added to your food each day it is due</div></div><span class="chev">›</span></div>`).join('')}` : ''}`;
   }
   const catChips = st => [['', 'All']].concat(SD.CATS).map(([k, nm]) => `<button class="chip ${st.cat === k && !st.q.trim() ? 'on' : ''}" data-act="spCat" data-k="${k}">${nm}</button>`).join('');
@@ -621,8 +694,8 @@
       <div class="row mt12 sp-rem"><div class="grow"><b>Remind me</b><div class="xs muted">${p.rem ? 'A notification at this time on the days it is due' : 'A notification on the days it is due'}</div></div>${p.rem ? `<input class="input" type="time" id="spPlRemT" value="${esc(p.rem)}" style="width:118px">` : ''}<input type="checkbox" data-act="spPlRem" ${p.rem ? 'checked' : ''} aria-label="Remind me" style="width:22px;height:22px"></div>
       <label class="sp-auto mt12"><input type="checkbox" id="spPlAuto" ${p.auto !== false ? 'checked' : ''}> <span><b>Count it for me</b><br><span class="xs muted">${pr.kind === 'pin' ? 'Added to your food diary each day it is due. Untick a day if you skip it.' : 'Counted every day it is due, from today. Untick a day in your list if you skip it.'}</span></span></label>
       <div class="sp-sum mt12"><b>${esc(cap(freqText(p)))}</b><span class="xs muted"> · ${esc(doseText(pr, num(p.d) || 1))} each time${(p.x || 1) > 1 ? `, ${esc(doseText(pr, dose))} a day` : ''}</span></div>
-      ${pr.kind !== 'pin' && ks.length ? `<details class="kc-read mt8" ${overK.length ? 'open' : ''}><summary class="kc-read-h"><b>One day's dose</b><span class="xs muted">% of your daily need</span></summary>${lines}</details>` : ''}
-      ${overK.length ? `<p class="xs red mt8">⚠ ${esc(overK.map(k => NUT[k].name).join(', '))}: this dose alone is above the safe upper limit for ${esc(bandText(N))}. That can be right for a while if a doctor prescribed it; otherwise take less.</p>` : ''}
+      ${pr.kind !== 'pin' && ks.length ? `<details class="kc-read mt8" ${overK.length ? 'open' : ''}><summary class="kc-read-h"><b>What a day of it gives</b><span class="xs muted">% of your daily need</span></summary>${lines}</details>` : ''}
+      ${overK.length ? `<p class="xs red mt8">⚠ ${esc(overK.map(k => NUT[k].name).join(', '))}: this alone is above the safe upper limit for ${esc(bandText(N))}. If a doctor prescribed it, follow their plan. If not, check with a doctor or a pharmacist first.</p>${srcRows('nin', ...overK.slice(0, 3).map(k => 'v-' + k))}` : ''}
       ${pr.kind === 'cat' || pr.kind === 'own' ? `<button class="sp-link" data-act="spPlNums">${pr.kind === 'cat' ? 'Your pack says something else? Change the numbers' : 'Change what one ' + esc(unitW(pr, 1)) + ' holds'}</button>` : ''}
       <div class="row mt16" style="gap:8px">${p.id ? `<button class="btn danger" data-act="spPlDel">Delete</button>` : `<button class="btn" data-act="closeSheet">Cancel</button>`}<button class="btn primary grow" data-act="spPlSave">${p.id ? 'Save' : 'Add it'}</button></div>`);
   }
@@ -661,6 +734,7 @@
       <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="spPlPause">Pause instead</button><button class="btn danger grow" data-act="spPlDel2">Delete</button></div>`);
   };
   ACT.spPlPause = () => { const p = plan && planBy(plan.id); plan = null; A.closeSheet(); if (p && !paused(p)) ACT.spPause({ dataset: { id: p.id } }); };
+  ACT.spSwipeDel = el => { const p = planBy(el.dataset.id); if (!p) return; plan = { id: p.id }; ACT.spPlDel2(); };          // 1.62 (11): the same as Delete in the supplement's sheet, with its Undo
   ACT.spPlDel2 = () => {
     const p = plan && planBy(plan.id); if (!p) return;
     const i = D.splans.indexOf(p), logs = D.slog.filter(l => l.p === p.id), foods = (D.food || []).filter(e => e.sp === p.id && e.id === autoId(p, keyOf(e.t)));
@@ -691,7 +765,7 @@
     const o = own; if (!o) return;
     const im = o.big || o.thumb || '';
     let body;
-    if (mode === 'reading') body = `<div class="kc-ai"><span class="kc-spin"></span> ${o.again ? 'Reading the label again with your answers…' : 'Reading the label…'}<div class="xs dim mt4">Each vitamin and mineral, and what one tablet or capsule holds.</div></div>`;
+    if (mode === 'reading') body = `<div class="kc-ai">${A.aiWait(o.again ? 'Reading the label again with your answers…' : 'Reading the label…', 'Each vitamin and mineral, and what one tablet or capsule holds.')}</div>`;
     else if (mode === 'confirm') {
       body = `<p class="small mt8">This is what the label says. <b>Is it right?</b></p>
         <div class="kc-read"><div class="kc-read-h"><b>${esc([o.b, o.n].filter(Boolean).join(' ') || 'Your supplement')}</b><span class="xs muted">one ${esc((SD.FORMS[o.form] || [o.form])[0])}</span></div>
@@ -702,10 +776,10 @@
       const sel = (i, l) => `<select class="input sp-sel" data-i="${i}" data-f="k" aria-label="Vitamin or mineral">${KEYS.map(k => `<option value="${k}" ${l.k === k ? 'selected' : ''}>${esc(NUT[k].name)}</option>`).join('')}</select>`;
       const usel = (i, l) => `<select class="input sp-u" data-i="${i}" data-f="u" aria-label="Unit">${UNITS.map(u => `<option ${l.u === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`;
       body = `${o.note ? `<p class="xs muted mt8">${esc(o.note)}</p>` : ''}
-        ${o.listed ? '' : `<div class="row mt12" style="gap:10px"><div class="grow"><label class="lbl">Brand</label><input class="input" id="spOwnB" maxlength="40" value="${esc(o.b || '')}" placeholder="e.g. HealthKart"></div><div class="grow"><label class="lbl">Product</label><input class="input" id="spOwnN" maxlength="60" value="${esc(o.n || '')}" placeholder="e.g. Zinc 50"></div></div>
+        ${o.listed ? '' : `<div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'spOwnB', label: 'Brand', value: o.b || '', ph: 'e.g. HealthKart', attrs: 'maxlength="40" autocomplete="off"' })}</div><div class="grow">${A.fl({ id: 'spOwnN', label: 'Product', value: o.n || '', ph: 'e.g. Zinc 50', attrs: 'maxlength="60" autocomplete="off"' })}</div></div>
         <label class="lbl mt12">It comes as</label><div class="row" style="gap:8px;flex-wrap:wrap">${Object.keys(SD.FORMS).filter(f => f !== 'scoop').map(f => `<button class="chip ${o.form === f ? 'on' : ''}" data-act="spOwnForm" data-f="${f}">${SD.FORMS[f][0]}</button>`).join('')}</div>`}
         <p class="xs muted mt12">What <b>one ${esc((SD.FORMS[o.form] || [o.form])[0])}</b> holds (the label's "each ${esc((SD.FORMS[o.form] || [o.form])[0])} contains"). IU are fine: they are turned into mcg for you.</p>
-        <div id="spLines">${o.lines.map((l, i) => `<div class="sp-line">${sel(i, l)}<input class="input sp-v" type="text" inputmode="decimal" data-i="${i}" data-f="v" value="${l.v > 0 ? esc(String(l.v)) : ''}" placeholder="–" aria-label="Amount">${usel(i, l)}<button class="ib x" data-act="spOwnDel" data-i="${i}" aria-label="Remove">×</button></div>`).join('')}</div>
+        <div id="spLines" class="fl-group" role="group" aria-label="What one holds">${o.lines.map((l, i) => `<div class="sp-line">${sel(i, l)}<input class="input sp-v" type="text" inputmode="decimal" data-i="${i}" data-f="v" value="${l.v > 0 ? esc(String(l.v)) : ''}" placeholder="–" aria-label="Amount">${usel(i, l)}<button class="ib x" data-act="spOwnDel" data-i="${i}" aria-label="Remove">×</button></div>`).join('')}</div>
         <button class="btn sm mt8" data-act="spOwnLine">+ Add a vitamin or mineral</button>
         <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="${o.back === 'plan' ? 'spOwnBack' : 'closeSheet'}">${o.back === 'plan' ? 'Back' : 'Cancel'}</button><button class="btn primary grow" data-act="spOwnSave">Next</button></div>`;
     }
@@ -731,9 +805,11 @@
   ACT.spOwnSave = () => {
     ownKeep(); const o = own; if (!o) return;
     const per = {}; for (const l of o.lines) { const v = toUnit(l.k, l.v, l.u); if (v > 0) per[l.k] = Math.round(((per[l.k] || 0) + v) * 1000) / 1000; }
-    if (!Object.keys(per).length) { toast('Type at least one vitamin or mineral and its amount'); return; }
-    if (!o.listed && !o.b && !o.n) { toast('Type its brand or name'); return; }
-    for (const k in per) if (per[k] > (NUT[k].unit === 'mg' ? 20000 : NUT[k].unit === 'g' ? 20 : 1000000)) { toast(`${NUT[k].name} looks far too high: check the unit`); return; }
+    { const bad = [];
+      if (!o.listed && !o.b && !o.n) bad.push(['spOwnB', 'Type its brand or name.']);
+      if (!Object.keys(per).length) bad.push(['spLines', 'Type at least one vitamin or mineral and its amount.']);
+      else for (const k in per) if (per[k] > (NUT[k].unit === 'mg' ? 20000 : NUT[k].unit === 'g' ? 20 : 1000000)) { bad.push(['spLines', `${NUT[k].name} looks far too high: check the unit.`]); break; }
+      if (bad.length) { A.fieldErrs(bad); return; } }
     if (o.back === 'plan' && plan) {
       if (o.listed) plan.per = per; else plan.own = Object.assign({}, plan.own || {}, { per });
       own = null; planSheet(); return;
@@ -749,6 +825,7 @@
     if (window.__pickImage) return Promise.resolve(window.__pickImage()).then(d => (d ? load(d).then(r => r || { big: d, thumb: d }) : null));
     return new Promise(resolve => {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; if (camera) inp.capture = 'environment'; inp.style.display = 'none'; document.body.appendChild(inp);
+      inp.addEventListener('cancel', () => { inp.remove(); resolve(null); });      // 1.46.1: closed without a photo
       inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; inp.remove(); if (!f) { resolve(null); return; } const url = URL.createObjectURL(f); load(url).then(r => { URL.revokeObjectURL(url); if (!r) toast("That picture couldn't be opened"); resolve(r); }); });
       inp.click();
     });
@@ -834,16 +911,19 @@
   VIEWS.micros = {
     html(params) {
       const key = curDay(params), t = today();
-      let h = top('Vitamins and minerals', 'Food and supplements, against your daily needs', `<button class="btn sm" data-act="kcMe">About me</button>`);
+      let h = top('Vitamins and minerals', window.__v1651 !== false ? 'Against your daily needs' : 'Food and supplements, against your daily needs', window.Src170 && window.Src170.on() ? '' : `<button class="btn sm" data-act="kcMe">About me</button>`);
       h += `<div class="kc-day"><button class="ib" data-act="spMDay" data-d="-1" aria-label="The day before">‹</button><div class="grow"><b>${mode === 'week' ? 'The 7 days to ' + dayText(key).toLowerCase() : dayText(key)}</b>${key !== t ? ` <span class="xs accent" data-act="spMDay" data-d="0">· back to today</span>` : ''}</div><button class="ib" data-act="spMDay" data-d="1" aria-label="The next day" ${key >= t ? 'disabled' : ''}>›</button></div>
-        <div class="row mb8" style="gap:8px"><button class="chip ${mode === 'day' ? 'on' : ''}" data-act="spMMode" data-m="day">One day</button><button class="chip ${mode === 'week' ? 'on' : ''}" data-act="spMMode" data-m="week">7-day average</button></div>`;
+        <div class="row mb8 mn-modes" style="gap:8px"><button class="chip ${mode === 'day' ? 'on' : ''}" data-act="spMMode" data-m="day">One day</button><button class="chip ${mode === 'week' ? 'on' : ''}" data-act="spMMode" data-m="week">7-day average</button>${window.Src170 && window.Src170.on() ? '<button class="chip mn-me" data-act="kcMe">About me</button>' : ''}</div>${srcLine('vit')}`;
       if (!ready()) { loadMicro().then(() => { if (A.top().name === 'micros') A.rerender(); }).catch(() => { toast("The vitamin list couldn't be opened"); }); return h + `<div class="card"><div class="small muted"><span class="kc-spin"></span> Adding up the vitamins and minerals in your food…</div></div>`; }
       const d = mode === 'week' ? avgData(key, 7) : dayData(key), N = myNeeds();
       const ss = KEYS.map(k => standing(k, d, N));
       const warn = ss.filter(s => s.over || s.hi || s.max);
+      const cv = coverOf(d);
+      if (cv.thin) h += `<div class="card sp-note" id="spThinCard"><p class="small"><b>Not enough data.</b> ${cv.miss} of the ${cv.all} foods ${mode === 'week' ? 'in these 7 days' : key === t ? 'today' : 'that day'} have no vitamin or mineral numbers (typed foods often don't), so the bars below read lower than what was really eaten. Foods picked from the list are counted in full.</p></div>`;
       if (N.guessed) h += `<div class="card sp-note"><p class="small">These are needs for ${esc(bandText(N))}. <b>Add your age and sex in About me</b> for your own.</p><button class="btn sm mt8" data-act="kcMe">About me</button></div>`;
       if (warn.length) h += `<div class="card sp-warn"><b>⚠ Above the safe limit: ${esc(warn.map(s => NUT[s.k].short).join(', '))}</b><p class="xs mt4">Tap one to see where it came from. A doctor may prescribe more than this for a while: then follow them.</p></div>`;
       if (!d.foods && !d.taken.length) h += `<div class="card"><p class="small muted">Nothing logged ${mode === 'week' ? 'in these days' : key === t ? 'yet today' : 'that day'}. Log your food, and add your supplements: <span class="accent" data-act="spOpen" data-day="${key}">Supplements</span></p></div>`;
+      if (!d.foods && !d.taken.length && window.__v1651 !== false) return h;          // 1.65.1 (cleanup): no rows of "no numbers yet"
       const group = (title, kind) => {
         const list = ss.filter(s => NUT[s.k].kind === kind);
         return `<div class="card"><h3>${title}</h3>${list.map(s => {
@@ -887,7 +967,7 @@
     A.openSheet(`<h2>Omega-3</h2><p class="small muted">Two kinds, with different needs. Covering either one counts as covered; fish or algae omega-3 does more for the heart and brain, and the body makes only a little of it from plant omega-3.</p>
       ${o3.hi ? `<div class="sp-warn small">⚠ More than 5 g of EPA + DHA a day from supplements is more than has been tested as safe.</div>` : ''}
       ${part(al, 'Plant omega-3 (ALA): flax, chia, walnuts, veg omega-3 capsules', 'g', `Need: ${fmtN(al.need)} g, the US National Academies' adequate intake for your age and sex (ICMR-NIN gives no number in grams).`)}
-      ${part(o3, 'Fish or algae omega-3 (EPA + DHA)', 'mg', 'Need: 250 mg, what most food bodies (FAO/WHO, EFSA) recommend.')}
+      ${part(o3, 'Fish or algae omega-3 (EPA + DHA)', 'mg', 'Need: 250 mg, what most food bodies (FAO/WHO, EFSA) recommend.')}${srcRows('omega')}
       <button class="btn block mt16" data-act="closeSheet">Close</button>`);
   };
   ACT.spMicro = el => { dayKey = (el && el.dataset.day) || today(); A.go('micros', { day: dayKey }); };
@@ -928,7 +1008,7 @@
     A.openSheet(`<h2>${esc(NUT[k].name)}</h2>
       <div class="stats mt8"><div class="stat"><div class="k2">${mode === 'week' && A.top().name === 'micros' ? 'A day, on average' : dayText(key)}</div><div class="v">${s.v > 0 ? esc(fmtN(s.v)) : '0'}</div><div class="k">${esc(NUT[k].unit)}${k === 'vd' && s.v ? ' · ' + Math.round(s.v * 40).toLocaleString('en-US') + ' IU' : ''}</div></div>
         <div class="stat"><div class="k2">${s.maxV ? 'Keep under' : 'Your need'}</div><div class="v">${s.maxV ? esc(fmtN(s.maxV)) : s.need > 0 ? esc(fmtN(s.need)) : '–'}</div><div class="k">${s.maxV || s.need > 0 ? esc(NUT[k].unit) + (s.need > 0 ? ` · ${s.pct}%` : '') : 'no Indian value'}</div></div></div>
-      ${s.over ? `<div class="sp-warn small">⚠ ${s.scope === 'supp' ? 'Supplements alone give' : 'This is'} <b>${esc(amt(s.ulV, k))}</b>, above the safe upper limit of <b>${esc(amt(s.ul, k))}</b> a day${s.scope === 'supp' ? ' from supplements' : ''}: ${esc(s.why)}. ${k === 'vd' || k === 'fe' ? 'Doctors prescribe higher doses for a while to fix a deficiency; then follow their plan.' : 'If a doctor didn\'t prescribe this, take less.'}</div>` : ''}
+      ${s.over ? `<div class="sp-warn small">⚠ ${s.scope === 'supp' ? 'Supplements alone give' : 'This is'} <b>${esc(amt(s.ulV, k))}</b>, above the safe upper limit of <b>${esc(amt(s.ul, k))}</b> a day${s.scope === 'supp' ? ' from supplements' : ''}: ${esc(s.why)}. If a doctor prescribed this much, follow their plan. If not, check with a doctor or a pharmacist.</div>` : ''}
       ${s.max ? `<div class="sp-warn small">⚠ More than ${esc(fmtN(s.maxV))} mg of sodium a day raises blood pressure over time. Most of it is salt.</div>` : ''}
       ${k === 'na' ? saltHtml(key, 'nut') : ''}
       ${s.hi ? `<div class="sp-warn small">⚠ More than 5 g of EPA + DHA a day from supplements is more than has been tested as safe.</div>` : ''}
@@ -936,7 +1016,7 @@
       ${by.length ? by.map(x => `<div class="kc-read-r"><span class="ellipsis">${x.from === 'supp' ? '💊 ' : ''}${esc(x.name)}</span><b>${esc(amt(x.v, k))}</b></div>`).join('') : `<p class="small muted">None of ${mode === 'week' ? 'these days\'' : 'the day\'s'} food or supplements had any.</p>`}
       ${gap ? `<p class="xs dim mt4">${gap} food${gap === 1 ? "'s table has" : "s' tables have"} no number for ${esc(NUT[k].name.toLowerCase())}, so ${gap === 1 ? 'it isn\'t' : 'they aren\'t'} counted here.</p>` : ''}
       <p class="small mt12"><b>Good sources:</b> ${esc(GOOD[k] || '')}.</p>
-      <p class="xs dim mt8">${s.need > 0 && k !== 'o3' && k !== 'al' ? `Need: ICMR-NIN 2020, ${esc(bandText(N))}.` : ''} ${n.ul ? `Safe upper limit: ${esc(fmtN(n.ul))} ${esc(NUT[k].unit)} a day${n.scope === 'supp' ? ' from supplements' : ''} (${esc(n.ulBy)}).` : k === 'o3' ? 'No Indian value: 250 mg is the amount most food bodies (FAO/WHO, EFSA) recommend for adults.' : k === 'al' ? `No Indian value in grams (ICMR-NIN asks vegetarians to eat flax, chia, walnuts and greens): ${esc(fmtN(s.need))} g is the US National Academies' adequate intake for your age and sex. The body turns less than a seventh of it into EPA and DHA, so it doesn't stand in for fish or algae oil.` : ''}</p>
+      <p class="xs dim mt8">${s.need > 0 && k !== 'o3' && k !== 'al' ? `Need: ICMR-NIN 2020, ${esc(bandText(N))}.` : ''} ${n.ul ? `Safe upper limit: ${esc(fmtN(n.ul))} ${esc(NUT[k].unit)} a day${n.scope === 'supp' ? ' from supplements' : ''} (${esc(n.ulBy)}).` : k === 'o3' ? 'No Indian value: 250 mg is the amount most food bodies (FAO/WHO, EFSA) recommend for adults.' : k === 'al' ? `No Indian value in grams (ICMR-NIN asks vegetarians to eat flax, chia, walnuts and greens): ${esc(fmtN(s.need))} g is the US National Academies' adequate intake for your age and sex. The body turns less than a seventh of it into EPA and DHA, so it doesn't stand in for fish or algae oil.` : ''}</p>${srcRows(...(k === 'na' ? ['who', 'nin'] : k === 'o3' || k === 'al' ? ['o3'] : ['nin', 'v-' + k]))}
       <button class="btn block mt16" data-act="closeSheet">Close</button>`);
   };
 

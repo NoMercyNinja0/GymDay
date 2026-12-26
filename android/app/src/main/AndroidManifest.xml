@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 1.44: GymDay's own barcode screen (ScanActivity); asked the first time. Phones without a camera can still install. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Heart rate and calories from the watch, through Health Connect. -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
@@ -29,6 +33,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Optional fingerprint lock. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- 1.51: GymDay listens itself (Speech.java): the phone's speech service hears the words; nothing is recorded or kept. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 1.59: whether the connection is mobile data, before the voice model's one-time download (142 MB); comes with
+         Moonshine's library and is a normal permission (no question). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Android 13 and older: lets the app see whether the Health Connect app is installed -->
     <queries>
@@ -37,10 +47,24 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <!-- 1.51: the phone's speech service, for listening without a pop-up -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- 1.65: the phone's text-to-speech, for Do it for me speaking (apps made for Android 11+ must name it) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- 1.46.1: the camera app, offered in the photo picker (other apps are hidden from apps made for Android 11+) -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
     </queries>
 
     <application
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -76,6 +100,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="gymday" android:host="join" />
             </intent-filter>
+            <!-- 1.57: a link to shared days: gymday://days/CODE opens them -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gymday" android:host="days" />
+            </intent-filter>
             <!-- v1.27: a photo shared from the gallery or another app opens as a meal photo -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
@@ -88,6 +119,12 @@
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
         </activity>
+
+        <!-- 1.44: the barcode screen -->
+        <activity
+            android:name=".ScanActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
         <activity-alias
             android:name="ViewPermissionUsageActivity"
@@ -138,6 +175,14 @@
             </intent-filter>
         </receiver>
 
+        <!-- 1.51: the meal reminder ("Log your first meal" at 2 pm on a day with nothing logged), set again after a restart or an update -->
+        <receiver android:name=".MealCheck" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- v1.25: the Today widget (readiness, calories left, next workout) -->
         <!-- 1.28: Quick Settings tiles: "Meal photo" and "Add food" -->
         <service android:name=".GoTile$Meal" android:exported="true" android:label="@string/tile_meal" android:icon="@drawable/ic_tile_meal"
@@ -174,5 +219,41 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_week_info" />
         </receiver>
+
+        <!-- 1.61: the Week ring, Recovery and Quick log widgets -->
+        <receiver android:name=".RingWidget" android:exported="false" android:label="@string/widget_ring_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ring_info" />
+        </receiver>
+        <receiver android:name=".BodyWidget" android:exported="false" android:label="@string/widget_body_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_body_info" />
+        </receiver>
+        <!-- 1.66: the Week (day by day) and Streak widgets -->
+        <receiver android:name=".BarsWidget" android:exported="false" android:label="@string/widget_bars_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_bars_info" />
+        </receiver>
+        <receiver android:name=".StreakWidget" android:exported="false" android:label="@string/widget_streak_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_streak_info" />
+        </receiver>
+        <receiver android:name=".QuickWidget" android:exported="false" android:label="@string/widget_quick_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_info" />
+        </receiver>
+
+        <!-- 1.59: Moonshine's library brings a screen that asks for the microphone; GymDay asks itself (MainActivity). -->
+        <activity android:name="ai.moonshine.voice.MicrophonePermissionActivity" tools:node="remove" />
     </application>
 </manifest>

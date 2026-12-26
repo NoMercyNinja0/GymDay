@@ -89,7 +89,7 @@
       }
       h += `<div class="card"><h3 class="mb8">Your stretches</h3>${cd.ids.map((id, k) => { const y = BY[id], st = cd.done || k < cd.i ? 'done' : k === cd.i ? 'now' : '';
         return `<div class="list-item cd-row ${st}" data-act="coolGo" data-k="${k}"><img class="thumb" src="${y.img}" alt="" loading="lazy"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${st === 'done' ? '✓ ' : ''}${esc(y.name)}</div><div class="xs muted">${esc(y.parts.join(', '))} · ${y.sides > 1 ? '30 s each side' : '30 s'}</div></div></div>`; }).join('')}
-        <p class="xs dim mt8">Holding each stretch about 30 seconds, tight but not painful, follows the American College of Sports Medicine's advice. It helps you loosen up after training; it doesn't stop soreness.</p></div>`;
+        <p class="xs dim mt8">Hold each stretch about 30 seconds, tight but not painful. It helps you loosen up after training; studies found it changes soreness very little.</p>${srcRows('str')}</div>`;
       return h;
     },
     mount() { if (cd && cd.run && !tick) startTick(); if (S.isAndroid && window.Android && window.Android.keepAwake) window.Android.keepAwake(!!(cd && cd.run) || !!D.active); },
@@ -107,7 +107,7 @@
   ACT.coolAgain = () => { if (!cd) return; Object.assign(cd, { i: 0, side: 0, left: HOLD, run: false, done: false }); A.rerender(); };
 
   // the buttons that open it: in a running workout once something is ticked, and on the "Workout saved" sheet
-  const sessionButton = () => (D.active && D.active.items.some(it => it.sets.some(x => x.done)) ? `<button class="btn block mt12 cd-open" data-act="coolOpen">🧘 Cool-down stretches · ${minsText(pickFor(D.active))}</button>` : '');
+  const sessionButton = () => (D.active && D.active.items.some(it => it.sets.some(x => x.done)) ? `<button class="btn block mt12 cd-open" data-act="coolOpen">${window.N166 && window.N166.on() ? window.N166.ic('stretch', 20, 2) + `<span>Cool-down stretches · ${minsText(pickFor(D.active))}</span>` : `🧘 Cool-down stretches · ${minsText(pickFor(D.active))}`}</button>` : '');
   const sheetButton = s => (s && s.items.some(it => it.sets.some(x => x.done)) ? `<button class="btn block mt12 cd-open" data-act="coolOpen" data-id="${esc(s.id)}">🧘 Cool down: ${pickFor(s).length} stretches, ${minsText(pickFor(s))}</button>` : '');
   // 1.35: stretches for body parts that are sore (the soreness tracker): one for each part, the sorest first, a second when
   // there is room, up to 8; it does not make soreness go away faster, it helps you move more easily

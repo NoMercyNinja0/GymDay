@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="camera" path="camera/" />
+    <!-- 1.62 (B4): the spreadsheet to share; the one before it is deleted when the next one is made -->
+    <cache-path name="exports" path="exports/" />
 </paths>
