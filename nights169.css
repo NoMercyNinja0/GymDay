@@ -1,0 +1,7 @@
+/* GymDay 1.69 · Your nights on Recovery (nights169.js): the graph is ins167.css's and graphs168.css's; here only what this card has besides. */
+html.n166 #view .card.rn-card { margin-bottom: 12px; padding-top: 12px; }
+html.n166 #rcSleep .row > .btn.grow { flex: 1 1 auto; padding-left: 8px; padding-right: 8px; } html.n166:not([data-fs="big"]) #rcSleep .row > .btn.grow { white-space: nowrap; } html.n166[data-fs="big"] #rcSleep .row:has(> .btn.grow) { flex-wrap: wrap; }
+html.n166 .rn-span { flex: none; padding: 0 8px; }
+html.n166 .rn-card .rc-debt, html.n166 .rn-x { margin: 12px 6px 0 10px; font-size: calc(14px * var(--fs)); line-height: 1.45; color: var(--n-second); } html.n166 .rn-x.dim { font-size: calc(13px * var(--fs)); color: var(--n-muted); } html.n166 .rn-card b { color: var(--n-text); }
+html.n166 .rn-none { margin: 26px 10px; text-align: center; font-size: calc(15px * var(--fs)); color: var(--n-second); }
+html.n166 .rn-end { display: flex; justify-content: center; margin: 6px 0 -8px; } html.n166 .rn-end .n-link { display: inline-flex; align-items: center; gap: 4px; }

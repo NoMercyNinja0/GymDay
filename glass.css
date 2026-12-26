@@ -97,9 +97,8 @@ html[data-look="glass"] .nav { background: var(--glass); -webkit-backdrop-filter
 html[data-look="glass"][data-theme="light"] .nav { box-shadow: var(--g-hi), 0 12px 32px rgba(22, 52, 104, .16); border-color: rgba(255, 255, 255, .9); }
 html[data-look="glass"] #navpill, html[data-look="glass"] .nav-btn.on::before { border-radius: 19px; }
 html[data-look="glass"]:not([data-theme="light"]) #navpill { box-shadow: inset 0 0 0 1px rgba(61, 155, 255, .45), 0 0 22px rgba(34, 227, 255, .26); }
-html[data-look="glass"] .sheet { -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px); }
-html[data-look="glass"] .sheet .panel, html[data-look="glass"] .sheet-ghost .panel { background: linear-gradient(180deg, rgba(126, 176, 255, .07), rgba(126, 176, 255, 0) 180px), var(--g-solid); border-radius: 30px 30px 0 0; border-color: var(--hair); }
-html[data-look="glass"][data-theme="light"] .sheet .panel, html[data-look="glass"][data-theme="light"] .sheet-ghost .panel { background: var(--g-solid); }
+html[data-look="glass"] .sheet .panel { background: linear-gradient(180deg, rgba(126, 176, 255, .07), rgba(126, 176, 255, 0) 180px), var(--g-solid); border-radius: 30px 30px 0 0; border-color: var(--hair); }
+html[data-look="glass"][data-theme="light"] .sheet .panel { background: var(--g-solid); }
 html[data-look="glass"] .sheet .handle { width: 48px; height: 5px; border-radius: 3px; }
 html[data-look="glass"] #npad { background: var(--g-solid); border-radius: 26px 26px 0 0; }
 html[data-look="glass"] .nk { border-radius: 16px; }
@@ -133,7 +132,7 @@ html[data-look="glass"]:not([data-theme="light"]) .bar > div, html[data-look="gl
   html[data-look="glass"] .view[class*="vin-"] > *:nth-child(5) { animation-delay: .14s; }
   html[data-look="glass"] .view[class*="vin-"] > *:nth-child(6) { animation-delay: .175s; }
   html[data-look="glass"] .view[class*="vin-"] > *:nth-child(n+7) { animation-delay: .21s; }
-  html[data-look="glass"] .sheet .panel { animation-duration: .3s; animation-timing-function: cubic-bezier(.2, .9, .25, 1.06); }
+  html[data-look="glass"] .sheet .panel { animation-duration: .24s; animation-timing-function: cubic-bezier(.2, .9, .25, 1.04); }
 }
 
 /* pieces that must stay solid although the card colour is see-through in this look */

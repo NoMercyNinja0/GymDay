@@ -75,7 +75,7 @@ html.reveal162::view-transition-new(root) { z-index: 2; }
 @media (prefers-reduced-motion: reduce) { .rc162 { animation: none; } }
 
 /* ---- 19: the people training now: overlapping faces that fan out when tapped ---- */
-.live-line:has(.fstack162) { display: flex; align-items: center; gap: 8px; }
+.live-line:has(.fstack162) { display: flex; align-items: center; gap: 8px; } .live-line .fstack162 { min-width: 44px; margin-right: -10px; box-sizing: border-box; } .live-line .fstack162:has(.av + .av) { margin-right: -4px; }
 .live-line .lt162 { min-width: 0; overflow-wrap: anywhere; }
 .fstack162 { display: inline-flex; flex: none; align-items: center; padding: 8px 4px; margin: -8px -4px; cursor: pointer; }
 .fstack162 .av { position: relative; width: 28px; height: 28px; box-sizing: border-box; border: 2px solid var(--bg); font-size: calc(12px * var(--fs)); transition: margin-left .3s cubic-bezier(.3, 1.3, .5, 1); }
@@ -146,7 +146,7 @@ html[data-look="glass"] .kc-sk { background: var(--g-solid); }
 .kc-stack-n { position: absolute; z-index: 6; top: -11px; left: -7px; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-size: calc(13px * var(--fs)); font-weight: 800; display: flex; align-items: center; justify-content: center; }
 
 /* =====================================================================================================
-   24 (1.62; 1.63: the Pill is the only bottom bar, the owner's choice of 20 Dec). html[data-bar="pill"] is always set (look.js). Code: motion.js.
+   24 (1.62; 1.63: the Pill is the only bottom bar). html[data-bar="pill"] is always set (look.js). Code: motion.js.
    ===================================================================================================== */
 
 /* ---- Name Pill: only the open tab shows its name, in a pill that slides and widens; the others are icons ---- */

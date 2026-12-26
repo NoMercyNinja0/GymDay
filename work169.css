@@ -1,0 +1,100 @@
+/* GymDay 1.69 · the workout page, slimmer (work169.js). It comes after work166.css; every rule needs html.s169, which the script sets. */
+
+/* ---------- the top: one row and a thin line ---------- */
+html.s169 #view .s9-top { padding: 4px 16px 0; padding-top: calc(4px + var(--sat, 0px)); margin-bottom: 10px; border-bottom: 0; box-shadow: 0 1px 0 var(--n-line); }
+html.s169 #view .s9-top .session-bar { gap: 2px; min-height: 52px; margin: 0 -10px 0 -12px; }
+html.s169 #view .s9-top .back { background: transparent; border: 0; box-shadow: none; } html.s169 #view .s9-top .back:active { background: var(--n-raised); }
+html.s169 #view .s9-top .sb-name { font-size: calc(16px * var(--fs)); font-weight: 600; line-height: 1.28; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.s169 #view .s9-top .sb-name.s9-ln { font-size: calc(14px * var(--fs)); line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.s9-sub { font-size: calc(13px * var(--fs)); font-weight: 500; line-height: 1.32; color: var(--n-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .s9-off { color: var(--n-warn); font-weight: 600; }
+html.s169 #view .s9-time { flex: none; width: auto; min-width: 0; height: 44px; min-height: 44px; padding: 0 2px; border: 0; background: transparent; box-shadow: none; font: inherit; color: var(--n-text); display: flex; align-items: center; }
+.s9-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px 0 9px; border-radius: 17px; background: var(--n-raised); } .s9-pill .n-ic { color: var(--n-second); } .s9-time:active .s9-pill { background: var(--n-sel); }
+html.s169 #view .s9-time #elapsed { font-size: calc(15px * var(--fs)); font-weight: 600; line-height: 1.3; letter-spacing: 0; color: inherit; font-variant-numeric: tabular-nums; } html.s169 #view .s9-time.off, .s9-time.off .s9-pill .n-ic { color: var(--n-warn); }
+html.s169 #view .s9-top .micbtn { width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--n-live); }
+html.s169 #view .s9-top .nfinish { flex: none; padding: 0 10px 0 8px; font-size: calc(15px * var(--fs)); background: transparent; }
+.s9-line { padding-bottom: 0; } html.s169 #view .s9-line .n-segs i { height: 3px; border-radius: 3px; }
+html.s169 #view .s9-top .nstrip { margin: 0 -10px; gap: 0; min-height: 48px; padding-bottom: 4px; } html.s169 #view .s9-top .nstrip .n-ib { background: transparent; color: var(--n-second); } html.s169 #view .s9-top .nst-t { margin-bottom: 5px; text-align: center; } html.s169 #view .s9-top .nst-mid .n-segs i { height: 4px; }
+.s9-keep { margin: 0 2px 8px; } html.s169 #view .ex-tip { margin: 0 2px 6px; min-height: 40px; align-items: center; }
+
+/* ---------- an exercise ---------- */
+html.s169[data-look] #view .s9-ex { margin: 0 -4px 8px; border-radius: 20px; }
+html.s169 #view .s9-ex > .head { padding: 10px 12px; gap: 11px; align-items: center; }
+html.s169 #view .s9-ex.open > .head { padding-bottom: 8px; } html.s169 #view .s9-ex.open > .head > .th, html.s169 #view .s9-ex.open > .head > .nx-more { align-self: flex-start; }
+html.s169 #view .s9-ex .th .thumb, html.s169 #view .s9-ex .th .thumb-ph { width: 46px; height: 46px; border-radius: 13px; }
+html.s169 #view .s9-ex .no { display: none; } body.ex-fold #view .s9-ex .no { display: block; line-height: 22px; text-align: center; }
+html.s169 #view .s9-ex .head .name { font-size: calc(16px * var(--fs)); line-height: 1.3; } html.s169 #view .s9-ex .head .meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; margin: 0; font-size: calc(13px * var(--fs)); line-height: 1.4; }
+html.s169 #view .s9-ex:not(.running) .head .meta { display: block; } .s9-pz { display: inline-block; max-width: 100%; margin-right: 6px; }
+html.s169 #view .s9-ex .nrun { font-size: calc(14px * var(--fs)); gap: 6px; } html.s169 #view .s9-ex .nrun-m { min-width: 0; }
+html.s169 #view .s9-ex .sore-ex { margin-top: 1px; line-height: 1.4; } html.s169 #view .s9-ex .setup-ln { margin-top: 2px; }
+html.s169 #view .s9-ex .nx-more { background: transparent; color: var(--n-second); margin: 1px -10px 0 -4px; } html.s169 #view .s9-ex .nx-see { background: transparent; margin-right: -6px; }
+.s9-tk { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--n-good); background: color-mix(in srgb, var(--n-good) 18%, transparent); }
+html.s169 #view .s9-ex .n-go { width: 44px; height: 44px; margin-right: -6px; background: transparent; color: var(--n-second); position: relative; box-shadow: none; }
+html.s169 #view .s9-ex .n-go.on { color: var(--n-ink); } html.s169 #view .s9-ex .n-go.on::before { content: ''; position: absolute; inset: 2px; border-radius: 50%; background: var(--n-primary); } html.s169 #view .s9-ex .n-go .n-ic { position: relative; }
+html.s169 #view .s9-ex .nx-line { margin: 0 12px 6px; min-height: 44px; }
+
+/* the target, the cue and the other lines: plain, no box */
+html.s169 #view .s9-ex .ntgt { margin: 0 6px 4px; padding: 0 0 0 8px; min-height: 44px; gap: 8px; background: transparent; border-radius: 12px; } html.s169 #view .s9-ex .ntgt .use { padding: 12px 8px; } html.s169 #view .s9-ex .ntgt .muted { font-size: calc(13px * var(--fs)); }
+html.s169 #view .s9-ex .pl-line { margin: 0 6px 4px; padding: 6px 8px; background: transparent; border-radius: 12px; } html.s169 #view .s9-ex .pl-cue { font-size: calc(16px * var(--fs)); line-height: 1.3; min-height: 44px; } html.s169 #view .s9-ex .pl-cue b { font-weight: 600; }
+
+/* ---------- the sets: one line each ---------- */
+html.s169 #view .s9-ex .sets.ns { padding: 0 6px; margin: 0; }
+html.s169 #view .s9-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px; min-height: 44px; margin: 0; padding: 0; border-radius: 14px; }
+html.s169 #view .s9-row > .ok { width: 44px; height: 44px; } html.s169 #view .s9-row.later > .ok::before { width: 23px; height: 23px; border-width: 2px; } html.s169 #view .s9-row.done > .ok::before { width: 26px; height: 26px; } html.s169 #view .s9-row.done > .ok .tick162 { width: 17px; height: 17px; }
+html.s169 #view .s9-row > button.n { min-height: 44px; height: auto; padding: 4px 8px 4px 2px; gap: 8px; }
+.s9-l { flex: none; width: 4.7em; font-size: calc(14px * var(--fs)); line-height: 1.35; font-weight: 500; color: var(--n-muted); } .s9-row.k-w .s9-l { color: var(--n-warn); } .s9-row.k-d .s9-l, .s9-row.k-f .s9-l { color: var(--n-link); }
+.s9-v { flex: 0 1 auto; min-width: 0; font-size: calc(16px * var(--fs)); line-height: 1.3; font-weight: 600; color: var(--n-text); overflow-wrap: anywhere; } .s9-row.later .s9-v { color: var(--n-second); }
+.s9-x { flex: 1 1 0; min-width: 0; text-align: right; font-size: calc(13px * var(--fs)); line-height: 1.3; font-weight: 500; color: var(--n-muted); }
+
+/* the set in hand: one slim card */
+html.s169 #view .s9-ex .sets .nset.cur.s9-cur { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; margin: 2px 0 4px; padding: 0 8px 8px; border-radius: 18px; background: var(--n-raised); }
+html.s169 #view .s9-cur > button.n.ns-t { grid-column: 1; grid-row: 1; justify-self: start; min-height: 44px; padding: 0 0 0 4px; gap: 3px; font-size: calc(15px * var(--fs)); white-space: nowrap; }
+html.s169 #view .s9-cur > .pv, html.s169 #view .s9-cur > .pv0 { grid-column: 2 / -1; grid-row: 1; justify-self: end; min-height: 44px; margin-right: 4px; font-size: calc(13px * var(--fs)); } html.s169 #view .s9-cur.mic > .pv { margin-right: 46px; }
+html.s169 #view .s9-cur > .micbtn { grid-column: 3; grid-row: 1; justify-self: end; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 14px; background: transparent; box-shadow: none; color: var(--n-live); } html.s169 #view .s9-cur > .micbtn svg { width: 22px; height: 22px; }
+html.s169 #view .s9-cur > .ns-un { grid-column: 2 / -1; grid-row: 1; justify-self: end; min-height: 44px; margin: 0; padding: 0 8px; background: transparent; color: var(--n-link); }
+.s9-sts { grid-column: 1 / 3; grid-row: 2; display: flex; gap: 8px; min-width: 0; } .s9-cur.two > .s9-sts, .s9-cur.st > .s9-sts { grid-column: 1 / -1; }
+.s9-st { flex: 1 1 0; min-width: 0; display: flex; align-items: stretch; min-height: 48px; border-radius: 15px; background: var(--n-card); }
+html.s169 #view .s9-cur .stb { flex: none; width: 48px; height: auto; min-height: 48px; border-radius: 15px; background: transparent; color: var(--n-text); } html.s169 #view .s9-cur .stb:active { background: var(--n-sel); } html.s169 #view .s9-cur.two .stb { width: 44px; }
+html.s169 #view .s9-cur .ns-box { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; justify-content: center; align-content: center; gap: 4px; border-radius: 12px; padding: 0; cursor: text; } html.s169 #view .s9-cur .ns-box:focus-within { box-shadow: inset 0 0 0 2px var(--n-live); }
+html.s169 #view .s9-cur .ns-box .input.num { flex: none; min-width: 1ch; max-width: 100%; height: 48px; min-height: 48px; padding: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--n-text); opacity: 1; font-size: calc(24px * var(--fsl)); font-weight: 700; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; } html.s169 #view .s9-cur .ns-box.s9-long .input.num { font-size: calc(21px * var(--fsl)); } html.s169 #view .s9-cur .ns-box .input.num:is(:focus, :focus-visible) { outline: 0; box-shadow: none; }
+html.s169 #view .s9-cur .ns-u, .s9-sg { position: static; transform: none; flex: none; font-size: calc(13px * var(--fs)); font-weight: 500; line-height: 1.2; color: var(--n-muted); } .s9-sg { font-size: calc(18px * var(--fsl)); font-weight: 600; color: var(--n-second); }
+/* two numbers (reps on, or cardio), or a long unit ("kg each"): the unit stands under its number; with two numbers Done has its own row */
+html.s169 #view .s9-st.stk .ns-box { position: relative; gap: 1px; } html.s169 #view .s9-st.stk .ns-box .input.num { height: 52px; min-height: 52px; padding-bottom: 17px; font-size: calc(21px * var(--fsl)); } html.s169 #view .s9-st.stk .ns-box.s9-long .input.num { font-size: calc(18px * var(--fsl)); }
+html.s169 #view .s9-st.stk .ns-u { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: calc(12px * min(var(--fs), 1.15)); pointer-events: none; } html.s169 #view .s9-st.stk .s9-sg { font-size: calc(16px * var(--fsl)); }
+html.s169 #view .s9-cur > .btn:not(.micbtn) { grid-column: 3; grid-row: 2; min-height: 48px; height: auto; width: auto; margin: 0; padding: 0 17px 0 13px; gap: 6px; border-radius: 15px; font-size: calc(16px * var(--fs)); display: flex; flex-direction: row; align-items: center; justify-content: center; box-shadow: none; }
+html.s169 #view .s9-cur.two > .btn:not(.micbtn), html.s169 #view .s9-cur.st > .btn:not(.micbtn) { grid-column: 1 / -1; grid-row: 3; margin-top: 8px; min-height: 46px; }
+
+/* "How hard was it?" and the next set (Trainer mode) */
+html.s169 #view .s9-ex .eff { padding: 2px 2px 2px 8px; gap: 0; justify-content: space-between; } html.s169 #view .s9-ex .eff > .xs { flex: 1 1 100%; font-size: calc(13px * var(--fs)); font-weight: 500; color: var(--n-second); }
+html.s169 #view .s9-ex .eff .chip { flex: 0 1 auto; min-height: 44px; min-width: 44px; padding: 0 7px; margin-left: -7px; border: 0; background: transparent; box-shadow: none; color: var(--n-link); font-size: calc(14px * var(--fs)); font-weight: 600; white-space: nowrap; } html.s169 #view .s9-ex .eff .chip:last-child { margin-right: -1px; } html.s169 #view .s9-ex .eff .chip.on { color: var(--n-good); }
+html.s169 #view .s9-ex .nxt { margin: 0 0 4px; padding: 4px 4px 4px 10px; background: transparent; border-radius: 12px; } html.s169 #view .s9-ex .nxt .grow { position: relative; } html.s169 #view .s9-ex .nxt .grow::after { content: ''; position: absolute; inset: calc((100% - 44px) / 2) 0; }
+
+/* ---------- under the sets, and the end of the page ---------- */
+html.s169 #view .s9-act { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding: 0 4px 4px; } html.s169 #view .s9-act .n-link, html.s169 #view .s9-end .n-link { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; font-size: calc(14px * var(--fs)); text-align: left; }
+.s9-end { display: flex; flex-direction: column; align-items: center; margin-top: 2px; } html.s169 #view .s9-end .nadd { margin: 0; font-size: calc(15px * var(--fs)); }
+html.s169 #view .s9-end .cd-open { width: auto; min-height: 44px; margin: 0; padding: 0 10px; background: transparent; border: 0; box-shadow: none; color: var(--n-link); font-size: calc(15px * var(--fs)); font-weight: 600; } html.s169 #view .s9-end .ndisc { color: var(--n-bad); }
+html.s169 #view .nfin { min-height: 50px; margin: 2px -4px 6px; width: calc(100% + 8px); border-radius: 16px; box-shadow: none; }
+.s9-info { margin: -4px 2px 8px; } .s9-menu .n-row { min-height: 54px; padding: 6px 2px; }
+
+/* ---------- Focus: one exercise, with the same slim set ---------- */
+html.s169 #view.focus-mode .s9-ex.fx > .head { padding: 12px; gap: 12px; } html.s169 #view.focus-mode .s9-ex.fx .th .thumb, html.s169 #view.focus-mode .s9-ex.fx .th .thumb-ph { width: 60px; height: 60px; border-radius: 15px; } html.s169 #view.focus-mode .s9-ex.fx .head .name { font-size: calc(17px * var(--fsl)); line-height: 1.27; }
+html.s169 #view .nfoot { margin: 0 -4px 10px; } html.s169[data-look] #view .nfoot .card.nfx { border-radius: 20px; } html.s169 #view .nfoot .n-main { min-height: 50px; border-radius: 16px; box-shadow: none; }
+html.s169 #view.focus-mode .s9-ex.fx .sets .s9-row { margin: 0; padding: 0; grid-template-columns: 44px minmax(0, 1fr); gap: 4px; }
+
+/* ---------- a saved workout, opened to be changed ---------- */
+html.s169 #view .s9-etop { gap: 4px; align-items: center; margin: 0 -4px 4px -8px; padding: 6px 0; min-height: 56px; flex-wrap: nowrap; } html.s169 #view .s9-etop > .grow { padding: 0; min-width: 0; } html.s169 #view .s9-etop :is(.back, .tool) { background: transparent; border: 0; box-shadow: none; }
+html.s169 #view .s9-etop h1 { font-size: calc(20px * var(--fsl)); line-height: 1.22; font-weight: 700; letter-spacing: -.2px; } html.s169 #view .s9-etop .sub { margin-top: 1px; font-size: calc(13px * var(--fs)); line-height: 1.38; } html.s169 #view .s9-edone { padding: 0 10px; font-size: calc(15px * var(--fs)); }
+html.s169[data-look] #view .card.s9-det { padding: 0 14px; margin: 0 -4px 8px; border-radius: 20px; } html.s169 #view .s9-sum { padding: 8px 0; min-height: 60px; } .s9-pen { flex: none; width: 24px; display: inline-flex; justify-content: center; color: var(--n-link); }
+.s9-det.open .s9-pen .n-ic { transform: rotate(180deg); } .s9-flds { padding: 2px 0 14px; } .s9-flds > .row { gap: 10px; flex-wrap: nowrap; } .s9-flds > .row > .grow { min-width: 0; } .s9-hint { margin: 2px 2px 8px; } .s9-wn { color: var(--n-warn); }
+html.s169 #view .s9-ed .nx-see { color: var(--n-second); }
+
+/* ---------- large text and very small phones ---------- */
+html.s169[data-fs="big"] #view .s9-cur:not(.two) > .s9-sts { grid-column: 1 / -1; } html.s169[data-fs="big"] #view .s9-cur:not(.two) > .btn:not(.micbtn) { grid-column: 1 / -1; grid-row: 3; margin-top: 8px; }
+html.s169[data-fs="big"] #view .s9-cur > button.n.ns-t { white-space: normal; } html.s169[data-fs="big"] #view .s9-pill { padding: 0 9px 0 6px; gap: 4px; } html.s169[data-fs="big"] #view .s9-top .nfinish { padding: 0 8px 0 5px; }
+html.s169[data-fs="big"] #view .s9-top .sb-name { font-size: calc(14px * var(--fs)); line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } html.s169[data-fs="big"] .s9-dw { display: none; }
+@media (max-width: 345px) { html.s169 #view .s9-ex .sets .nset.cur.s9-cur { padding: 0 6px 6px; } html.s169 #view .s9-sts { gap: 6px; } html.s169 #view .s9-cur .stb, html.s169 #view .s9-cur.two .stb { width: 44px; } html.s169 #view .s9-cur > .btn:not(.micbtn) { padding: 0 13px 0 10px; }
+  html.s169 #view .s9-st.stk .ns-box .input.num { font-size: calc(20px * min(var(--fsl), 1)); } html.s169 #view .s9-st.stk .ns-box.s9-long .input.num { font-size: calc(16px * min(var(--fsl), 1)); } }
+html.s169 #view .sx { scroll-margin-top: calc(68px + var(--sat, 0px)); }
+html.s169 #view .npause { margin-left: -4px; margin-right: -4px; } html.s169 #view .npause .btn { box-shadow: none; }
+
+/* ---------- the number pad (setx.js): its small keys are 44 px too ---------- */
+html.n166 #npad .nk.np-x, html.n166 #npad .np-chip { height: 44px; } html.n166 #npad .np-chip { border-radius: 22px; }

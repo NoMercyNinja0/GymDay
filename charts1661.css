@@ -1,0 +1,190 @@
+/* GymDay 1.66.1 · the clean charts (html.n166).
+   One quiet way to draw every chart: a 2 px line in one colour, dots of 9 px with a ring of the card's colour, hairline grid, a dashed
+   line only for a target, zones as soft washes with nothing written in them, and their ranges under the chart beside their marks.
+   The safe zone has a green wash and the danger zone a red one; the zone between them ("needs improvement") is left plain: amber
+   over the dark card turns to a grey slab, and two washes with a plain band between read more calmly than three stripes.
+   Status colours (good, needs improvement, bad) are kept for what they mean and always come with a mark. Text keeps the text colours.
+   The four colours of a dot (the line's own, good, needs improvement, bad) were checked on the card's colour in each theme, every pair
+   against every other: 3:1 or more against the card, and far enough apart for readers who do not see red and green apart (the
+   pink the app uses for "bad" elsewhere is as light as its green, and the two looked alike to them: a dot's red is deeper). */
+html.n166 {
+  --ch-line: #3D9BFF; --ch-good: #3DDC97; --ch-warn: #FFB938; --ch-bad: #FF5C6C; --ch-grid: rgba(169, 184, 212, .13); --ch-ref: rgba(169, 184, 212, .8);
+  --ch-good-t: #3DDC97; --ch-warn-t: #FFB938; --ch-bad-t: #FF5C6C;          /* a mark beside words: on the dark card the dots' own colours */
+  --ch-ws: rgba(61, 220, 151, .085); --ch-ww: transparent; --ch-wd: rgba(255, 92, 108, .10); --ch-off: #1A2540; --ch-soft: rgba(61, 155, 255, .42);
+}
+html.n166[data-theme="light"] {
+  --ch-line: #1565E0; --ch-good: #1DA578; --ch-warn: #CC8100; --ch-bad: #CC3338; --ch-grid: rgba(59, 74, 102, .14); --ch-ref: rgba(59, 74, 102, .75);
+  --ch-good-t: #0B7A4B; --ch-warn-t: #8A5A00; --ch-bad-t: #B4233A;          /* on white a small mark needs a deeper tone to be read (4.5:1) */
+  --ch-ws: rgba(29, 165, 120, .10); --ch-ww: transparent; --ch-wd: rgba(204, 51, 56, .08); --ch-off: #E6ECF6; --ch-soft: rgba(21, 101, 224, .32);
+}
+
+/* ---------- the lane charts: Insights, a day's week, Your nights, Today's last 7 days ---------- */
+html.n166 .di-svg.c2 .di-zn { opacity: 1; stroke: none; }
+html.n166 .di-svg.c2 .di-zn-s { fill: var(--ch-ws); } html.n166 .di-svg.c2 .di-zn-w { fill: var(--ch-ww); } html.n166 .di-svg.c2 .di-zn-d { fill: var(--ch-wd); }
+html.n166 .di-svg.c2 .di-grid { stroke: var(--ch-grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
+html.n166 .di-svg.c2 .di-goal { stroke: var(--ch-ref); stroke-width: var(--gw); opacity: 1; }
+html.n166 .di-svg.c2 .di-ln { stroke: var(--ch-line); stroke-width: var(--lw); }
+html.n166 .di-svg.c2 .di-dt { fill: var(--ch-line); stroke: var(--n-card); stroke-width: calc(var(--rg) * 2); paint-order: stroke; }
+html.n166 .di-svg.c2 .di-dt.sz { fill: var(--ch-good); } html.n166 .di-svg.c2 .di-dt.wz { fill: var(--ch-warn); } html.n166 .di-svg.c2 .di-dt.dz { fill: var(--ch-bad); }
+html.n166 .di-svg.c2 .di-none { fill: var(--n-muted); opacity: .4; }
+html.n166 .di-svg.c2 .di-sel { fill: var(--n-text); opacity: .055; }
+html.n166 .di-plot.c2 .di-y span { font-size: calc(12px * var(--fs)); color: var(--n-muted); font-weight: 500; }
+html.n166 .di-ax { fill: var(--n-muted); font-weight: 500; }
+html.n166 .di-ax.on { fill: var(--n-live); font-weight: 700; }
+
+/* the ranges of a chart's zones under it, and the zones' names once on a card */
+html.n166 .di-zleg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; padding-left: calc(42px * var(--fs)); font-size: calc(12px * var(--fs)); line-height: 1.35; color: var(--n-second); }
+html.n166 .rc-big .di-zleg { padding-left: calc(44px * var(--fs)); }
+html.n166 .di-zc { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+html.n166 .di-zc i { flex: none; width: 1.15em; text-align: center; font-style: normal; font-weight: 800; align-self: center; line-height: 1; }
+html.n166 .di-zc b { font-weight: 600; color: var(--n-text); }
+html.n166 .di-zc-s i { color: var(--ch-good-t); } html.n166 .di-zc-w i { color: var(--ch-warn-t); } html.n166 .di-zc-d i { color: var(--ch-bad-t); }
+html.n166 .di-zc .ei { width: 1.1em; height: 1.1em; }
+html.n166 .di-zleg.nm { flex-direction: column; gap: 3px; }
+html.n166 .di-zleg.nm .di-zc { white-space: normal; }
+html.n166 .di-zleg.di-zkey { padding-left: 0; margin: 2px 0 12px; gap: 4px 16px; }
+html.n166 .di-zkey .di-zc { color: var(--n-second); }
+
+/* Insights: a lane's name and the picked day's number on one line, the rest under it */
+html.n166 .di-lane.c2 + .di-lane.c2 { margin-top: 16px; padding-top: 14px; }
+html.n166 .di-lh2 { display: flex; align-items: baseline; gap: 10px; }
+html.n166 .di-lh2 .di-go { flex: 1; min-width: 0; padding: 0; margin: 0; font-size: calc(15px * var(--fs)); font-weight: 600; color: var(--n-text); }
+html.n166 .di-vz { flex: none; display: inline-flex; align-items: baseline; gap: 6px; }
+html.n166 .di-lh2 .di-v { font-size: calc(15px * var(--fs)); font-weight: 700; }
+html.n166 .di-ls2 { margin: 2px 0 8px; font-size: calc(12.5px * var(--fs)); line-height: 1.4; color: var(--n-muted); }
+
+/* Recovery: Your nights */
+html.n166 .rc-tr.c2 { margin-top: 20px; }
+html.n166 .rc-trh2 { display: flex; align-items: baseline; gap: 10px; min-height: calc(22px * var(--fs)); }
+html.n166 .rc-trh2 > b { font-size: calc(15px * var(--fs)); font-weight: 600; }
+html.n166 .rc-trh2 .rc-read { flex: none; max-width: 68%; font-size: calc(13.5px * var(--fs)); color: var(--n-second); }
+html.n166 .rc-trh2 .rc-read.on b { color: var(--n-text); font-size: calc(15px * var(--fs)); }
+html.n166 .rc-sub { margin-top: 1px; font-size: calc(12.5px * var(--fs)); color: var(--n-muted); }
+html.n166 .rc-tr.c2 .di-plot { margin-top: 10px; }
+
+/* ---------- the Year page: the year as small months, and the workouts of each month ---------- */
+html.n166 .cy-h { display: flex; align-items: flex-start; gap: 10px; }
+html.n166 .cy-h h3 { margin: 0; }
+html.n166 .cy-sub { margin-top: 2px; font-size: calc(13px * var(--fs)); color: var(--n-muted); }
+html.n166 .cy-sw { flex: none; gap: 6px; }
+html.n166 .cy-g { display: grid; gap: 14px 16px; margin-top: 14px; }
+html.n166 .cy-c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 30px; max-width: 340px; } html.n166 .cy-c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } html.n166 .cy-c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 12px; }
+html.n166 .cy-m { display: block; min-width: 0; min-height: 44px; padding: 0; background: none; border: 0; border-radius: 10px; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+html.n166 .cy-m:active { opacity: .7; }
+html.n166 .cy-m:focus-visible { outline: 2px solid var(--n-live); outline-offset: 4px; }
+html.n166 .cy-mn { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; margin-bottom: 5px; font-size: calc(13px * var(--fs)); line-height: 1.2; }
+html.n166 .cy-mn b { font-weight: 600; color: var(--n-second); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html.n166 .cy-mn span { color: var(--n-muted); font-variant-numeric: tabular-nums; }
+html.n166 .cy-m svg { display: block; width: 100%; height: auto; overflow: visible; }
+html.n166 .cy-0 { fill: var(--ch-off); }
+html.n166 .cy-f { fill: none; stroke: var(--ch-off); stroke-width: .9; }
+html.n166 .cy-on { fill: var(--n-live); }
+html.n166 .cy-food .cy-on { fill: var(--ch-good); }
+html.n166 .cy-now { stroke: var(--n-text); stroke-width: 1.1; }
+html.n166 .cy-say { margin: 14px 0 0; color: var(--n-second); }
+html.n166 .cy-say b { color: var(--n-text); }
+
+html.n166 .ybars { gap: 0; height: 140px; margin-top: 14px; }
+html.n166 .yb { gap: 5px; }
+html.n166 .yb i { width: calc(100% - 8px); max-width: 24px; border: 0; border-radius: 4px 4px 0 0; background: var(--ch-soft); box-shadow: none; }
+html.n166 .yb.best i { background: var(--n-live); box-shadow: none; }
+html.n166 .yb i[style*="height:2%"] { height: 0 !important; }
+html.n166 .yb .n { height: auto; min-height: calc(15px * var(--fs)); font-weight: 600; color: var(--n-muted); font-variant-numeric: tabular-nums; }
+html.n166 .yb.best .n { color: var(--n-text); }
+html.n166 .yb .m { width: 100%; padding-top: 5px; border-top: 1px solid var(--n-line); text-align: center; color: var(--n-muted); }
+
+/* reading a clean chart by finger: the day's own dot keeps its colour inside a ring, on a solid hairline */
+html.n166 .di-svg.c2 .scrub-l { stroke: var(--n-second); stroke-width: 1; stroke-dasharray: none; vector-effect: non-scaling-stroke; opacity: .55; }
+html.n166 .di-svg.c2 .scrub-d { fill: none; stroke: var(--n-text); stroke-width: var(--gw); }
+
+/* the days under a clean chart (their size is set where they are drawn, to come out at the text's size on every phone) */
+html.n166 .di-axis.c2 { margin-top: 1px; overflow: visible; }          /* the last date of 30 days stands at the chart's very edge: whole, not cut */
+html.n166 .di-ax.c2 { fill: var(--n-muted); font-weight: 500; }
+html.n166 .di-ax.c2.on { fill: var(--n-live); font-weight: 700; }
+
+/* ---------- the rows with a bar (Recovery's parts, Muscles): on a small phone with large text a row's name, its note and its number
+   did not fit on one line and the name broke into three: now the note and the number go to a line of their own, at the right ---------- */
+html.n166 #view .mrow > .row { flex-wrap: wrap; gap: 2px 8px; }
+html.n166 #view .mrow > .row > .nm.grow { flex: 1 1 auto; min-width: 0; }
+html.n166 #view .mrow > .row > .nm.grow + .xs { margin-left: auto; }
+
+/* ---------- also 1.66.1: a word that is a button inside a sentence of small print ("…add your supplements: Supplements") was
+   42.9 px high to the finger: 1 px more above and below (seen on the Vitamins page on a day with nothing logged) ---------- */
+html.n166 span[role="button"]:not(.row) { padding: 13px 2px; margin: -13px -2px; }
+
+/* ---------- Insights: the button that opens the other charts, and folds them again ---------- */
+html.n166 .di-morebtn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; margin-top: 18px; padding: 10px 14px 10px 16px; border: 0; border-radius: 16px; background: var(--n-raised); color: var(--n-text); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+html.n166 .di-morebtn:active { background: var(--n-sel); }
+html.n166 .di-morebtn:focus-visible { outline: 2px solid var(--n-live); outline-offset: 2px; }
+html.n166 .di-morebtn b { display: block; font-size: calc(15px * var(--fs)); font-weight: 600; }
+html.n166 .di-mbs { display: block; margin-top: 2px; font-size: calc(12.5px * var(--fs)); line-height: 1.35; color: var(--n-muted); }
+html.n166 .di-morebtn .n-ic { flex: none; color: var(--n-second); transition: transform .18s ease; }
+html.n166 .di-morebtn[aria-expanded="true"] .n-ic { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { html.n166 .di-morebtn .n-ic { transition: none; } }
+
+/* ======================================================================================================================
+   One colour rule for every bar and ring.
+     blue   getting there (and a plain amount that is neither good nor bad)
+     green  reached, or inside its range
+     amber  a warning: short of what is needed, or over a limit
+     red    only where it is serious (the danger zone, a muscle that needs rest)
+   They are the four colours of a chart's dots, checked pair against pair in each theme. Parts of a whole (sleep stages, meals,
+   push against pull) keep colours of their own: they are names, not marks. html.mr is set in nav166.js; window.__ch1664 = false
+   leaves every bar as it was. Where a bar's colour depends on its number the page gives it m-go, m-ok, m-warn or m-bad.
+   ====================================================================================================================== */
+html.n166.mr {
+  --m-go: var(--ch-line); --m-ok: var(--ch-good); --m-warn: var(--ch-warn); --m-bad: var(--ch-bad);
+  --rc-g: var(--ch-good); --rc-b: var(--ch-line); --rc-y: var(--ch-warn); --rc-r: var(--ch-bad);          /* Recovery's bars, its body picture and its key */
+  --ws-amber: var(--ch-warn); --ws-orange: var(--ch-warn); --ws-orange-t: var(--ws-amber-t);              /* Try a week: too few and too many are both a warning */
+}
+/* the body picture's "recovering" (a shaded yellow) leans to the same amber as its key and the bars */
+html.n166.mr { --bg-ya: #FFCB5C; --bg-yb: #E0961A; }
+html.n166.mr[data-theme="light"] { --bg-ya: #F2B440; --bg-yb: #C98200; }
+/* the new pages' rings and bars */
+html.n166.mr .n-ra.t-live, html.n166.mr .n-ra.t-blue { stroke: var(--m-go); }
+html.n166.mr .n-ra.t-good { stroke: var(--m-ok); } html.n166.mr .n-ra.t-warn { stroke: var(--m-warn); } html.n166.mr .n-ra.t-bad { stroke: var(--m-bad); }
+html.n166.mr .n-bar i, html.n166.mr .n-bar i.t-blue { background: var(--m-go); }
+html.n166.mr .n-bar i.t-good { background: var(--m-ok); } html.n166.mr .n-bar i.t-warn { background: var(--m-warn); } html.n166.mr .n-bar i.t-bad { background: var(--m-bad); }
+html.n166.mr .n-segs i.r, html.n166.mr .n-segs i.c:not(.d) { background: var(--m-go); } html.n166.mr .n-segs i.d { background: var(--m-ok); }
+/* the glass on Food: blue, green when the day is within a tenth of its target, amber over that */
+html.n166.mr .nf-liq { background: color-mix(in srgb, var(--m-go) 8%, transparent); }
+html.n166.mr .nf-liq i { background: linear-gradient(180deg, color-mix(in srgb, var(--m-go) 50%, transparent), color-mix(in srgb, var(--m-go) 36%, transparent)); }
+html.n166.mr .nf-liq i::before, html.n166.mr .nf-liq i::after { background: color-mix(in srgb, var(--m-go) 50%, transparent); }
+html.n166.mr .nf-liq.full i { background: linear-gradient(180deg, color-mix(in srgb, var(--m-ok) 46%, transparent), color-mix(in srgb, var(--m-ok) 32%, transparent)); }
+html.n166.mr .nf-liq.full i::before, html.n166.mr .nf-liq.full i::after { background: color-mix(in srgb, var(--m-ok) 46%, transparent); }
+html.n166.mr .nf-liq.over i { background: linear-gradient(180deg, color-mix(in srgb, var(--m-warn) 46%, transparent), color-mix(in srgb, var(--m-warn) 32%, transparent)); }
+html.n166.mr .nf-liq.over i::before, html.n166.mr .nf-liq.over i::after { background: color-mix(in srgb, var(--m-warn) 46%, transparent); }
+/* every other bar that had the cyan-to-blue gradient: one blue (:where keeps these as weak as the rules they replace, so a bar
+   with a state of its own, like Recovery's, keeps it) */
+:where(html.n166.mr) .bar > div, :where(html.n166.mr) .meter > div, :where(html.n166.mr) .kc-sbar i, :where(html.n166.mr) .rd-bar i, :where(html.n166.mr) .session-prog > div { background: var(--m-go); }
+html.n166.mr .board-row.me .bar > div { background: var(--m-go); }
+html.n166.mr .meter > div[style="width:100%"], html.n166.mr .meter > div[style*="var(--green)"], html.n166.mr .session-prog > div[style="width:100%"] { background: var(--m-ok) !important; }
+/* a day's page: sleep against the need, the three food bars, steps against your usual, the parts of readiness */
+html.n166.mr .di-hb.di-sl > div, html.n166.mr .di-hb.di-p > div, html.n166.mr .di-hb.di-c > div, html.n166.mr .di-hb.di-f > div, html.n166.mr .di-hb.di-steps > div, html.n166.mr .di-hb.di-part > div { background: var(--m-go); }
+html.n166.mr .di-hb.m-ok > div, html.n166.mr .rd-bar i.m-ok { background: var(--m-ok); }
+html.n166.mr .di-hb.m-warn > div, html.n166.mr .rd-bar i.m-warn { background: var(--m-warn); }
+html.n166.mr .di-hb.m-bad > div, html.n166.mr .rd-bar i.m-bad { background: var(--m-bad); }
+/* the older rings (a day's page, the Readiness sheet): one colour, no gradient */
+html.n166.mr .tring .tr-a, html.n166.mr .tring .tr-b { stop-color: var(--m-go); }
+html.n166.mr .tring.m-ok .tr-a, html.n166.mr .tring.m-ok .tr-b { stop-color: var(--m-ok); }
+html.n166.mr .tring.m-warn .tr-a, html.n166.mr .tring.m-warn .tr-b { stop-color: var(--m-warn); }
+html.n166.mr .tring.m-bad .tr-a, html.n166.mr .tring.m-bad .tr-b { stop-color: var(--m-bad); }
+/* Muscles: under the range blue, inside it green, over it amber */
+html.n166.mr .mrow .bar > div.mz-ok { background: var(--m-ok); } html.n166.mr .mrow .bar > div.mz-hi { background: var(--m-warn); }
+html.n166.mr .ws-bar > b.ws-ok { background: var(--m-ok); }
+/* Eating pattern: energy and protein are two names, so protein is not the green that means reached */
+html.n166.mr .ep-bp .ep-track i, html.n166.mr .ep-kp { background: var(--di-violet); }
+
+/* 1.66.1: a club's three parts on the smallest phones with the largest text: the word wins over its small picture
+   ("Workouts" was cut to "Worko…" at 320 px) */
+@media (max-width: 340px) { html.n166[data-fs="big"] .cm-seg .ico { display: none; } }
+
+/* 1.66.1: "By meal" in the light theme: breakfast and lunch were the same blue and dinner nearly so. Five colours that stay
+   apart for every reader (all pairs checked: colour-blind 10.2, full colour 15.4); lunch and the evening snack keep theirs,
+   and the names with their numbers stand under the bar */
+html.n166[data-theme="light"] .di-m-b { background: #0B9BC4; } html.n166[data-theme="light"] .di-m-ms { background: #9CAEF8; }
+html.n166[data-theme="light"] .di-m-d { background: #3D2AA8; }
+
+/* 1.66.1: a row you can tap is never under 44 px high. An exercise's History: a workout with few sets is one line, 40 px high on
+   a 412 px phone (two lines, and so tall enough, on narrower ones). Without any weight, so a list that sets its own height keeps it */
+:where(html.n166 .list-item[data-act]) { min-height: 44px; }

@@ -1,7 +1,7 @@
 {
   "name": "GymDay: Workout & Food Log",
   "short_name": "GymDay",
-  "description": "Log your workouts and what you eat, see your progress, and train with friends in clubs.",
+  "description": "Workouts, food and recovery in one place: a trainer, every exercise in 3D, and clubs with your friends.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

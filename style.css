@@ -154,6 +154,8 @@ select.input { appearance: none; -webkit-appearance: none; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ex-card { background: var(--bg2); border-radius: var(--radius); overflow: hidden; position: relative; }
 .ex-card:active { background: var(--bg3); }
+/* 1.72: more than 500 cards on one page: those off the screen are laid out when they come near it (app.js: where the phone keeps the page still meanwhile) */
+html.waits #libResults .ex-card { content-visibility: auto; contain-intrinsic-size: auto 184px; }
 .ex-card img, .ex-card .ph { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--bg3); }
 .ex-card .ph { display: flex; align-items: center; justify-content: center; font-size: calc(34px * var(--fsl)); color: var(--accent); font-weight: 800; }
 .ex-card .body { padding: 9px 10px 11px; }
@@ -217,7 +219,7 @@ select.input { appearance: none; -webkit-appearance: none; }
 
 /* toast + sheet */
 .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(12px + var(--sat)); background: var(--glass); color: var(--text); padding: 10px 16px; border-radius: 12px; font-weight: 600; font-size: calc(14px * var(--fs)); z-index: 70; max-width: 90vw; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
-.sheet { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; }
+.sheet { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; }
 .sheet .panel { background: var(--bg2); width: 100%; max-height: 88vh; overflow-y: auto; border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + var(--sab)); }
 .sheet .handle { width: 38px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 14px; }
 .sheet .panel h2 { margin-bottom: 12px; }
@@ -515,7 +517,6 @@ html[data-theme="light"] .nav-btn.on::before { box-shadow: inset 0 0 0 1px rgba(
 .bottom-bar { background: linear-gradient(to top, var(--bg) 72%, transparent); }
 
 /* sheets and their menus */
-.sheet { background: var(--veil); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
 .sheet .panel { position: relative; background: var(--bg2); border: 1px solid var(--hair); border-bottom: 0; border-radius: 26px 26px 0 0; box-shadow: 0 -18px 60px rgba(0, 0, 0, .45); animation: sheetUp .22s cubic-bezier(.2, .8, .2, 1); }
 .sheet .panel::before { content: ''; position: absolute; top: -1px; left: 22%; right: 22%; height: 1px; background: linear-gradient(90deg, transparent, var(--accent2), transparent); opacity: .8; }
 @keyframes sheetUp { from { transform: translateY(26px); opacity: .5; } to { transform: none; opacity: 1; } }
@@ -542,7 +543,9 @@ html[data-theme="light"] .codebox { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .sheet .panel { animation: none; } .btn, .card.tap, .chip, .input { transition: none; } }
 
 /* ---------- v1.6 features: stuck alert, badges, year in review ---------- */
-.stuck { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.stuck { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.stuck > .grow { flex: 1 1 100%; } /* 1.72: the two buttons are under the words, which had a third of the line on a phone */
+.kc-ew-meal > .row { flex-wrap: wrap; row-gap: 0; } .kc-ew-meal > .row > .grow { flex: 1 1 auto; } /* 1.72: a meal's total goes under its name when they don't fit on one line (they ran over each other) */
 .stuck:last-child { border-bottom: 0; padding-bottom: 0; }
 .bgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .bdg { background: var(--bg2); border: 1px solid var(--hair); border-radius: var(--radius); padding: 14px 12px; text-align: center; }
@@ -617,13 +620,15 @@ html[data-theme="light"] .bodyfig .bm3 { fill: var(--accent); filter: none; }
 .rip { position: absolute; border-radius: 50%; background: currentColor; opacity: .16; transform: scale(0); animation: rip .5s ease-out forwards; pointer-events: none; }
 .btn.primary .rip { background: #fff; opacity: .3; }
 @keyframes rip { to { transform: scale(1); opacity: 0; } }
-/* a sheet that is closing: a copy that slides down and fades */
-.sheet { background: rgba(2, 5, 10, calc(.62 * var(--veil-o, 1))); }
-html[data-theme="light"] .sheet { background: rgba(10, 19, 34, calc(.42 * var(--veil-o, 1))); }
-.sheet-ghost { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; pointer-events: none; }
-.sheet-ghost .panel { width: 100%; max-width: 640px; max-height: 88vh; overflow: hidden; background: var(--bg2); border: 1px solid var(--hair); border-bottom: 0; border-radius: 26px 26px 0 0;
-  padding: 10px 18px calc(18px + var(--sab)); animation: sheetDown .24s cubic-bezier(.4, 0, 1, 1) forwards; }
-@keyframes sheetDown { from { transform: translateY(var(--from, 0px)); opacity: 1; } to { transform: translateY(100%); opacity: .4; } }
+/* menus (sheets) */
+/* 1.71.2: what dims the page under a menu is a layer of its own (#veil, made by motion.js): only its opacity changes, which the phone's
+   graphics chip does by itself. It was blurred before, and the whole screen had to be blurred again for every picture while a menu moved. */
+.veil { position: fixed; inset: 0; z-index: 49; background: rgba(2, 5, 10, .66); opacity: 0; visibility: hidden; pointer-events: none; }
+html[data-theme="light"] .veil { background: rgba(10, 19, 34, .46); }
+.veil.on { opacity: 1; visibility: visible; will-change: opacity; }
+.sheet { touch-action: none; } .sheet .panel { will-change: transform; overscroll-behavior: contain; }          /* the page under a menu stays where it is (a finger pushing up on a short menu, or beside it, scrolled the page) */
+.sheet.again .panel { animation: none; }          /* a menu that is open and drawn again does not rise again */
+.sheet.hidden.going { display: flex !important; pointer-events: none; }          /* closed for the app, still on its way out for the eye; touches go to the page under it */
 .sheet .handle { cursor: grab; }
 .toast:not(.hidden) { animation: toastIn .24s cubic-bezier(.2, .8, .2, 1); }
 @keyframes toastIn { from { opacity: 0; translate: 0 -14px; } to { opacity: 1; translate: 0 0; } }
@@ -674,7 +679,7 @@ html[data-theme="light"] .nav.dragging .nav-btn.aim { color: var(--accent); }
 .sx { scroll-margin-top: calc(118px + var(--sat)); }
 /* toast with Undo */
 .toast.with-undo { display: flex; align-items: center; gap: 14px; pointer-events: auto; }
-.toast.with-undo .undo { color: var(--accent2); font-weight: 800; padding: 6px 4px; }
+.toast.with-undo .undo { color: var(--accent2); font-weight: 800; padding: 6px 4px; white-space: nowrap; flex: none; }
 html[data-theme="light"] .toast.with-undo .undo { color: var(--accent); }      /* 1.35: the light toast is light, so a darker blue (was #7CC4FF, 1.8:1) */
 /* pull down to refresh */
 #ptr { position: fixed; left: 50%; top: calc(-44px + var(--sat)); z-index: 40; width: 38px; height: 38px; border-radius: 50%; background: var(--bg3); border: 1px solid var(--hair);
@@ -1284,7 +1289,7 @@ html[data-theme="light"] .mband { background: rgba(46, 174, 102, .16); border-co
 .mrow .bar > div.mz-hi { background: #F5B841; }
 .mzt { font-size: calc(12px * var(--fs)); margin-top: 4px; color: var(--muted); }
 .mzt.mz-ok { color: var(--green); } .mzt.mz-hi { color: #D99A1E; }
-html[data-theme="light"] .mzt.mz-ok { color: #17783F; }
+html[data-theme="light"] .mzt.mz-ok { color: #17783F; } html[data-theme="light"] .mzt.mz-hi { color: #8A5A00; }
 .mzkey { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12px * var(--fs)); color: var(--muted); }
 .mzkey .mband { position: static; display: inline-block; width: 22px; height: 8px; border-radius: 2px; }
 
@@ -2407,6 +2412,7 @@ html[data-theme="light"] .chip.on2 { color: var(--accent); }
 .mr-kcal { background: none; border: 0; padding: 4px 0 4px 8px; font: inherit; font-size: calc(13px * var(--fs)); color: var(--muted); cursor: pointer; white-space: nowrap; }
 .mr-kcal b { font-size: calc(16px * var(--fs)); color: var(--text); }
 .mr-name, .mr-kcal { min-height: 32px; }                                   /* 1.62: the name and the calories of a food are buttons: tall enough to tap at normal text size */
+.mr-name, .mr-kcal { position: relative; } .mr-name::after, .mr-kcal::after { content: ''; position: absolute; inset: -7px 0 -5px; }          /* after 1.71.2: and a finger gets 44 px */
 .mr-amt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .mr-step { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg3); color: var(--text); font-size: calc(20px * var(--fs)); font-weight: 600; line-height: 1; cursor: pointer; }
 .mr-n { min-width: 92px; min-height: 44px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font: inherit; font-size: calc(14px * var(--fs)); font-weight: 600; cursor: pointer; }
@@ -2430,6 +2436,8 @@ html[data-theme="light"] .mr-tag.mr-guess { background: #FCEFD9; color: #8A4B00;
 .mr-fix { margin-top: 14px; }
 /* 1.62: the Fix box has the whole width now (its Fix button is the bottom one); a fix already made stays as a line with a tick */
 .mr-fix textarea.grow-box { width: 100%; margin-top: 6px; }
+.mr-say { align-items: center; gap: 4px; margin-top: 6px; } .mr-say textarea.grow-box { margin-top: 0; min-width: 0; } .mr-say .micbtn { width: 46px; height: 46px; min-height: 46px; padding: 0; border: 0; background: transparent; box-shadow: none; }          /* 1.71.2: a voice button beside the Fix box, as in Add food */
+.mr-heard { display: block; margin: 2px 0 6px; font-size: calc(14px * var(--fs)); font-weight: 600; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; } .mr-heard:empty { display: none; }
 .mr-fixd162 { align-items: flex-start; gap: 8px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line); }
 .mr-fixd162 .grow { overflow-wrap: anywhere; }
 .mr-tk162 { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--green); color: var(--accent-ink); font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; }
@@ -2979,6 +2987,8 @@ html[data-theme="light"] { --ep-b: #B87400; --ep-l: #00809A; --ep-d: #7048E8; --
 .vx-k { font-size: calc(12px * var(--fs)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent2); margin-top: 2px; }
 .vx-k.vx-kerr { color: var(--red); }
 .vx-langs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.vx-h .ib::after { inset: -14px; } .vx-w { position: relative; } .vx-w::after { content: ''; position: absolute; inset: -3px -6px; }          /* after 1.71.2: the ✕ and the words of the voice panel, 44 px for a finger */
+.vx-hl { flex-wrap: wrap; } .vx-hl .vx-kl { flex: 1 1 100%; } .vx-hl .vx-langs { justify-content: flex-start; }          /* 1.71.2: while listening the languages stand in a line of their own (on most phones the third one fell onto a second line) */
 .vx-wave { display: flex; align-items: center; justify-content: space-between; height: 40px; margin-top: 12px; padding: 0 2px; }
 .vx-wave i { display: block; width: 4px; min-height: 4px; border-radius: 2px; background: var(--accent2); transition: height .09s linear; }
 .vx-live { min-height: 44px; margin-top: 10px; font-size: calc(17px * var(--fs)); line-height: 1.4; }
@@ -3087,7 +3097,7 @@ body.has-fab .ask-fab { bottom: calc(var(--nav-h) + 82px + var(--sab)); }
 /* 18: GymDay's dropdown list grows out of the box tapped; a sheet rises from the side tapped */
 .nsel-pop.pop161 { animation: pop161 .2s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes pop161 { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
-.sheet .panel.from161 { transform-origin: var(--ox161, 50%) 100%; animation: from161 .3s cubic-bezier(.2, .8, .2, 1) both; }
+.sheet .panel.from161 { transform-origin: var(--ox161, 50%) 100%; animation: from161 .24s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes from161 { from { opacity: .4; transform: translateY(36px) scale(.94); } to { opacity: 1; transform: none; } }
 /* 19: a search box opens up when tapped */
 .search .input { transition: box-shadow .2s ease, border-color .2s ease; }
