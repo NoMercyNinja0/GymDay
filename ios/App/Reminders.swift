@@ -25,11 +25,11 @@ final class Reminders {
         }
     }
 
-    /// A reminder's buttons: (what it does, its words). "food" and "photo" open GymDay there; the others answer without opening it.
+    /// A reminder's buttons: (what it does, its words). "food", "photo" and "start" (1.73) open GymDay there; the others answer without opening it.
     private func buttons(_ c: UNMutableNotificationContent, _ list: [(String, String)]) {
         let id = list.map { $0.0 + ":" + $0.1 }.joined(separator: "|")
         if sets[id] == nil {
-            let a = list.map { UNNotificationAction(identifier: $0.0, title: $0.1, options: $0.0 == "food" || $0.0 == "photo" ? [.foreground] : []) }
+            let a = list.map { UNNotificationAction(identifier: $0.0, title: $0.1, options: ["food", "photo", "start"].contains($0.0) ? [.foreground] : []) }
             sets[id] = UNNotificationCategory(identifier: id, actions: a, intentIdentifiers: [], options: [])
             center.setNotificationCategories(Set(sets.values))
         }
@@ -61,6 +61,7 @@ final class Reminders {
                 center.add(UNNotificationRequest(identifier: "later." + n.request.identifier, content: again, trigger: t))
             }
         case "photo": return "mealphoto"
+        case "start": return "start:" + (c.userInfo["day"] as? String ?? "-")          // 1.73: the afternoon's workout begins
         case "food": return "food"
         default: return c.userInfo["to"] as? String ?? ""
         }
@@ -198,30 +199,32 @@ final class Reminders {
         replace(prefix: "protein.", with: list, max: 1)
     }
 
-    // MARK: the morning brief, the meal reminder (1.64) and the evening wrap-up, for the next seven days, from "tData"
-    // (the page's "v": 2 data gets Android's words, fresh each day: Words.brief2, wrap2 and meal)
+    // MARK: the morning brief, the meal reminder (1.64; since 1.73 the afternoon's: Words.missing and Words.noon) and the evening wrap-up, for the
+    // next seven days, from "tData" (the page's "v": 2 data gets Android's words, fresh each day: Words.brief2, wrap2 and meal)
 
     func briefAndWrap() {
         let d = AppGroup.json(AppGroup.todayKey)
         let now = Date()
-        let v2 = J.num(d, "v", 1) >= 2
+        let v2 = J.num(d, "v", 1) >= 2, r3 = v2 && Words.int(d, "r3") > 0, rq = Words.int(d, "rq") > 0
         var list: [UNNotificationRequest] = []
         for i in 0..<7 {
             if J.bool(d, "bOn"), let t = time(mins(d, "bMin", 420), daysAhead: i, from: now), t > now.addingTimeInterval(30) {
                 let b = v2 ? Words.brief2(d, on: t) : Words.brief(d, on: t)
                 list.append(at(t, id: "brief.\(i)", d["x"] == nil ? content(b.0, b.1) : morning(b, t)))
             }
-            if v2, J.bool(d, "mOn"), let t = time(mins(d, "mMin", 840), daysAhead: i, from: now), t > now.addingTimeInterval(30),
-               let m = Words.meal(d, on: t) {
-                let c = content(m.0, m.1, to: "food"), f = DayFacts(t), k = Face.mealAt(f.min)
-                // 1.66: the usual meal of this time in one tap, or Add food; and a photo of the meal
-                if let u = f.usual(k) { buttons(c, [("add", "Add " + short(u)), ("photo", "Meal photo")]); logs(c, u, meal: k) }
-                else { buttons(c, [("food", "Add food"), ("photo", "Meal photo")]) }
-                list.append(at(t, id: "brief.m\(i)", c))
+            if v2, J.bool(d, "mOn"), let t = time(mins(d, "mMin", 840), daysAhead: i, from: now), t > now.addingTimeInterval(30) {
+                if r3 { if let c = afternoon(t, all: !rq) { list.append(at(t, id: "brief.m\(i)", c)) } }          // 1.73.1: when something is missing, or every day
+                else if let m = Words.meal(d, on: t) {
+                    let c = content(m.0, m.1, to: "food")
+                    mealButtons(c, DayFacts(t))
+                    list.append(at(t, id: "brief.m\(i)", c))
+                }
             }
-            if J.bool(d, "wOn"), let t = time(mins(d, "wMin", 1260), daysAhead: i, from: now), t > now.addingTimeInterval(30),
-               let w = v2 ? Words.wrap2(d, on: t) : Words.wrap(d, on: t) {
-                list.append(at(t, id: "brief.w\(i)", d["x"] == nil ? content(w.0, w.1, to: w.2 ? "foodtab" : "") : evening(w, t)))
+            if J.bool(d, "wOn"), let t = time(mins(d, "wMin", 1260), daysAhead: i, from: now), t > now.addingTimeInterval(30) {
+                if r3, let m = Words.missing(DayFacts(t), evening: true) { list.append(at(t, id: "brief.w\(i)", nudge(m, DayFacts(t)))) }          // 1.73.1
+                else if !(r3 && rq), let w = v2 ? Words.wrap2(d, on: t) : Words.wrap(d, on: t) {
+                    list.append(at(t, id: "brief.w\(i)", d["x"] == nil ? content(w.0, w.1, to: w.2 ? "foodtab" : "") : evening(w, t)))
+                }
             }
         }
         list.sort { a, b in
@@ -230,6 +233,48 @@ final class Reminders {
             return x < y
         }
         replace(prefix: "brief.", with: list, max: 21)
+    }
+
+    /// 1.66: the usual meal of this time in one tap, or Add food; and a photo of the meal.
+    private func mealButtons(_ c: UNMutableNotificationContent, _ f: DayFacts) {
+        let k = Face.mealAt(f.min)
+        if let u = f.usual(k) { buttons(c, [("add", "Add " + short(u)), ("photo", "Meal photo")]); logs(c, u, meal: k) }
+        else { buttons(c, [("food", "Add food"), ("photo", "Meal photo")]) }
+    }
+
+    /// 1.73: a reminder with its buttons: Start when it is about a workout, those for a meal when it is about food.
+    private func nudge(_ m: (String, String, String, String), _ t: DayFacts) -> UNMutableNotificationContent {
+        let c = content(m.0, m.1, to: m.2)
+        if !m.3.isEmpty { buttons(c, [("start", "Start")]); c.userInfo["day"] = m.3 }
+        else if m.2 == "food" { mealButtons(c, t) }
+        return c
+    }
+
+    /// 1.73: the afternoon's reminder, as Android's MealCheck.show: what is missing (Words.missing), or with `all` ("Every day" in the settings) also
+    /// how the day stands (Words.noon) with its calories in a ring beside the words; nil: nothing is missing.
+    private func afternoon(_ when: Date, all: Bool) -> UNMutableNotificationContent? {
+        let t = DayFacts(when)
+        if let m = Words.missing(t, evening: false) { return nudge(m, t) }
+        guard all else { return nil }
+        let c = nudge(Words.noon(t), t)
+        if Words.foodFirst(t.d), t.kt > 0, t.kcal > 0 {
+            let hues = Glow(dark: true).colors(Face.Hue.kcal(t.kcal, t.kt)), num = Words.n0(t.kcal)
+            if let p = NotePictures.attach("ring173|\(num)|\(Words.n0(t.kt))", NoteBadge(v: min(1, t.kcal / t.kt), hues: hues, num: num)) { c.attachments = [p] }
+        }
+        return c
+    }
+
+    /// 1.73: "Show me one now" in Settings → Notifications: the reminder of this time of the day, as it would come now.
+    func test() {
+        let now = Date(), d = AppGroup.json(AppGroup.todayKey)
+        guard J.num(d, "v", 1) >= 2, Words.int(d, "r3") > 0 else { return }
+        guard var c = afternoon(now, all: true) else { return }
+        if Calendar.current.component(.hour, from: now) >= 17 {
+            let t = DayFacts(now)
+            if let m = Words.missing(t, evening: true) { c = nudge(m, t) }
+            else if let w = Words.wrap2(d, on: now) { c = d["x"] == nil ? content(w.0, w.1, to: w.2 ? "foodtab" : "") : evening(w, now) }
+        }
+        center.add(UNNotificationRequest(identifier: "now173", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)))
     }
 
     // MARK: 1.66: the new look of the morning and the evening (Brief.picture and Wrap.picture on Android)

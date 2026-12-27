@@ -98,7 +98,8 @@
   const card = () => (may() ? `<div class="card sh7-card" id="sh7card"><span class="po-cam">${ic('eye', 24, 2)}</span><span class="grow"><b>Show your clubs your full workouts?</b><span>Your sets, weights and records. Now they see ${share() === 'none' ? 'nothing' : 'a summary'}.</span></span><button type="button" class="btn" data-act="shAsk">Choose</button></div>` : '');
   // by itself once on this phone: when nothing else is open, on one of the main pages, and not in the middle of a workout
   let left0 = 60; const MAIN = ['days', 'workouts', 'calories', 'history', 'clubs', 'club', 'library'], shown = () => M.shareAsked === uid();
-  function byItself() { if (!may() || shown() || D.active || document.hidden || sheetUp() || !MAIN.includes(A.top().name)) return false; const w = $('#wait'); if (w && !w.classList.contains('gone')) return false; M.shareAsked = uid(); S.saveMeta(); ask(); return true; }
+  function byItself() { if (window.Remind173 && window.Remind173.now) return false;          // 1.73: one question a visit
+    if (!may() || shown() || D.active || document.hidden || sheetUp() || !MAIN.includes(A.top().name)) return false; const w = $('#wait'); if (w && !w.classList.contains('gone')) return false; M.shareAsked = uid(); S.saveMeta(); ask(); return true; }
   function wait(ms) { setTimeout(() => { if (--left0 < 0 || byItself()) return; wait(4000); }, ms); }
   if (window.__noAsk172 !== true) {
     wait(4000); setTimeout(() => { if (C.configured && C.signedIn() && !kept() && !st().clubAsk && CU().loadClubs) CU().loadClubs().catch(() => { }); }, 7000);          // signed in on a new phone: its clubs are not known yet

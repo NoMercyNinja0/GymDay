@@ -1669,7 +1669,7 @@
     extras: ['More features', window.__calm === false ? 'Schedule, plans, alerts, calories, the number pad and more' : 'Schedule, plans, alerts, the number pad and more', 'toggles', () => (window.Insights ? window.Insights.settingsCard() : '')],
     // 1.47.1 (10): the food switches on a page of their own (they were the last group in More features, under 21 others)
     food: ['Food', 'Calories, meal photos and AI reads, favourites, healthy marks', 'food', () => (window.Insights ? window.Insights.settingsCard('food') : '')],
-    notifs: ['Notifications', 'Morning, a meal reminder and the evening summary', 'bell', () => (window.Native && window.Native.notifPage ? window.Native.notifPage() : '')],          // 1.51
+    notifs: ['Notifications', window.__rem173 !== false ? 'Morning, afternoon and evening, each with its own time' : 'Morning, a meal reminder and the evening summary', 'bell', () => (window.Native && window.Native.notifPage ? window.Native.notifPage() : '')],          // 1.51
     health: ['Watch & Health Connect', 'Sleep, heart rate, steps, calories and weight from your watch', 'watch', () => (window.Health ? window.Health.settingsCard() : '')],
     data: ['Backup & export', 'Save everything to a file, export to a spreadsheet, delete data', 'backup', backupCards],
     about: ['About GymDay', 'Version, the short tour, credits', 'info', aboutCard],

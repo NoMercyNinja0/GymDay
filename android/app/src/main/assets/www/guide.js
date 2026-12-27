@@ -168,6 +168,9 @@
   const v171 = k => () => codeNow() >= 106 && !!window[k], clubsOn = () => v171('Posts171')() && (!window.Use || window.Use.gym());
   // [version code, name, its lines, and for a small step after a big one: the version it is new to. Someone coming from before that reads the big one alone]
   const NEWS = [
+    [111, '1.73.1', [          // 1.73.0 (110) was replaced before it was released: its reminders came every day
+      ['🔔', 'Reminders on the days you forget', 'Log your food and GymDay stays quiet. On a day with nothing logged it reminds you in the evening, and when the day before was empty too, in the afternoon as well. Change the times or turn them off whenever you like.', 'See your reminders', go(() => { A.setRoot('settings'); A.go('setPage', { p: 'notifs' }); }), () => !!window.Remind173 && !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
+    ]],
     [109, '1.72.0', [
       ['👥', 'See what your clubs really did', 'Posts shows every exercise with its weight. Tap “2 new records” to see which ones, or a name for all their workouts. Each person decides: GymDay asks you once, and shows nothing without your yes.', 'Choose what your clubs see', go(() => { A.setRoot('clubs'); if (window.Share172.on()) window.Share172.ask(); }), () => clubsOn() && !!window.Share172],
       ['🍚', 'Eaten so far', 'All the food you logged, next to real things: a sack of rice, a scooter, an SUV. With your eggs, idlis and litres of milk of the last 30 days. It is on Progress.', 'See Eaten so far', go(() => { A.setRoot('history'); A.go('eaten'); }), () => !!window.Real172 && window.Real172.on()],
@@ -595,7 +598,8 @@
   }
   const seen = () => { const m = S.meta; if (m.seenVer !== codeNow()) { m.seenVer = codeNow(); if (S.saveMeta) S.saveMeta(); } };
   // from Settings: the last big version (1.71.0) with the small steps after it
-  ACT.whatsNew = el => { const given = el && el.dataset && el.dataset.since != null, big = NEWS.find(n => /\.0$/.test(n[1])); A.openSheet(newsHtml(given ? +el.dataset.since : Math.min(codeNow() - 1, big[0] - 1), !given)); seen(); };
+  ACT.whatsNew = el => { const given = el && el.dataset && el.dataset.since != null, big = NEWS.find(n => /\.0$/.test(n[1]) && n[2].length > 2);          // 1.73: one line of its own is read with the big one before it
+     A.openSheet(newsHtml(given ? +el.dataset.since : Math.min(codeNow() - 1, big[0] - 1), !given)); seen(); };
   ACT.newsGo = el => { const n = NEWS.find(x => x[0] === +el.dataset.c), it = n && n[2][+el.dataset.i]; if (it) it[4](); };
   // after an update: once, on a tab, when nothing else is open. A fresh install starts at this version without the sheet.
   let asked = false, newsSince = null;

@@ -89,6 +89,10 @@ WORDS = [
     ('The meal reminder and the evening protein reminder have the same button, and a supplement reminder has Taken.',
      'The meal reminder and the evening protein reminder have the same button, and a supplement reminder has Taken: press and hold the reminder to see them.', 1),
     ('Each one has its own picture, and buttons for the next step', 'Each one has its own picture, and buttons for the next step when you press and hold it', 1),
+    # 1.73: an iPhone asks once only; after that it is a switch in its Settings
+    ('Your phone won’t let GymDay remind you yet, so a day can slip by without a word. Tap the button once more and choose <b>Allow</b>.',
+     'Your iPhone won’t let GymDay remind you yet, so a day can slip by without a word. Tap the button once more and switch on <b>Allow Notifications</b>.', 1),
+    ('GymDay can only remind you if your phone allows it.', 'GymDay can only remind you if your iPhone allows it.', 1),
 ]
 
 

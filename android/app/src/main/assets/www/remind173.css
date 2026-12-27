@@ -1,0 +1,23 @@
+/* GymDay 1.73 · turning reminders on (remind173.js) */
+.rm3 { text-align: center; }
+/* two reminders on a phone at night: the same in the light and the dark look, like the pictures in the notifications */
+.rm3-p { position: relative; display: block; margin: 6px 0 20px; padding: 58px 14px 16px; border-radius: 24px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, #2f5fc4 0%, #1b2f63 46%, #0c1730 100%); }
+.rm3-b { position: absolute; top: 15px; left: 50%; display: grid; place-items: center; width: 32px; height: 32px; margin-left: -16px; color: #fff; transform-origin: 50% 10%; }
+.rm3-n { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 11px; padding: 11px 13px 12px; border-radius: 18px; background: rgba(255, 255, 255, .15); color: #fff; text-align: left; } .rm3-n + .rm3-n { margin-top: 9px; }
+.rm3-n > i { grid-row: 1 / span 2; display: grid; place-items: center; width: 34px; height: 34px; margin-top: 1px; border-radius: 10px; background: linear-gradient(145deg, #3d9bff, #1ed4e6); color: #04121f; }
+.rm3-n > b { font-size: calc(14.5px * var(--fs)); line-height: 1.3; font-weight: 600; } .rm3-n > em { grid-column: 2 / span 2; margin-top: 1px; font-style: normal; font-size: calc(13.5px * var(--fs)); line-height: 1.35; color: #dbe6ff; text-wrap: pretty; }
+.rm3-n > small { padding-top: 1px; font-size: calc(12.5px * var(--fs)); line-height: 1.3; color: #c9d8fb; white-space: nowrap; }
+.rm3 h2 { margin: 0; font-size: calc(24px * var(--fsl, 1)); line-height: 1.2; text-wrap: balance; } .rm3-t { margin: 9px 0 0; font-size: calc(16px * var(--fs)); line-height: 1.5; color: var(--n-text, var(--text)); text-wrap: pretty; } .rm3-t b { font-weight: 600; white-space: nowrap; }
+.rm3-s { margin: 10px 0 0; font-size: calc(13.5px * var(--fs)); line-height: 1.45; color: var(--n-muted, var(--muted)); text-wrap: pretty; }
+.btn.rm3-go { margin-top: 20px; min-height: 56px; } .rm3-no { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: 4px; }
+.rm3-one { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-calm]) .rm3-n { animation: rm3in .52s cubic-bezier(.2, 1.1, .3, 1) .16s backwards; } html:not([data-calm]) .rm3-n.b { animation-delay: .4s; }
+  html:not([data-calm]) .rm3-b { animation: rm3bell .9s ease-in-out .3s 1; }
+}
+@keyframes rm3in { from { opacity: 0; transform: translateY(-16px) scale(.97); } }
+@keyframes rm3bell { 0%, 100% { transform: none; } 15% { transform: rotate(16deg); } 32% { transform: rotate(-14deg); } 50% { transform: rotate(10deg); } 68% { transform: rotate(-7deg); } 84% { transform: rotate(3deg); } }
+/* a small phone or large letters: the words and the button come first */
+@media (max-height: 700px) { .rm3-n.b { display: none; } }
+html[data-fs="big"] .rm3-n.b { display: none; }
+@media (max-height: 760px) { html[data-fs="big"] .rm3-p { display: none; } }
