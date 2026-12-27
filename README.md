@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b>Status:</b> version 1.73.1 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
+  <b>Status:</b> version 1.74.0 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
 </p>
 
 <p align="center">

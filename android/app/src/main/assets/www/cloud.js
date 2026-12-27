@@ -332,6 +332,8 @@
   const recipeRead = o => aiCall(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({ kind: 'recipe' }, o && o.url ? { url: String(o.url).slice(0, 500) } : o && o.text ? { text: String(o.text).slice(0, 6000) } : { images: ((o && o.images) || []).slice(0, 4) }), token: t, timeout: o && o.url ? 90000 : 60000 }));
   // v1.28: an order screenshot (with the restaurant's numbers from the web), a packet's table to compare, a workout program
   const orderShots = list => aiCall(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'shot', images: list.slice(0, 4) }, token: t, timeout: 120000 }));
+  // 1.74: what was ordered at one place, with that place's own numbers (the server tries for up to a minute)
+  const placeLookup = b => aiCall(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({}, b, { kind: 'place' }), token: t, timeout: 75000 }));
   const packRead = list => aiCall(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'pack', images: list.slice(0, 2) }, token: t, timeout: 60000 }));
   const programRead = o => aiCall(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({ kind: 'program' }, o && o.text ? { text: String(o.text).slice(0, 6000) } : { images: ((o && o.images) || []).slice(0, 4) }), token: t, timeout: 60000 }));
   const fridgeRead = (list, ctx) => aiCall(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'fridge', images: list.slice(0, 4), ctx: ctx || '' }, token: t, timeout: 60000 }));
@@ -823,6 +825,6 @@
     sendCode, verifyCode, signInPassword, setPassword, signInWay, reverify, signOut, loadProfile, setProfile, setAvatar, deleteAccount, latest, setLatest, notice, noticeSet, noticeAdmin, inviteLink, days, daysLink,
     foodOn, setFoodShare, shareFood, foodDay, foodItem, dayKey, noFood: false,
     preview: s => shareItem(s, true),          // 1.72: a workout the way clubs would see it
-    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, doIt, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
+    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, doIt, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, placeLookup, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
   };
 })();
