@@ -1022,7 +1022,7 @@ try {
 window.GYMDAY_CLOUD = window.GYMDAY_CLOUD || { url: 'https://nyvpzgenkzarhcnlttqa.supabase.co', key: 'sb_publishable_siOiIMqwygG1PeFd6tLO6A_sseZ5mAy' };
 
 // This build. Keep in step with versionCode / versionName in app/build.gradle.kts.
-window.GYMDAY_APP = { code: 109, name: '1.72.0' };
+window.GYMDAY_APP = { code: 111, name: '1.73.1' };
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== setkit.js ==== */
 try {
@@ -3602,7 +3602,7 @@ try {
     extras: ['More features', window.__calm === false ? 'Schedule, plans, alerts, calories, the number pad and more' : 'Schedule, plans, alerts, the number pad and more', 'toggles', () => (window.Insights ? window.Insights.settingsCard() : '')],
     // 1.47.1 (10): the food switches on a page of their own (they were the last group in More features, under 21 others)
     food: ['Food', 'Calories, meal photos and AI reads, favourites, healthy marks', 'food', () => (window.Insights ? window.Insights.settingsCard('food') : '')],
-    notifs: ['Notifications', 'Morning, a meal reminder and the evening summary', 'bell', () => (window.Native && window.Native.notifPage ? window.Native.notifPage() : '')],          // 1.51
+    notifs: ['Notifications', window.__rem173 !== false ? 'Morning, afternoon and evening, each with its own time' : 'Morning, a meal reminder and the evening summary', 'bell', () => (window.Native && window.Native.notifPage ? window.Native.notifPage() : '')],          // 1.51
     health: ['Watch & Health Connect', 'Sleep, heart rate, steps, calories and weight from your watch', 'watch', () => (window.Health ? window.Health.settingsCard() : '')],
     data: ['Backup & export', 'Save everything to a file, export to a spreadsheet, delete data', 'backup', backupCards],
     about: ['About GymDay', 'Version, the short tour, credits', 'info', aboutCard],
@@ -23709,6 +23709,13 @@ try {
   // "nm" (meals and snacks today), "wmin" (minutes trained today) and "mOn" / "mMin" (the meal reminder). The evening protein
   // reminder is off unless it is switched on: the evening one says the protein.
   const N3 = () => window.__calm !== false && window.__notif3 !== false;
+  // 1.73: the afternoon one comes every day (not only with no food logged) and says the one next
+  // thing, the evening one always comes, and people are asked to turn notifications on (remind173.js). "r3" in the data asks the phone for that;
+  // "fo" is false for someone who trains but hasn't logged a food for two weeks: their reminders are about the gym. window.__rem173 = false: as in 1.72.
+  // 1.73.1: "rq" (unless "Every day" is switched on):
+  // the two come only when something is missing. "lf" and "lw" are the last days with a food and with a workout, so the phone can tell also when GymDay
+  // hasn't been opened for days (MealCheck.missing on Android, Words.missing on iPhone; missing() here says the same to the page).
+  const R3 = () => N3() && window.__rem173 !== false, everyDay = () => D.settings.remAll === true;
   const minsOf = (v, def) => { const m = /^(\d\d):(\d\d)$/.exec(String(v || def)) || /^(\d\d):(\d\d)$/.exec(def); return Math.min(1439, (+m[1]) * 60 + (+m[2])); };
   const AT = { brief: () => (N3() ? '07:30' : '07:00'), wrap: () => (N3() ? '20:30' : '21:00'), meal: () => '14:00' };
   const mealChkOn = () => D.settings.mealChk !== false, mealChkMin = () => minsOf(D.settings.mealChkAt, AT.meal());
@@ -23730,6 +23737,16 @@ try {
     ed: ['Rest day', 'Rest day: recover well', 'Rest day today'],
     mr: ['Log your first meal', 'Nothing logged yet today', 'What have you eaten so far?'],
   };
+  // 1.73: more wordings, and those of the afternoon with something logged: ml = the lunch isn't in yet, ms = how the day stands
+  const WD173 = {
+    mr: WD163.mr.concat(['What did you have for lunch?', 'Quick one: what have you eaten today?']),
+    ml: ['Time to add your lunch', 'What did you have for lunch?', 'Lunch isn’t in yet'],
+    ms: ['Your day so far', 'So far today', 'Halfway through the day'],
+    en: WD163.en.concat(['What did you eat today? A photo of dinner is a good start.']),
+    // 1.73.1: the evening with nothing logged: nt = its title, nx = what to do about it
+    nt: ['Nothing logged today', 'Today is still empty', 'Don’t lose today', 'One minute for today’s meals'],
+    nx: ['Add what you ate before you sleep. A photo of dinner is a good start.', 'Two or three meals take a minute. Type them, say them or take a photo.', 'Your week stays right when no day is missing. Add today’s meals now.'],
+  };
   function todayData(now) {
     now = now || Date.now();
     const C = window.Calories, F = window.Food, T = window.Today, R = window.Ready, d0 = new Date(now); d0.setHours(0, 0, 0, 0);
@@ -23749,8 +23766,12 @@ try {
     if (today.length) o.wn = [...new Set(today)].join(' + ').slice(0, 60);
     try { const lf = today.length && window.Lifted171 ? window.Lifted171.day(t0) : ''; if (lf) o.wl = lf; } catch (e) { /* the line is left out */ }          // 1.71: "You lifted an elephant", under the workout
     if (N3()) {
-      o.v = 2; o.mOn = mealChkOn() && food; o.mMin = mealChkMin();
-      if (window.__v163 !== false) { o.wd = {}; for (const k in WD163) o.wd[k] = WD163[k].slice(); }          // a copy each time: nothing that changes the data can change the lists
+      o.v = 2; o.mOn = mealChkOn() && (food || R3()); o.mMin = mealChkMin();
+      if (R3()) {
+        const two = now - 14 * 864e5, z = at(1).getTime(), last = (l, k) => { let t = 0; for (const e of l || []) if (e[k] > t && e[k] < z) t = e[k]; return t ? dayKey(t) : ''; };
+        o.r3 = 1; o.fo = !gymOn() || (D.food || []).some(e => e.t >= two) || !D.sessions.some(s => s.start >= two); if (!everyDay()) o.rq = 1; o.lf = last(D.food, 't'); o.lw = last(D.sessions, 'start');
+      }
+      if (window.__v163 !== false) { o.wd = {}; const W = R3() ? Object.assign({}, WD163, WD173) : WD163; for (const k in W) o.wd[k] = W[k].slice(); }          // a copy each time: nothing that changes the data can change the lists
       try { const sl = window.Progress && window.Progress.sleepOf ? window.Progress.sleepOf(now) : null; if (sl && sl.min > 0) o.sl = Math.round(sl.min); } catch (e) { }
       try { const ws = A.weekStartOf(now), we = new Date(ws); we.setDate(we.getDate() + 7); o.wkGoal = gymOn() ? (D.settings.weekGoal == null ? 3 : +D.settings.weekGoal || 0) : 0; o.wkDone = A.doneIn(ws, Infinity); o.wkEnd = we.getTime(); } catch (e) { }
       if (food && F.occasions) try { o.nm = F.occasions(C.dayOf(t0).food).length; } catch (e) { }
@@ -23771,7 +23792,7 @@ try {
     const sig = JSON.stringify(todayData());
     // 1.70: not over the sign-in page of a first start: once there is something of yours to tell about (a workout, a food), the phone asks, once
     const mine = window.__src170 === false ? sig !== lastToday : !!((D.sessions || []).length || (D.food || []).length);
-    if (mine && (briefOn() || wrapOn() || (N3() && mealChkOn())) && has('notifAllowed') && !call('notifAllowed') && !M.notifAsked) { M.notifAsked = true; S.saveMeta(); call('notifAsk'); }
+    if (!R3() && mine && (briefOn() || wrapOn() || (N3() && mealChkOn())) && has('notifAllowed') && !call('notifAllowed') && !M.notifAsked) { M.notifAsked = true; S.saveMeta(); call('notifAsk'); }
     if (sig === lastToday) return; lastToday = sig;
     call('todayData', sig);
   }
@@ -23865,7 +23886,7 @@ try {
       const T = window.Food.mealTimes(), at = m => window.Food.hhmm(T[m]);
       h += sw('optMealRem', !!D.settings.mealRem, 'Meal reminders', `If breakfast, lunch or dinner isn’t logged an hour after you usually have it: about ${at('b')}, ${at('l')} and ${at('d')}`);
     }
-    if (has('todayData') && N3()) h += `<div class="list-item tap nt-link" data-act="setGo" data-p="notifs" style="padding:8px 0"><div class="grow">Notifications<div class="xs dim">Morning, a meal reminder and the evening summary: ${[briefOn(), mealChkOn(), wrapOn()].filter(Boolean).length} of 3 on</div></div><span class="chev">›</span></div>`;
+    if (has('todayData') && N3()) h += `<div class="list-item tap nt-link" data-act="setGo" data-p="notifs" style="padding:8px 0"><div class="grow">Notifications<div class="xs dim">${R3() ? everyDay() ? 'Morning, afternoon and evening' : 'Morning, and when nothing is logged' : 'Morning, a meal reminder and the evening summary'}: ${[briefOn(), mealChkOn(), wrapOn()].filter(Boolean).length} of 3 on</div></div><span class="chev">›</span></div>`;
     else if (has('todayData')) {                                                              // v1.25
       h += sw('optBrief', briefOn(), 'Morning brief', "One notification each morning: today's workout, your calorie target and, once GymDay has last night's sleep, your readiness");
       if (briefOn()) h += `<div class="row" style="padding:0 0 8px"><span class="small grow">Send it at</span><input class="input" type="time" data-bind="briefAt" value="${esc(D.settings.briefAt || '07:00')}" style="width:120px"></div>`;
@@ -23894,6 +23915,7 @@ try {
     else if (b === 'briefAt') { D.settings.briefAt = /^\d\d:\d\d$/.test(el.value) ? el.value : AT.brief(); S.save(); todaySync(); if (el.closest('.nt-card')) A.rerender(); }
     else if (b === 'optMealChk') { D.settings.mealChk = el.checked; S.save(); if (el.checked && has('notifAllowed') && !call('notifAllowed')) call('notifAsk'); A.rerender(); todaySync(); }
     else if (b === 'mealChkAt') { D.settings.mealChkAt = /^\d\d:\d\d$/.test(el.value) ? el.value : AT.meal(); S.save(); todaySync(); A.rerender(); }
+    else if (b === 'optRemAll') { if (el.checked) D.settings.remAll = true; else delete D.settings.remAll; S.save(); A.rerender(); todaySync(); }          // 1.73.1
     else if (b === 'optWrap') { D.settings.wrap = el.checked; S.save(); if (el.checked && has('notifAllowed') && !call('notifAllowed')) call('notifAsk'); A.rerender(); todaySync(); }
     else if (b === 'wrapAt') { D.settings.wrapAt = /^\d\d:\d\d$/.test(el.value) ? el.value : AT.wrap(); S.save(); todaySync(); if (el.closest('.nt-card')) A.rerender(); }
     else if (b === 'optLock') {
@@ -23908,15 +23930,19 @@ try {
     const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), food = !!(window.Calories && window.Calories.on && window.Calories.on());
     const card = (icon, title, sub, bind, on, at, mins, off) => `<div class="card nt-card${on && !off ? '' : ' nt-off'}"><div class="row"><span class="nt-ic" aria-hidden="true">${icon}</span><div class="grow nt-t">${title}</div><input type="checkbox" data-bind="${bind}" aria-label="${title}" ${on && !off ? 'checked' : ''} ${off ? 'disabled' : ''}></div>
       <div class="small muted nt-s">${sub}</div>${on && !off ? `<label class="nt-time"><span aria-hidden="true">🕒</span><span>${esc(A.clockOf(Math.floor(mins / 60), mins % 60, 12))}</span><input type="time" data-bind="${at}" value="${hhmm(mins)}" aria-label="${title}: the time, now ${esc(A.clockOf(Math.floor(mins / 60), mins % 60, 12))}"></label>` : ''}</div>`;
-    const blocked = has('notifAllowed') && !call('notifAllowed') && (briefOn() || wrapOn() || mealChkOn());
+    const blocked = has('notifAllowed') && !call('notifAllowed') && (briefOn() || wrapOn() || mealChkOn()), foodNow = R3() && food && todayData().fo;
     return `<p class="small muted" style="margin:0 4px 12px">Up to three a day. Tap a time to change it.</p>
       ${blocked ? `<div class="card nt-warn" id="ntBlocked"><div class="small"><b>Notifications are switched off for GymDay on this phone.</b> Nothing below can show until they are on.</div><button class="btn primary block mt8" data-act="notifFix">Turn on notifications</button></div>` : ''}
       ${card('☀️', 'Morning', 'Readiness, last night’s sleep and your workouts this week', 'optBrief', briefOn(), 'briefAt', briefMin())}
-      ${card('🍽', 'Meal reminder', food ? 'Only on days with no food logged by this time' : 'Needs food logging: Settings → Food → Calories', 'optMealChk', mealChkOn(), 'mealChkAt', mealChkMin(), !food)}
-      ${card('🌙', 'Evening', 'The day’s meals, and your workout or a reminder of it', 'optWrap', wrapOn(), 'wrapAt', wrapMin())}
+      ${R3() ? card('🍽', 'Afternoon', everyDay() ? gymOn() ? food ? 'What to do next: add your lunch, or the workout still to come' : 'What to do next: the workout still to come' : 'What to add next, and what is left of the day' : foodNow ? 'Only when nothing was logged yesterday, and nothing yet today' : 'Only after three days without a workout, and not on a rest day', 'optMealChk', mealChkOn(), 'mealChkAt', mealChkMin())
+      : card('🍽', 'Meal reminder', food ? 'Only on days with no food logged by this time' : 'Needs food logging: Settings → Food → Calories', 'optMealChk', mealChkOn(), 'mealChkAt', mealChkMin(), !food)}
+      ${card('🌙', 'Evening', R3() && !everyDay() ? foodNow ? 'Only when nothing is logged that day' : 'Only when a workout is missing, and not on a rest day' : R3() ? !gymOn() ? 'The day’s meals, and what is still missing' : food ? 'The day’s meals and your workout, and what is still missing' : 'Your workout, and what is next' : 'The day’s meals, and your workout or a reminder of it', 'optWrap', wrapOn(), 'wrapAt', wrapMin())}
+      ${R3() && (mealChkOn() || wrapOn()) ? `<div class="card nt-card"><div class="row"><span class="nt-ic" aria-hidden="true">📅</span><div class="grow nt-t">Every day</div><input type="checkbox" data-bind="optRemAll" aria-label="Afternoon and evening every day" ${everyDay() ? 'checked' : ''}></div><div class="small muted nt-s">Also when you’ve logged: what to do next in the afternoon, and how your day went in the evening</div></div>` : ''}
+      ${R3() && has('notifTest') && !blocked ? '<button type="button" class="n-link rm3-one" data-act="notifOne">Show me one now</button>' : ''}
       <p class="xs dim" style="margin:12px 6px 0">Gym-day, protein and supplement reminders are separate: Settings → More features.</p>`;
   }
-  window.Native = { notifPage, settingsRows, todayData, weekPlan, changed: () => { remindersSync(); widgetSync(); foodSync(); nudgeSync(); suppSync(); todayLater(); } };
+  ACT.notifOne = () => { lastToday = ''; todaySync(); call('notifTest'); toast('Sent. Swipe down from the top to see it.'); };          // 1.73
+  window.Native = { R3, everyDay, on: { brief: briefOn, meal: mealChkOn, wrap: wrapOn }, at: { brief: briefMin, meal: mealChkMin, wrap: wrapMin }, notifPage, settingsRows, todayData, weekPlan, changed: () => { remindersSync(); widgetSync(); foodSync(); nudgeSync(); suppSync(); todayLater(); } };
   if (N) { syncAll(); lockNow(); }
   try { const id = has('pendingStart') ? call('pendingStart') : ''; if (id) setTimeout(() => window.onWidgetStart(id === '-' ? '' : id), 500); } catch (e) { }
   try { const to = has('pendingGo') ? call('pendingGo') : ''; if (to) setTimeout(() => window.onShortcut(to), 500); } catch (e) { }
@@ -29307,7 +29333,7 @@ try {
     // 1.51
     ['💬', 'Ask', 'ask a question assistant ai chat how is my going what can i do for what should i whole log how many how often when did i total count look up lookup', () => ACT.askOpen && ACT.askOpen(), () => !!(window.Ask && window.Ask.ON())],
     ['🕒', 'Eating pattern', 'meal times when i eat first meal last meal snacks timing spread across the day pattern', () => A.go('eatPattern'), () => calOn() && !!A.VIEWS.eatPattern && !!(window.Food && window.Food.TON && window.Food.TON())],
-    ['🔔', 'Notifications', 'notification morning evening meal reminder brief wrap up alerts time bell fresh words wording different each day', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
+    ['🔔', 'Notifications', 'notification morning afternoon evening meal reminder reminders remind me brief wrap up alerts time bell turn on fresh words wording different each day', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
     ['◎', 'Today', 'home dashboard rings summary start page', root('days')],
     ['🍽', 'Food', 'calories eaten meals breakfast lunch dinner snacks log diet', () => ACT.openCalories(), calOn],
     ['📚', 'Library', 'exercises list all movements', root('library')],
@@ -29725,6 +29751,9 @@ try {
   const v171 = k => () => codeNow() >= 106 && !!window[k], clubsOn = () => v171('Posts171')() && (!window.Use || window.Use.gym());
   // [version code, name, its lines, and for a small step after a big one: the version it is new to. Someone coming from before that reads the big one alone]
   const NEWS = [
+    [111, '1.73.1', [          // 1.73.0 (110) was replaced before it was released
+      ['🔔', 'Reminders on the days you forget', 'Log your food and GymDay stays quiet. On a day with nothing logged it reminds you in the evening, and when the day before was empty too, in the afternoon as well. Change the times or turn them off whenever you like.', 'See your reminders', go(() => { A.setRoot('settings'); A.go('setPage', { p: 'notifs' }); }), () => !!window.Remind173 && !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
+    ]],
     [109, '1.72.0', [
       ['👥', 'See what your clubs really did', 'Posts shows every exercise with its weight. Tap “2 new records” to see which ones, or a name for all their workouts. Each person decides: GymDay asks you once, and shows nothing without your yes.', 'Choose what your clubs see', go(() => { A.setRoot('clubs'); if (window.Share172.on()) window.Share172.ask(); }), () => clubsOn() && !!window.Share172],
       ['🍚', 'Eaten so far', 'All the food you logged, next to real things: a sack of rice, a scooter, an SUV. With your eggs, idlis and litres of milk of the last 30 days. It is on Progress.', 'See Eaten so far', go(() => { A.setRoot('history'); A.go('eaten'); }), () => !!window.Real172 && window.Real172.on()],
@@ -30152,7 +30181,8 @@ try {
   }
   const seen = () => { const m = S.meta; if (m.seenVer !== codeNow()) { m.seenVer = codeNow(); if (S.saveMeta) S.saveMeta(); } };
   // from Settings: the last big version (1.71.0) with the small steps after it
-  ACT.whatsNew = el => { const given = el && el.dataset && el.dataset.since != null, big = NEWS.find(n => /\.0$/.test(n[1])); A.openSheet(newsHtml(given ? +el.dataset.since : Math.min(codeNow() - 1, big[0] - 1), !given)); seen(); };
+  ACT.whatsNew = el => { const given = el && el.dataset && el.dataset.since != null, big = NEWS.find(n => /\.0$/.test(n[1]) && n[2].length > 2);          // 1.73: one line of its own is read with the big one before it
+     A.openSheet(newsHtml(given ? +el.dataset.since : Math.min(codeNow() - 1, big[0] - 1), !given)); seen(); };
   ACT.newsGo = el => { const n = NEWS.find(x => x[0] === +el.dataset.c), it = n && n[2][+el.dataset.i]; if (it) it[4](); };
   // after an update: once, on a tab, when nothing else is open. A fresh install starts at this version without the sheet.
   let asked = false, newsSince = null;
@@ -40357,7 +40387,8 @@ try {
   const card = () => (may() ? `<div class="card sh7-card" id="sh7card"><span class="po-cam">${ic('eye', 24, 2)}</span><span class="grow"><b>Show your clubs your full workouts?</b><span>Your sets, weights and records. Now they see ${share() === 'none' ? 'nothing' : 'a summary'}.</span></span><button type="button" class="btn" data-act="shAsk">Choose</button></div>` : '');
   // by itself once on this phone: when nothing else is open, on one of the main pages, and not in the middle of a workout
   let left0 = 60; const MAIN = ['days', 'workouts', 'calories', 'history', 'clubs', 'club', 'library'], shown = () => M.shareAsked === uid();
-  function byItself() { if (!may() || shown() || D.active || document.hidden || sheetUp() || !MAIN.includes(A.top().name)) return false; const w = $('#wait'); if (w && !w.classList.contains('gone')) return false; M.shareAsked = uid(); S.saveMeta(); ask(); return true; }
+  function byItself() { if (window.Remind173 && window.Remind173.now) return false;          // 1.73: one question a visit
+    if (!may() || shown() || D.active || document.hidden || sheetUp() || !MAIN.includes(A.top().name)) return false; const w = $('#wait'); if (w && !w.classList.contains('gone')) return false; M.shareAsked = uid(); S.saveMeta(); ask(); return true; }
   function wait(ms) { setTimeout(() => { if (--left0 < 0 || byItself()) return; wait(4000); }, ms); }
   if (window.__noAsk172 !== true) {
     wait(4000); setTimeout(() => { if (C.configured && C.signedIn() && !kept() && !st().clubAsk && CU().loadClubs) CU().loadClubs().catch(() => { }); }, 7000);          // signed in on a new phone: its clubs are not known yet
@@ -40438,10 +40469,110 @@ try {
     any('Insights and a day', /readiness that morning and body weight\. Swipe left or right/, 'readiness that morning and body weight. On sleep, food and movement, The week to this day opens that week’s graph, and body weight has your last 7 weigh-ins; what you open stays open on every day. Swipe left or right');
     any('In 12 weeks', /a small chart of your last 8 weeks of heaviest sets with a band out to 12 weeks/, 'a graph: your heaviest sets of the last 8 weeks, then the likely range for the next 12, with the numbers after 4, 8 and 12 weeks under it');
   }
+  if (window.Native && window.Native.R3 && window.Native.R3()) {          // 1.73
+    swap('progress', 'Notifications (1.51)', /Meal reminder \(2:00 pm\): only on a day with no food logged by then; a tap opens Add food, and its buttons add your usual lunch or take a meal photo\./, 'Afternoon (2:00 pm): only when nothing was logged the day before and nothing yet that day; its buttons add your usual lunch, take a meal photo or start the workout.');
+    swap('progress', 'Notifications (1.51)', /Evening \(8:30 pm\): the day’s meals, calories and protein, and your workout with its time, or, on a day without one, a reminder with what is left of the week’s goal and what comes next\./, 'Evening (8:30 pm): only on a day with nothing logged. Switch on Every day and both also come when you’ve logged: in the afternoon what to do next, and in the evening the day’s meals, calories and protein, and your workout with its time.');          // 1.73.1
+    add('progress', 'Notifications (1.51)', 'Turn on your reminders (1.73)', 'GymDay can only remind you if your phone allows it. After the update it asks once, and once more two days later if you said no. To turn them on later: Settings → Notifications → Turn on notifications. If your phone doesn’t ask any more, its own settings page for GymDay opens: switch notifications on there and come back. Once you’ve logged food, GymDay stays quiet that day. With nothing logged you get one reminder, at 8:30 pm; when the day before was empty too, one at 2:00 pm as well. Someone who trains but hasn’t logged food for two weeks gets them about the gym instead: in the evening when a planned workout is missing, in the afternoon after three days without one, never on a rest day and not once the week’s goal is reached. Show me one now, at the bottom of that page, sends one at once.');
+  }
   // the pages, for "About this page"
   window.About171 = Object.assign(window.About171 || {}, window.Real172 ? { eaten: ['🍚', 'Eaten so far', 'The weight of everything you logged, next to a real thing, with what you ate in the last 30 days in counts. The next one comes with time. How it is counted, and who says what each thing weighs, is at the bottom.', 'progress'] } : {},
     window.Share172 ? { member: ['👥', 'A club mate', 'What this person did: every workout they share, with the sets and weights, and their records. Report and Block are at the bottom.', 'clubs'] } : {});
   window.Help172 = { miss };
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== remind173.js ==== */
+try {
+/* GymDay 1.73 · turning reminders on (remind173.js; its styles are in remind173.css). What the reminders say is the phone's (MealCheck.java, Wrap.java; Words.swift on iPhone) with the page's numbers (native.js, "r3").
+   · on the first opening after the update, when the phone doesn't let GymDay notify: one page with what a reminder looks like, when they come, and one big button. On a new phone it comes
+     after the first questions. Closed without a yes it is asked once more, two days later, and never again by itself;
+   · 1.73.1: they come only on the days with nothing logged (native.js, "rq"), unless Every day is switched on;
+   · Turn on: the phone's own question; where the phone doesn't ask any more, its settings page opens. After a no in the phone's question: one more line and the same button.
+   window.__rem173 = false, before the page loads: reminders as in 1.72, and no question. window.__noAsk173 = true: the question never comes by itself (tests). */
+(function () {
+  'use strict';
+  const A = window.App, S = window.Store, Nt = window.Native; if (!A || !S || !Nt || !Nt.R3 || !Nt.R3()) return;
+  const { ACT, esc } = A, D = S.data, M = S.meta, DAY = 864e5, $ = s => document.querySelector(s), B = S.isAndroid ? window.Android : (window.__native || null);
+  const has = f => !!B && typeof B[f] === 'function', call = (f, ...a) => { try { return B[f](...a); } catch (e) { return undefined; } }, N6 = window.N166, ic = (n, s, w) => (N6 && N6.ic ? N6.ic(n, s, w) : '');
+  if (N6 && N6.icons && !N6.icons.bellRing) N6.icons.bellRing = '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M22 8c0-2.3-.8-4.3-2-6"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/><path d="M4 2C2.8 3.7 2 5.7 2 8"/>';          // Lucide (ISC)
+  const off = () => has('notifAllowed') && call('notifAllowed') === false, gym = () => !window.Use || window.Use.gym(), food = () => !!(window.Calories && window.Calories.on && window.Calories.on()), clock = m => A.clockOf(Math.floor(m / 60), m % 60, 12);
+  const kept = () => M.rem173 || {}, due = () => { const k = kept(); return !k.n || (k.n === 1 && Date.now() - k.t > 2 * DAY); };
+
+  // ---------------- what a reminder looks like: two of them, in this person's words ----------------
+  const dayName = () => { try { const wp = Nt.weekPlan && Nt.weekPlan(), id = wp && (wp.today || wp.next), d = (id && S.getDay(id)) || (window.Today && window.Today.nextDay && window.Today.nextDay()) || D.days[0]; return d && d.name ? String(d.name).slice(0, 24) : 'Push day'; } catch (e) { return 'Push day'; } };
+  const note = (k, t, s, m) => `<span class="rm3-n ${k}"><i>${ic('dumbbell', 19, 2.2)}</i><b>${esc(t)}</b><small>${esc(clock(m))}</small><em>${esc(s)}</em></span>`;
+  function preview() {
+    const y = new Date(); y.setDate(y.getDate() - 2); const d = dayName(), since = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][y.getDay()];
+    const a = food() ? [`Nothing logged since ${since}`, 'Type it, say it or take a photo.'] : [`${d} is still to do today`, 'Tap Start when you’re there.'], b = food() ? ['Nothing logged today', 'A photo of dinner is a good start.'] : ['Did you train today?', 'Adding a workout takes a minute.'];
+    return `<div class="rm3-p" aria-hidden="true"><span class="rm3-b">${ic('bellRing', 26, 2)}</span>${note('a', a[0], a[1], Nt.at.meal())}${note('b', b[0], b[1], Nt.at.wrap())}</div>`;
+  }
+  /** Of the last three full days, those with nothing logged. */
+  function missed() { const d0 = new Date(); d0.setHours(0, 0, 0, 0); let n = 0; for (let i = 1; i < 4; i++) { const f = new Date(d0); f.setDate(f.getDate() - i); const a = f.getTime(), z = a + DAY; if (!D.food.some(e => e.t >= a && e.t < z) && !D.sessions.some(s => s.start >= a && s.start < z)) n++; } return n; }
+
+  // ---------------- the question ----------------
+  let open = false, wait = null, again = false;
+  function page(kind) {
+    const t1 = `<b>${esc(clock(Nt.at.meal()))}</b>`, t2 = `<b>${esc(clock(Nt.at.wrap()))}</b>`, what = gym() && food() ? 'A meal or a workout' : gym() ? 'A workout' : 'A meal', n = missed();
+    const [h, p] = kind === 'no' ? ['Reminders are still off', 'Your phone won’t let GymDay remind you yet, so a day can slip by without a word. Tap the button once more and choose <b>Allow</b>.']
+      : kind === 'again' && n ? ['Don’t lose another day', `Nothing was logged on ${n} of the last 3 days. A short reminder at ${t1} or ${t2} would have caught that. Once you’ve logged, it stays quiet.`]
+      : ['Turn on your reminders', `${what} is easy to forget. When nothing is logged, GymDay reminds you, at ${t1} or ${t2}. Once you’ve logged, it stays quiet.`];
+    return `<div class="rm3">${preview()}<h2>${h}</h2><p class="rm3-t">${p}</p>${kind === 'no' ? '' : `<p class="rm3-s">Only about your own day, never ads. A short summary comes in the morning. Change the times or turn any of them off in Settings.</p>`}</div>
+      <button type="button" class="btn primary block lg rm3-go" data-act="remOn">Turn on reminders</button><button type="button" class="n-link rm3-no" data-act="remNo">Not now</button>`;
+  }
+  function ask() {
+    const k = kept(); again = !!k.n; M.rem173 = { n: (k.n || 0) + 1, t: Date.now(), v: '' }; S.saveMeta(); Remind.now = true;
+    put(again ? 'again' : 'first');
+  }
+  function put(kind) { open = false; A.openSheet(page(kind), null, () => { if (!open) return; open = false; if (kept().v === '') { M.rem173.v = 'no'; S.saveMeta(); window.toast('You can turn them on in Settings, under Notifications'); } }); open = true; }
+  ACT.remNo = () => { wait = null; A.closeSheet(); };
+
+  /** The next one that is due, as "at 2:00 pm" or "tomorrow at 7:30 am". */
+  function next() {
+    const d = new Date(), m = d.getHours() * 60 + d.getMinutes(), all = [['brief', Nt.on.brief()], ['meal', Nt.on.meal()], ['wrap', Nt.on.wrap()]].filter(x => x[1]).map(x => Nt.at[x[0]]()).sort((a, b) => a - b); if (!all.length) return '';
+    const t = all.find(x => x > m + 1); return t != null ? `at ${clock(t)}` : `tomorrow at ${clock(all[0])}`;
+  }
+  function yes() {
+    wait = null; if (M.rem173) M.rem173.v = 'yes'; else M.rem173 = { n: 1, t: Date.now(), v: 'yes' }; S.saveMeta();
+    if (open) { open = false; A.closeSheet(); } if (Nt.changed) Nt.changed(); if (A.inSettings()) A.rerender();
+    const n = next(); window.toast(!n ? 'Notifications are on' : Nt.everyDay && !Nt.everyDay() ? 'Reminders are on. Once you’ve logged, GymDay stays quiet' : `Reminders are on. The next one comes ${n}`);
+  }
+  function no() { const w = wait; wait = null; if (!open) return; if (w && w.last) { A.closeSheet(); return; } put('no'); }
+  function turnOn(last) {
+    wait = { t: Date.now(), last: !!last }; M.notifAsked = true; S.saveMeta();
+    // they have just said yes to the two: a switch that was off is on again
+    if (open) { let ch = false; for (const k of ['mealChk', 'wrap']) if (D.settings[k] === false) { delete D.settings[k]; ch = true; } if (ch) S.save(); }
+    if (has('notifTurnOn')) call('notifTurnOn'); else call('notifAsk');
+  }
+  ACT.remOn = () => { if (wait && Date.now() - wait.t < 1000) return; turnOn(!!(open && $('.rm3 h2') && /still off/.test($('.rm3 h2').textContent))); };          // a double tap asks once
+  ACT.notifFix = () => turnOn();          // the same way from Settings
+  const perm0 = window.onNotifPerm;
+  window.onNotifPerm = (ok, how) => {
+    if (perm0) perm0(ok); if (ok && (wait || open)) { yes(); return; } if (!wait) return;
+    if (how === 'settings') { wait.set = true; return; }          // the phone's page is open: the answer is there when they are back
+    if (how == null && Date.now() - wait.t < 900 && has('notifOpen')) { wait.set = true; call('notifOpen'); return; }          // an iPhone asks once only: a no at once is its settings' no
+    no();
+  };
+  const resume0 = window.appResume;
+  window.appResume = () => {
+    if (resume0) resume0(); start(); if (open && !wait && !off()) { yes(); return; }          // turned on in the phone's own settings meanwhile
+    if (wait && wait.set) { let k = 0; const w = wait, see = () => { if (wait !== w) return; if (!off()) { yes(); return; } if (++k < 5) setTimeout(see, 350); else no(); }; setTimeout(see, 200); }
+  };
+
+  // ---------------- by itself: at once after the update; on a new phone after its first questions ----------------
+  const ROOTS = ['days', 'workouts', 'calories', 'history', 'clubs', 'library'], sheetUp = () => { const s = $('#sheet'); return !!s && !s.classList.contains('hidden'); };
+  const covered = () => { const h = $('#hello166'); return !!(h && !h.classList.contains('go') && h.getClientRects().length) || !!$('#wait:not(.gone), #lock, #lightbox, #aiAsk'); };
+  const fresh = !M.toured && !S.hasData(); let quiet = 0, seen = false, timer = 0, till = 0;
+  function look() {
+    timer = 0; if (Remind.now || !due() || !off() || Date.now() > till) return;
+    if (sheetUp()) seen = true;
+    const free = !document.hidden && !D.active && !sheetUp() && !covered() && ROOTS.includes(A.top().name) && A.depth() === 1; quiet = free ? quiet || Date.now() : 0;
+    // a new phone: what it is used for, the trainer and the tour come first (they open one after the other)
+    const long = !fresh ? 250 : 1400, first = !fresh || (M.toured && (seen || S.hasData()));
+    if (free && first && Date.now() - quiet >= long) { ask(); return; }
+    timer = setTimeout(look, 200);
+  }
+  function start() { if (timer || window.__noAsk173 === true) return; till = Date.now() + 20 * 60000; quiet = 0; timer = setTimeout(look, 200); }
+  const Remind = window.Remind173 = { now: false, ask, page, next, missed, due, off, turnOn };
+  if (B) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0), { once: true }); else start(); }
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== share166.js ==== */
