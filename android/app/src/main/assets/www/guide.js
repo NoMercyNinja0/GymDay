@@ -168,6 +168,9 @@
   const v171 = k => () => codeNow() >= 106 && !!window[k], clubsOn = () => v171('Posts171')() && (!window.Use || window.Use.gym());
   // [version code, name, its lines, and for a small step after a big one: the version it is new to. Someone coming from before that reads the big one alone]
   const NEWS = [
+    [112, '1.74.0', [
+      ['🧾', 'Order screenshots with the restaurant’s own calories', 'Send a Swiggy or Zomato screenshot as a meal photo. GymDay sees where the order is from and uses that place’s own numbers when it publishes them. No name in the picture? It asks you.', 'Open Add food', go(() => { A.setRoot('calories'); setTimeout(() => A.ACT.kcAdd && A.ACT.kcAdd(), 300); }), () => !!window.Order174],
+    ]],
     [111, '1.73.1', [          // 1.73.0 (110) was replaced before it was released: its reminders came every day
       ['🔔', 'Reminders on the days you forget', 'Log your food and GymDay stays quiet. On a day with nothing logged it reminds you in the evening, and when the day before was empty too, in the afternoon as well. Change the times or turn them off whenever you like.', 'See your reminders', go(() => { A.setRoot('settings'); A.go('setPage', { p: 'notifs' }); }), () => !!window.Remind173 && !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
     ]],

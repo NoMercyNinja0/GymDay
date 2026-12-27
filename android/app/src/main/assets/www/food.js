@@ -4796,9 +4796,11 @@
   // v1.12: one photo or several (up to max) of the same meal or product, each made smaller first: [{ big, thumb }].
   // The gallery lets you pick several at once; the camera takes one at a time, and "+ Add a photo" adds the next.
   // v1.27: pictures handed over as data (shared to GymDay from another app), made smaller the same way: [{ big, thumb }]
+  // 1.74: a picture as tall as a phone's screen is a screenshot: a larger copy goes with it, so that small print can be read
+  const scrOf = (img, side) => (window.Order174 && side < 1568 && img.naturalHeight >= 1.9 * img.naturalWidth && img.naturalHeight > side ? { scr: shrink(img, 1568, 0.85) } : null);
   async function picsFrom(list, o) {
     o = o || {}; const side = o.side || 1200, q = o.q || 0.85, out = [];
-    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
+    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res(Object.assign({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }, scrOf(img, side))); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
     for (const x of (list || []).slice(0, 4)) { if (typeof x !== 'string' || !/^data:image\//.test(x)) continue; out.push((await load(x)) || { big: x, thumb: x }); }
     return out;
   }
@@ -4808,7 +4810,7 @@
     if (!o.noAi && window.__calm !== false && window.Cloud && window.Cloud.aiReady && !(await window.Cloud.aiReady(o.what))) return [];      // (tests with __calm = false: as before)
     // 1.35.2 (60): up to 10 for watch screenshots (o.limit: the most the caller takes in all, for the message)
     const max = Math.max(1, Math.min(10, o.max || 1)), side = o.side || 1200, q = o.q || 0.85;
-    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
+    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res(Object.assign({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }, scrOf(img, side))); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
     if (window.__pickImage) return Promise.resolve(window.__pickImage(!!o.camera, max)).then(async d => {          // tests: one picture, or a list of them
       const out = []; for (const x of (Array.isArray(d) ? d : d ? [d] : []).slice(0, max)) out.push((await load(x)) || { big: x, thumb: x }); return out;
     });

@@ -2,6 +2,10 @@
 
 How GymDay grew, from the first build on 14 November 2026. What is new in each version is also in the app, under **Settings → About GymDay → What's new**.
 
+## 1.74 (27 Dec 2026): order screenshots
+
+- **1.74.0:** a screenshot of a food delivery order, or a photo of the bill, gets the restaurant's own calories: from GymDay's list for 11 chains, from the web for any other place. No name in the picture? GymDay asks where the order was from. What a place doesn't publish stays an estimate and says so. The screenshot itself is not kept. Sent to the Android testers; not released for the iPhone yet.
+
 ## 1.73 (27 Dec 2026): reminders on the days you forget
 
 - **1.73.1:** once you've logged your food, GymDay stays quiet. A day with nothing logged gets one reminder in the evening; when the day before was empty too, one in the afternoon as well. Someone who only trains gets the same about workouts, never on a rest day. The first opening after the update asks to turn them on. Out for Android; the iPhone code has it too, not released there yet.

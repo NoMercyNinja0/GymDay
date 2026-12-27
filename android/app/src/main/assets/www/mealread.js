@@ -116,7 +116,7 @@
     const per = Object.assign(PER0(), x.per || {}), unit = UN[x.unit] ? x.unit : 'serving';
     const it = { name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Food', n: num(x.n) > 0 ? num(x.n) : 1, unit, each: num(x.each) > 0 ? num(x.each) : 100, id: x.id || '', per,
       made: Array.isArray(x.made) ? x.made.map(String).slice(0, 5) : [], src: x.src || 'home', proc: typeof x.proc === 'string' ? x.proc : 'A', add: { fat: num(x.add && x.add.fat), sugar: num(x.add && x.add.sugar) }, sure: x.sure == null ? 1 : +x.sure };
-    if (x.mem) it.mem = 1; if (x.lab) it.lab = 1; if (x.gw) it.gw = 1; if (x.kt) it.kt = 1; if (x.pk) it.pk = 1;
+    if (x.mem) it.mem = 1; if (x.lab) it.lab = 1; if (x.gw) it.gw = 1; if (x.kt) it.kt = 1; if (x.pk) it.pk = 1; if (Array.isArray(x.wb)) it.wb = x.wb; if (x.est) it.est = 1;
     if (byWeight(it)) { it.n = it.n * it.each; it.each = 1; }
     return it;
   }
@@ -157,15 +157,18 @@
     const Fd = F(), dbP = Fd && Fd.loadDb ? Fd.loadDb().catch(() => null) : Promise.resolve(null);      // the food list, for the staples' own numbers
     let r = null, err = null;
     // 1.54: guess: 1 asks for the closest food it looks like (marked Guess) when the AI isn't sure what a food is
-    try { r = await ask({ kind: 'read', text: mine.heard && mine.text.length < 400 ? `${mine.text} (said aloud; the phone heard: "${mine.heard}")` : mine.text || undefined, meal: mine.meal, ask: 3, me: aboutMe() || undefined, guess: mine.guess ? 1 : undefined }, mine.pics.map(p => p.big)); await dbP; } catch (e) { err = e || {}; }
+    const ord = mine.photo && window.Order174 && window.Order174.on() ? 1 : undefined;          // 1.74: the picture may be an order
+    try { r = await ask({ kind: 'read', ord, text: mine.heard && mine.text.length < 400 ? `${mine.text} (said aloud; the phone heard: "${mine.heard}")` : mine.text || undefined, meal: mine.meal, ask: 3, me: aboutMe() || undefined, guess: mine.guess ? 1 : undefined }, mine.pics.map(p => (ord && p.scr) || p.big)); await dbP; } catch (e) { err = e || {}; }
     if (R !== mine) return;
     if (!err && (!r || !r.read || !Array.isArray(r.read.items))) err = { old: true };
     if (err) return fail(mine, err);
+    if (ord && r.read.order && r.read.items.length) return window.Order174.took(mine, r.read);
     take(mine, r.read); mine.busy = false; sheet();
   }
-  function take(mine, read) {
-    mine.items = read.items.map(fresh).map(it => useMem(it, mine.photo));
-    const K = mine.photo && C() && C().photoK ? C().photoK() : null; mine.pc = null;
+  // asIs (1.74): an order: names and quantities from a list, not sizes from a photo
+  function take(mine, read, asIs) {
+    mine.items = read.items.map(fresh).map(it => (asIs ? it : useMem(it, mine.photo)));
+    const K = !asIs && mine.photo && C() && C().photoK ? C().photoK() : null; mine.pc = null;
     mine.items.forEach(it => { it.g0 = grams(it); if (K && !it.lab && it.sure < 2 && !(it.mem && it.each > 0 && mem().foods[fold(it.name)] && mem().foods[fold(it.name)].each)) { if (byWeight(it)) it.n = Math.round(it.n * K.k); else it.each = r1(it.each * K.k); it.pc = K.k; mine.pc = K; } });
     mine.questions = (read.questions || []).filter(q => q && mine.items[q.i] && Array.isArray(q.options) && q.options.length >= 2).slice(0, 3).map(q => ({ q: String(q.q), i: q.i, options: q.options }));
     mine.note = String(read.note || '');
@@ -189,7 +192,7 @@
   // ---------------------------------------------------------------- the screen
   const dot = it => (H() && H().dotOf ? H().dotOf(it) : '');
   function rowHtml(it, i) {
-    const v = vals(it), tags = (it.sure === 0 && !it.gw && !it.kt ? '<span class="mr-tag mr-guess">Guess</span>' : '') + (it.gw ? '<span class="mr-tag">weighed</span>' : it.mem ? '<span class="mr-tag">as usual</span>' : '') + (it.kt ? '<span class="mr-tag">your calories</span>' : '') + (it.lab ? '<span class="mr-tag">from the pack</span>' : '');
+    const v = vals(it), tags = (it.sure === 0 && !it.gw && !it.kt ? '<span class="mr-tag mr-guess">Guess</span>' : '') + (it.gw ? '<span class="mr-tag">weighed</span>' : it.mem ? '<span class="mr-tag">as usual</span>' : '') + (it.kt ? '<span class="mr-tag">your calories</span>' : '') + (it.lab ? '<span class="mr-tag">from the pack</span>' : '') + (window.Order174 && !it.kt ? window.Order174.tag(it) : '');
     let h = `<div class="mr-row" data-i="${i}"><div class="mr-top">${dot(it)}<button class="mr-name" data-act="rdOpen" data-i="${i}" data-w="name" aria-expanded="${it.open === 'name'}">${esc(it.name)}</button><button class="mr-kcal" data-act="rdOpen" data-i="${i}" data-w="kcal" aria-label="${n0(v.kcal)} kcal. Change the calories"><b id="rdK${i}">${n0(v.kcal)}</b> kcal</button><button class="mr-x" data-act="rdX" data-i="${i}" aria-label="Remove ${esc(it.name)}" title="Remove"></button></div>
       <div class="mr-amt"><button class="mr-step" data-act="rdStep" data-i="${i}" data-d="-1" aria-label="Less ${esc(it.name)}">−</button><button class="mr-n" data-act="rdOpen" data-i="${i}" data-w="amt" id="rdN${i}" aria-label="Amount: ${esc(amount(it))}. Change it">${esc(amount(it))}</button><button class="mr-step" data-act="rdStep" data-i="${i}" data-d="1" aria-label="More ${esc(it.name)}">+</button><span class="xs muted mr-each" id="rdE${i}">${byWeight(it) ? '' : `${g1(it.each)} ${wt(it)} each`}</span>${tags}</div>
       ${it.made.length ? `<div class="xs muted mr-made">${esc(it.made.join(' · '))}</div>` : ''}`;
@@ -221,13 +224,14 @@
   }
   function sheet() {
     R.fixes = R.fixes || []; if (typeof R.say !== 'string') R.say = '';
-    const edit = !!R.editId, pic = R.pics[0];
+    const edit = !!R.editId, pic = R.pics[0], oh = window.Order174 && R.ord ? window.Order174.html(R) : '';
     let h = `<h2>${edit ? 'Change this meal' : 'Check your meal'}</h2>${pic ? `<img class="kc-shot mr-shot" src="${pic.big || pic.thumb}" alt="Your meal">` : R.text && !edit ? `<p class="xs muted mr-said">“${esc(R.text)}”</p>` : ''}`;
     if (R.busy && R.fixing) h += `<div class="kc-ai">${A.aiWait('Putting that right…', `<b id="rdHeard" class="mr-heard">${quoted(R.now)}</b>What you said and the foods on the list go to the AI service set up for your account, only for this.`)}</div><div class="row mt16"><button class="btn grow" data-act="rdFixStop">Cancel</button></div>`;
     else if (R.busy) h += `<div class="kc-ai">${A.aiWait(R.guess && R.photo ? 'Guessing what it is…' : R.photo ? 'Reading your photo…' : 'Reading your meal…', `${R.photo ? 'The picture' : R.said ? 'What you said' : 'What you typed'} is sent to the AI service set up for your account, only to be read.`)}</div><div class="row mt16"><button class="btn grow" data-act="rdCancel">Cancel</button></div>`;
     else if (R.err && R.canGuess) h += `<p class="small mt8" id="rdErr">${esc(R.err)}</p><button class="btn primary block mt12" data-act="rdGuess">It’s food: guess it</button><p class="xs dim mt4">The AI names the closest food it looks like, marked Guess, for you to check.</p><div class="row mt12"><button class="btn" data-act="rdCancel">Close</button><button class="btn grow" data-act="rdRetype">${R.text ? 'Type it again' : 'Type it instead'}</button></div>`;
     else if (R.err) h += `<p class="small mt8" id="rdErr">${esc(R.err)}</p><div class="row mt16"><button class="btn" data-act="rdCancel">Close</button><button class="btn primary grow" data-act="rdRetype">${R.text ? 'Type it again' : 'Type it instead'}</button></div>`;
     else {
+      if (window.Order174 && R.ord) h += window.Order174.top(R);
       h += `<div class="kc-meals mr-meal" role="group" aria-label="Meal">${MEALS.map(([k, nm]) => `<button class="chip ${R.meal === k ? 'on' : ''}" data-act="rdMeal" data-v="${k}">${nm}</button>`).join('')}</div>${!edit && !R.t0 && C() && C().whenRow ? C().whenRow(R.meal, true) : ''}${meAsk()}
         ${R.questions.length ? `<div class="mr-qs" id="rdQs"><div class="k2">Quick check</div>${R.questions.map(qHtml).join('')}</div>` : ''}
         <div id="rdRows">${R.items.map(rowHtml).join('')}</div><button class="btn sm ghost mr-add" data-act="rdAdd">+ Add a food</button><div id="rdAddBox"></div>
@@ -236,6 +240,7 @@
         <p class="xs dim mt8">${R.photo ? 'Amounts from a photo are estimates: use − and +, or tap an amount to type what you weighed. ' : ''}Tap a name to pick another food, a number to change it${window.__v154 !== false ? ', ✕ to remove it' : ''}.</p><button class="kc-lk kc-lkb" data-act="rdMemOpen">What GymDay remembers</button>
         <div class="kc-foot"><div class="row">${sumHtml()}</div><div class="row mt12">${edit ? `<button class="btn danger" data-act="rdRemove">Remove</button>` : `<button class="btn" data-act="rdCancel">Cancel</button>`}<button class="btn primary grow" id="rdMain" data-act="${sayOn() ? 'rdFix' : 'rdSave'}">${mainText(edit)}</button></div><span class="sr-only" id="rdMainSay" aria-live="polite"></span></div>`;
     }
+    if (oh) h = oh;
     A.openSheet(h, s => {
       const panel = s.querySelector('.panel');
       panel.addEventListener('input', e => {
@@ -253,7 +258,7 @@
         if (k === 'kcal' && v > 0 && it.ref) {          // their own calories: the food keeps its make-up, scaled; no longer the list's own numbers
           const r = it.ref.kcal > 0 ? v / it.ref.kcal : 0, q = 100 / (grams(it) || 100);
           it.per = Object.assign({}, it.ref.per); if (r > 0) { for (const m of Object.keys(it.per)) if (it.per[m] != null) it.per[m] = it.per[m] * r; } else it.per.kcal = v * q;
-          it.id = ''; it.kt = 1;
+          it.id = ''; it.kt = 1; delete it.wb;
         }
         paintRow(i, t);
       });
@@ -347,6 +352,9 @@
     mine.items = r.read.items.map(fresh).map(it => {
       const old = before.find(b => b.k === fold(it.name)); if (!old) return it;
       const o = old.it, same = Math.abs(grams(o) - grams(it)) < 0.5 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5 && (o.id || '') === (it.id || '');
+      if (o.b0) it.b0 = o.b0;          // 1.74: an order's line: its first estimate, and a place's own numbers when the words changed neither them nor the size
+      if (o.wb && Math.abs(o.each - it.each) < 0.6 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5) { it.wb = o.wb; it.id = o.id; it.per = o.per; it.each = o.each; it.sure = o.sure; return it; }
+      if (o.est) it.est = 1;
       if (same) { for (const f of ['gw', 'kt', 'mem', 'pk', 'lab', 'g0']) if (o[f]) it[f] = o[f]; it.sure = o.sure; }
       else if (o.each !== it.each || num(o.per.kcal) !== num(it.per.kcal) || o.made.join('|') !== it.made.join('|')) keepMem(it, 'said', { how: !it.id || it.id !== o.id || o.made.join('|') !== it.made.join('|'), size: o.each !== it.each && !byWeight(it) });
       return it;
@@ -383,12 +391,13 @@
     else { const p = it.per; o.how = it.lab ? 'l' : 'n'; o.per = { k: r1(p.kcal), p: r1(p.p), c: r1(p.c), f: r1(p.f), fib: r1(p.fib) }; }
     const p = it.per || {}; if (p.sug != null || p.sat != null || p.salt != null) o.hx = [p.sug == null ? null : r1(p.sug), p.sat == null ? null : r1(p.sat), p.salt == null ? null : r2(p.salt)];
     o.n = r2(it.n); o.u = it.unit; o.ea = r1(it.each); if (it.made.length) o.md = it.made.slice(0, 5); if (it.src) o.sr = it.src; if (it.proc) o.pr = it.proc; if (it.add && (it.add.fat || it.add.sugar)) o.ad = [r1(it.add.fat), r1(it.add.sugar)];
+    if (it.wb) o.wb = it.wb; if (it.est) o.es = 1;          // 1.74: a place's own numbers, or an order's estimate
     o.su = it.sure; if (it.gw) o.gw = 1; if (it.kt) o.kt = 1; if (it.mem) o.mm = 1; if (it.lab) o.lb = 1;
     return o;
   }
   const itemOf = x => fresh({ name: x.nm || String(x.name || '').replace(/,[^,]*$/, ''), n: x.n || 1, unit: x.u || (x.g > 0 ? 'g' : 'serving'), each: x.ea || (x.u ? 100 : x.g || 100), id: x.fid || '',
     per: x.per ? { kcal: x.per.k, p: x.per.p, c: x.per.c, f: x.per.f, fib: x.per.fib, sug: x.hx ? x.hx[0] : null, sat: x.hx ? x.hx[1] : null, salt: x.hx ? x.hx[2] : null } : x.g > 0 ? { kcal: x.kcal * 100 / x.g, p: num(x.p) * 100 / x.g, c: num(x.c) * 100 / x.g, f: num(x.f) * 100 / x.g, fib: num(x.fib) * 100 / x.g } : { kcal: x.kcal },
-    made: x.md || [], src: x.sr || 'home', proc: x.pr || '', add: x.ad ? { fat: x.ad[0], sugar: x.ad[1] } : null, sure: x.su == null ? 2 : x.su, gw: x.gw, kt: x.kt, mem: x.mm, lab: x.lb, pk: x.pk });
+    made: x.md || [], src: x.sr || 'home', proc: x.pr || '', add: x.ad ? { fat: x.ad[0], sugar: x.ad[1] } : null, sure: x.su == null ? 2 : x.su, gw: x.gw, kt: x.kt, mem: x.mm, lab: x.lb, pk: x.pk, wb: x.wb, est: x.es });
   ACT.rdSave = () => {
     const mine = R; if (!mine || mine.busy) return;
     if (String(mine.say || '').trim() || String((($('#rdSay') || {}).value) || '').trim()) { toast('Tap Fix first'); return; }          // 1.62: words in the Fix box are not saved by accident
@@ -464,5 +473,5 @@
     <div class="row" style="padding:6px 0"><div class="grow">What GymDay remembers<div class="xs dim">Your usual sizes and how your food is made, from your answers: ${memList().length} food${memList().length === 1 ? '' : 's'}</div></div><button class="btn sm" data-act="rdMemOpen">Open</button></div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optRead') { st().kcRead = t.checked; S.save(true); toast(t.checked ? 'The AI reads your meals' : 'Meals are matched to the food list'); } });
 
-  window.Read = { can, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
+  window.Read = { kit: { cur: () => R, sheet: () => sheet(), take }, can, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
 })();

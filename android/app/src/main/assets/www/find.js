@@ -129,7 +129,7 @@
     ['🌙', 'Evening wrap-up', 'notification night 9 pm summary reminder log food', page('settings', 'setPage', { p: 'extras' })],
     ['🩹', 'Soreness for each part', 'sore soreness doms aching muscle head part long head upper chest each part how sore', page('settings', 'setPage', { p: 'extras' })],
     ['🧂', 'How was it made? (meal photos)', 'oil butter ghee salt pepper sugar jaggery honey milk sauce mayo cheese cream cooked estimate meal photo questions', page('settings', 'setPage', { p: window.__calm === false ? 'extras' : 'food' }), () => !!window.Cook],
-    ['🧾', 'Order screenshot', 'swiggy zomato bill delivery order ordered in restaurant food screenshot log items', () => { A.setRoot('days'); ACT.ordIntro(); }, () => !!ACT.ordIntro],
+    ['🧾', 'Order screenshot', 'swiggy zomato bill delivery order ordered in restaurant food screenshot log items', () => { A.setRoot('calories'); setTimeout(() => ACT.kcPhoto(), 250); }, () => !!window.Order174 && !!ACT.kcPhoto],
     ['⚖', 'Which pack is better?', 'compare two packs packets labels nutrition protein sugar salt per 100 g healthier', () => { A.setRoot('days'); ACT.packCmp(); }, () => !!ACT.packCmp],
     ['🔗', 'Recipe from a link', 'youtube instagram recipe link url website import recipe', () => { A.setRoot('days'); if (ACT.kcAddHome) { ACT.kcAddHome(); setTimeout(() => ACT.kcRecipeLink(), 80); } }, () => !!ACT.kcRecipeLink],
     ['📤', 'Share days', 'share send days workout plan split link club mates friend code', () => { daysRoot(); ACT.daysShare(); }, () => !!ACT.daysShare && !!S.data.days.length],
