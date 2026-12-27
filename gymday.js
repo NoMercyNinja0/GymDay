@@ -1022,7 +1022,7 @@ try {
 window.GYMDAY_CLOUD = window.GYMDAY_CLOUD || { url: 'https://nyvpzgenkzarhcnlttqa.supabase.co', key: 'sb_publishable_siOiIMqwygG1PeFd6tLO6A_sseZ5mAy' };
 
 // This build. Keep in step with versionCode / versionName in app/build.gradle.kts.
-window.GYMDAY_APP = { code: 111, name: '1.73.1' };
+window.GYMDAY_APP = { code: 112, name: '1.74.0' };
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== setkit.js ==== */
 try {
@@ -1434,6 +1434,8 @@ try {
   const recipeRead = o => aiCall(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({ kind: 'recipe' }, o && o.url ? { url: String(o.url).slice(0, 500) } : o && o.text ? { text: String(o.text).slice(0, 6000) } : { images: ((o && o.images) || []).slice(0, 4) }), token: t, timeout: o && o.url ? 90000 : 60000 }));
   // v1.28: an order screenshot (with the restaurant's numbers from the web), a packet's table to compare, a workout program
   const orderShots = list => aiCall(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'shot', images: list.slice(0, 4) }, token: t, timeout: 120000 }));
+  // 1.74: what was ordered at one place, with that place's own numbers (the server tries for up to a minute)
+  const placeLookup = b => aiCall(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({}, b, { kind: 'place' }), token: t, timeout: 75000 }));
   const packRead = list => aiCall(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'pack', images: list.slice(0, 2) }, token: t, timeout: 60000 }));
   const programRead = o => aiCall(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({ kind: 'program' }, o && o.text ? { text: String(o.text).slice(0, 6000) } : { images: ((o && o.images) || []).slice(0, 4) }), token: t, timeout: 60000 }));
   const fridgeRead = (list, ctx) => aiCall(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'fridge', images: list.slice(0, 4), ctx: ctx || '' }, token: t, timeout: 60000 }));
@@ -1925,7 +1927,7 @@ try {
     sendCode, verifyCode, signInPassword, setPassword, signInWay, reverify, signOut, loadProfile, setProfile, setAvatar, deleteAccount, latest, setLatest, notice, noticeSet, noticeAdmin, inviteLink, days, daysLink,
     foodOn, setFoodShare, shareFood, foodDay, foodItem, dayKey, noFood: false,
     preview: s => shareItem(s, true),          // 1.72: a workout the way clubs would see it
-    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, doIt, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
+    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, doIt, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, placeLookup, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
   };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
@@ -17156,9 +17158,11 @@ try {
   // v1.12: one photo or several (up to max) of the same meal or product, each made smaller first: [{ big, thumb }].
   // The gallery lets you pick several at once; the camera takes one at a time, and "+ Add a photo" adds the next.
   // v1.27: pictures handed over as data (shared to GymDay from another app), made smaller the same way: [{ big, thumb }]
+  // 1.74: a picture as tall as a phone's screen is a screenshot: a larger copy goes with it, so that small print can be read
+  const scrOf = (img, side) => (window.Order174 && side < 1568 && img.naturalHeight >= 1.9 * img.naturalWidth && img.naturalHeight > side ? { scr: shrink(img, 1568, 0.85) } : null);
   async function picsFrom(list, o) {
     o = o || {}; const side = o.side || 1200, q = o.q || 0.85, out = [];
-    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
+    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res(Object.assign({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }, scrOf(img, side))); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
     for (const x of (list || []).slice(0, 4)) { if (typeof x !== 'string' || !/^data:image\//.test(x)) continue; out.push((await load(x)) || { big: x, thumb: x }); }
     return out;
   }
@@ -17168,7 +17172,7 @@ try {
     if (!o.noAi && window.__calm !== false && window.Cloud && window.Cloud.aiReady && !(await window.Cloud.aiReady(o.what))) return [];      // (tests with __calm = false: as before)
     // 1.35.2 (60): up to 10 for watch screenshots (o.limit: the most the caller takes in all, for the message)
     const max = Math.max(1, Math.min(10, o.max || 1)), side = o.side || 1200, q = o.q || 0.85;
-    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
+    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res(Object.assign({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }, scrOf(img, side))); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
     if (window.__pickImage) return Promise.resolve(window.__pickImage(!!o.camera, max)).then(async d => {          // tests: one picture, or a list of them
       const out = []; for (const x of (Array.isArray(d) ? d : d ? [d] : []).slice(0, max)) out.push((await load(x)) || { big: x, thumb: x }); return out;
     });
@@ -19102,7 +19106,7 @@ try {
     const per = Object.assign(PER0(), x.per || {}), unit = UN[x.unit] ? x.unit : 'serving';
     const it = { name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Food', n: num(x.n) > 0 ? num(x.n) : 1, unit, each: num(x.each) > 0 ? num(x.each) : 100, id: x.id || '', per,
       made: Array.isArray(x.made) ? x.made.map(String).slice(0, 5) : [], src: x.src || 'home', proc: typeof x.proc === 'string' ? x.proc : 'A', add: { fat: num(x.add && x.add.fat), sugar: num(x.add && x.add.sugar) }, sure: x.sure == null ? 1 : +x.sure };
-    if (x.mem) it.mem = 1; if (x.lab) it.lab = 1; if (x.gw) it.gw = 1; if (x.kt) it.kt = 1; if (x.pk) it.pk = 1;
+    if (x.mem) it.mem = 1; if (x.lab) it.lab = 1; if (x.gw) it.gw = 1; if (x.kt) it.kt = 1; if (x.pk) it.pk = 1; if (Array.isArray(x.wb)) it.wb = x.wb; if (x.est) it.est = 1;
     if (byWeight(it)) { it.n = it.n * it.each; it.each = 1; }
     return it;
   }
@@ -19143,15 +19147,18 @@ try {
     const Fd = F(), dbP = Fd && Fd.loadDb ? Fd.loadDb().catch(() => null) : Promise.resolve(null);      // the food list, for the staples' own numbers
     let r = null, err = null;
     // 1.54: guess: 1 asks for the closest food it looks like (marked Guess) when the AI isn't sure what a food is
-    try { r = await ask({ kind: 'read', text: mine.heard && mine.text.length < 400 ? `${mine.text} (said aloud; the phone heard: "${mine.heard}")` : mine.text || undefined, meal: mine.meal, ask: 3, me: aboutMe() || undefined, guess: mine.guess ? 1 : undefined }, mine.pics.map(p => p.big)); await dbP; } catch (e) { err = e || {}; }
+    const ord = mine.photo && window.Order174 && window.Order174.on() ? 1 : undefined;          // 1.74: the picture may be an order
+    try { r = await ask({ kind: 'read', ord, text: mine.heard && mine.text.length < 400 ? `${mine.text} (said aloud; the phone heard: "${mine.heard}")` : mine.text || undefined, meal: mine.meal, ask: 3, me: aboutMe() || undefined, guess: mine.guess ? 1 : undefined }, mine.pics.map(p => (ord && p.scr) || p.big)); await dbP; } catch (e) { err = e || {}; }
     if (R !== mine) return;
     if (!err && (!r || !r.read || !Array.isArray(r.read.items))) err = { old: true };
     if (err) return fail(mine, err);
+    if (ord && r.read.order && r.read.items.length) return window.Order174.took(mine, r.read);
     take(mine, r.read); mine.busy = false; sheet();
   }
-  function take(mine, read) {
-    mine.items = read.items.map(fresh).map(it => useMem(it, mine.photo));
-    const K = mine.photo && C() && C().photoK ? C().photoK() : null; mine.pc = null;
+  // asIs (1.74): an order: names and quantities from a list, not sizes from a photo
+  function take(mine, read, asIs) {
+    mine.items = read.items.map(fresh).map(it => (asIs ? it : useMem(it, mine.photo)));
+    const K = !asIs && mine.photo && C() && C().photoK ? C().photoK() : null; mine.pc = null;
     mine.items.forEach(it => { it.g0 = grams(it); if (K && !it.lab && it.sure < 2 && !(it.mem && it.each > 0 && mem().foods[fold(it.name)] && mem().foods[fold(it.name)].each)) { if (byWeight(it)) it.n = Math.round(it.n * K.k); else it.each = r1(it.each * K.k); it.pc = K.k; mine.pc = K; } });
     mine.questions = (read.questions || []).filter(q => q && mine.items[q.i] && Array.isArray(q.options) && q.options.length >= 2).slice(0, 3).map(q => ({ q: String(q.q), i: q.i, options: q.options }));
     mine.note = String(read.note || '');
@@ -19175,7 +19182,7 @@ try {
   // ---------------------------------------------------------------- the screen
   const dot = it => (H() && H().dotOf ? H().dotOf(it) : '');
   function rowHtml(it, i) {
-    const v = vals(it), tags = (it.sure === 0 && !it.gw && !it.kt ? '<span class="mr-tag mr-guess">Guess</span>' : '') + (it.gw ? '<span class="mr-tag">weighed</span>' : it.mem ? '<span class="mr-tag">as usual</span>' : '') + (it.kt ? '<span class="mr-tag">your calories</span>' : '') + (it.lab ? '<span class="mr-tag">from the pack</span>' : '');
+    const v = vals(it), tags = (it.sure === 0 && !it.gw && !it.kt ? '<span class="mr-tag mr-guess">Guess</span>' : '') + (it.gw ? '<span class="mr-tag">weighed</span>' : it.mem ? '<span class="mr-tag">as usual</span>' : '') + (it.kt ? '<span class="mr-tag">your calories</span>' : '') + (it.lab ? '<span class="mr-tag">from the pack</span>' : '') + (window.Order174 && !it.kt ? window.Order174.tag(it) : '');
     let h = `<div class="mr-row" data-i="${i}"><div class="mr-top">${dot(it)}<button class="mr-name" data-act="rdOpen" data-i="${i}" data-w="name" aria-expanded="${it.open === 'name'}">${esc(it.name)}</button><button class="mr-kcal" data-act="rdOpen" data-i="${i}" data-w="kcal" aria-label="${n0(v.kcal)} kcal. Change the calories"><b id="rdK${i}">${n0(v.kcal)}</b> kcal</button><button class="mr-x" data-act="rdX" data-i="${i}" aria-label="Remove ${esc(it.name)}" title="Remove"></button></div>
       <div class="mr-amt"><button class="mr-step" data-act="rdStep" data-i="${i}" data-d="-1" aria-label="Less ${esc(it.name)}">−</button><button class="mr-n" data-act="rdOpen" data-i="${i}" data-w="amt" id="rdN${i}" aria-label="Amount: ${esc(amount(it))}. Change it">${esc(amount(it))}</button><button class="mr-step" data-act="rdStep" data-i="${i}" data-d="1" aria-label="More ${esc(it.name)}">+</button><span class="xs muted mr-each" id="rdE${i}">${byWeight(it) ? '' : `${g1(it.each)} ${wt(it)} each`}</span>${tags}</div>
       ${it.made.length ? `<div class="xs muted mr-made">${esc(it.made.join(' · '))}</div>` : ''}`;
@@ -19207,13 +19214,14 @@ try {
   }
   function sheet() {
     R.fixes = R.fixes || []; if (typeof R.say !== 'string') R.say = '';
-    const edit = !!R.editId, pic = R.pics[0];
+    const edit = !!R.editId, pic = R.pics[0], oh = window.Order174 && R.ord ? window.Order174.html(R) : '';
     let h = `<h2>${edit ? 'Change this meal' : 'Check your meal'}</h2>${pic ? `<img class="kc-shot mr-shot" src="${pic.big || pic.thumb}" alt="Your meal">` : R.text && !edit ? `<p class="xs muted mr-said">“${esc(R.text)}”</p>` : ''}`;
     if (R.busy && R.fixing) h += `<div class="kc-ai">${A.aiWait('Putting that right…', `<b id="rdHeard" class="mr-heard">${quoted(R.now)}</b>What you said and the foods on the list go to the AI service set up for your account, only for this.`)}</div><div class="row mt16"><button class="btn grow" data-act="rdFixStop">Cancel</button></div>`;
     else if (R.busy) h += `<div class="kc-ai">${A.aiWait(R.guess && R.photo ? 'Guessing what it is…' : R.photo ? 'Reading your photo…' : 'Reading your meal…', `${R.photo ? 'The picture' : R.said ? 'What you said' : 'What you typed'} is sent to the AI service set up for your account, only to be read.`)}</div><div class="row mt16"><button class="btn grow" data-act="rdCancel">Cancel</button></div>`;
     else if (R.err && R.canGuess) h += `<p class="small mt8" id="rdErr">${esc(R.err)}</p><button class="btn primary block mt12" data-act="rdGuess">It’s food: guess it</button><p class="xs dim mt4">The AI names the closest food it looks like, marked Guess, for you to check.</p><div class="row mt12"><button class="btn" data-act="rdCancel">Close</button><button class="btn grow" data-act="rdRetype">${R.text ? 'Type it again' : 'Type it instead'}</button></div>`;
     else if (R.err) h += `<p class="small mt8" id="rdErr">${esc(R.err)}</p><div class="row mt16"><button class="btn" data-act="rdCancel">Close</button><button class="btn primary grow" data-act="rdRetype">${R.text ? 'Type it again' : 'Type it instead'}</button></div>`;
     else {
+      if (window.Order174 && R.ord) h += window.Order174.top(R);
       h += `<div class="kc-meals mr-meal" role="group" aria-label="Meal">${MEALS.map(([k, nm]) => `<button class="chip ${R.meal === k ? 'on' : ''}" data-act="rdMeal" data-v="${k}">${nm}</button>`).join('')}</div>${!edit && !R.t0 && C() && C().whenRow ? C().whenRow(R.meal, true) : ''}${meAsk()}
         ${R.questions.length ? `<div class="mr-qs" id="rdQs"><div class="k2">Quick check</div>${R.questions.map(qHtml).join('')}</div>` : ''}
         <div id="rdRows">${R.items.map(rowHtml).join('')}</div><button class="btn sm ghost mr-add" data-act="rdAdd">+ Add a food</button><div id="rdAddBox"></div>
@@ -19222,6 +19230,7 @@ try {
         <p class="xs dim mt8">${R.photo ? 'Amounts from a photo are estimates: use − and +, or tap an amount to type what you weighed. ' : ''}Tap a name to pick another food, a number to change it${window.__v154 !== false ? ', ✕ to remove it' : ''}.</p><button class="kc-lk kc-lkb" data-act="rdMemOpen">What GymDay remembers</button>
         <div class="kc-foot"><div class="row">${sumHtml()}</div><div class="row mt12">${edit ? `<button class="btn danger" data-act="rdRemove">Remove</button>` : `<button class="btn" data-act="rdCancel">Cancel</button>`}<button class="btn primary grow" id="rdMain" data-act="${sayOn() ? 'rdFix' : 'rdSave'}">${mainText(edit)}</button></div><span class="sr-only" id="rdMainSay" aria-live="polite"></span></div>`;
     }
+    if (oh) h = oh;
     A.openSheet(h, s => {
       const panel = s.querySelector('.panel');
       panel.addEventListener('input', e => {
@@ -19239,7 +19248,7 @@ try {
         if (k === 'kcal' && v > 0 && it.ref) {          // their own calories: the food keeps its make-up, scaled; no longer the list's own numbers
           const r = it.ref.kcal > 0 ? v / it.ref.kcal : 0, q = 100 / (grams(it) || 100);
           it.per = Object.assign({}, it.ref.per); if (r > 0) { for (const m of Object.keys(it.per)) if (it.per[m] != null) it.per[m] = it.per[m] * r; } else it.per.kcal = v * q;
-          it.id = ''; it.kt = 1;
+          it.id = ''; it.kt = 1; delete it.wb;
         }
         paintRow(i, t);
       });
@@ -19333,6 +19342,9 @@ try {
     mine.items = r.read.items.map(fresh).map(it => {
       const old = before.find(b => b.k === fold(it.name)); if (!old) return it;
       const o = old.it, same = Math.abs(grams(o) - grams(it)) < 0.5 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5 && (o.id || '') === (it.id || '');
+      if (o.b0) it.b0 = o.b0;          // 1.74: an order's line: its first estimate, and a place's own numbers when the words changed neither them nor the size
+      if (o.wb && Math.abs(o.each - it.each) < 0.6 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5) { it.wb = o.wb; it.id = o.id; it.per = o.per; it.each = o.each; it.sure = o.sure; return it; }
+      if (o.est) it.est = 1;
       if (same) { for (const f of ['gw', 'kt', 'mem', 'pk', 'lab', 'g0']) if (o[f]) it[f] = o[f]; it.sure = o.sure; }
       else if (o.each !== it.each || num(o.per.kcal) !== num(it.per.kcal) || o.made.join('|') !== it.made.join('|')) keepMem(it, 'said', { how: !it.id || it.id !== o.id || o.made.join('|') !== it.made.join('|'), size: o.each !== it.each && !byWeight(it) });
       return it;
@@ -19369,12 +19381,13 @@ try {
     else { const p = it.per; o.how = it.lab ? 'l' : 'n'; o.per = { k: r1(p.kcal), p: r1(p.p), c: r1(p.c), f: r1(p.f), fib: r1(p.fib) }; }
     const p = it.per || {}; if (p.sug != null || p.sat != null || p.salt != null) o.hx = [p.sug == null ? null : r1(p.sug), p.sat == null ? null : r1(p.sat), p.salt == null ? null : r2(p.salt)];
     o.n = r2(it.n); o.u = it.unit; o.ea = r1(it.each); if (it.made.length) o.md = it.made.slice(0, 5); if (it.src) o.sr = it.src; if (it.proc) o.pr = it.proc; if (it.add && (it.add.fat || it.add.sugar)) o.ad = [r1(it.add.fat), r1(it.add.sugar)];
+    if (it.wb) o.wb = it.wb; if (it.est) o.es = 1;          // 1.74: a place's own numbers, or an order's estimate
     o.su = it.sure; if (it.gw) o.gw = 1; if (it.kt) o.kt = 1; if (it.mem) o.mm = 1; if (it.lab) o.lb = 1;
     return o;
   }
   const itemOf = x => fresh({ name: x.nm || String(x.name || '').replace(/,[^,]*$/, ''), n: x.n || 1, unit: x.u || (x.g > 0 ? 'g' : 'serving'), each: x.ea || (x.u ? 100 : x.g || 100), id: x.fid || '',
     per: x.per ? { kcal: x.per.k, p: x.per.p, c: x.per.c, f: x.per.f, fib: x.per.fib, sug: x.hx ? x.hx[0] : null, sat: x.hx ? x.hx[1] : null, salt: x.hx ? x.hx[2] : null } : x.g > 0 ? { kcal: x.kcal * 100 / x.g, p: num(x.p) * 100 / x.g, c: num(x.c) * 100 / x.g, f: num(x.f) * 100 / x.g, fib: num(x.fib) * 100 / x.g } : { kcal: x.kcal },
-    made: x.md || [], src: x.sr || 'home', proc: x.pr || '', add: x.ad ? { fat: x.ad[0], sugar: x.ad[1] } : null, sure: x.su == null ? 2 : x.su, gw: x.gw, kt: x.kt, mem: x.mm, lab: x.lb, pk: x.pk });
+    made: x.md || [], src: x.sr || 'home', proc: x.pr || '', add: x.ad ? { fat: x.ad[0], sugar: x.ad[1] } : null, sure: x.su == null ? 2 : x.su, gw: x.gw, kt: x.kt, mem: x.mm, lab: x.lb, pk: x.pk, wb: x.wb, est: x.es });
   ACT.rdSave = () => {
     const mine = R; if (!mine || mine.busy) return;
     if (String(mine.say || '').trim() || String((($('#rdSay') || {}).value) || '').trim()) { toast('Tap Fix first'); return; }          // 1.62: words in the Fix box are not saved by accident
@@ -19450,7 +19463,7 @@ try {
     <div class="row" style="padding:6px 0"><div class="grow">What GymDay remembers<div class="xs dim">Your usual sizes and how your food is made, from your answers: ${memList().length} food${memList().length === 1 ? '' : 's'}</div></div><button class="btn sm" data-act="rdMemOpen">Open</button></div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optRead') { st().kcRead = t.checked; S.save(true); toast(t.checked ? 'The AI reads your meals' : 'Meals are matched to the food list'); } });
 
-  window.Read = { can, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
+  window.Read = { kit: { cur: () => R, sheet: () => sheet(), take }, can, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== suppdata.js ==== */
@@ -29398,7 +29411,7 @@ try {
     ['🌙', 'Evening wrap-up', 'notification night 9 pm summary reminder log food', page('settings', 'setPage', { p: 'extras' })],
     ['🩹', 'Soreness for each part', 'sore soreness doms aching muscle head part long head upper chest each part how sore', page('settings', 'setPage', { p: 'extras' })],
     ['🧂', 'How was it made? (meal photos)', 'oil butter ghee salt pepper sugar jaggery honey milk sauce mayo cheese cream cooked estimate meal photo questions', page('settings', 'setPage', { p: window.__calm === false ? 'extras' : 'food' }), () => !!window.Cook],
-    ['🧾', 'Order screenshot', 'swiggy zomato bill delivery order ordered in restaurant food screenshot log items', () => { A.setRoot('days'); ACT.ordIntro(); }, () => !!ACT.ordIntro],
+    ['🧾', 'Order screenshot', 'swiggy zomato bill delivery order ordered in restaurant food screenshot log items', () => { A.setRoot('calories'); setTimeout(() => ACT.kcPhoto(), 250); }, () => !!window.Order174 && !!ACT.kcPhoto],
     ['⚖', 'Which pack is better?', 'compare two packs packets labels nutrition protein sugar salt per 100 g healthier', () => { A.setRoot('days'); ACT.packCmp(); }, () => !!ACT.packCmp],
     ['🔗', 'Recipe from a link', 'youtube instagram recipe link url website import recipe', () => { A.setRoot('days'); if (ACT.kcAddHome) { ACT.kcAddHome(); setTimeout(() => ACT.kcRecipeLink(), 80); } }, () => !!ACT.kcRecipeLink],
     ['📤', 'Share days', 'share send days workout plan split link club mates friend code', () => { daysRoot(); ACT.daysShare(); }, () => !!ACT.daysShare && !!S.data.days.length],
@@ -29751,7 +29764,10 @@ try {
   const v171 = k => () => codeNow() >= 106 && !!window[k], clubsOn = () => v171('Posts171')() && (!window.Use || window.Use.gym());
   // [version code, name, its lines, and for a small step after a big one: the version it is new to. Someone coming from before that reads the big one alone]
   const NEWS = [
-    [111, '1.73.1', [          // 1.73.0 (110) was replaced before it was released
+    [112, '1.74.0', [
+      ['🧾', 'Order screenshots with the restaurant’s own calories', 'Send a Swiggy or Zomato screenshot as a meal photo. GymDay sees where the order is from and uses that place’s own numbers when it publishes them. No name in the picture? It asks you.', 'Open Add food', go(() => { A.setRoot('calories'); setTimeout(() => A.ACT.kcAdd && A.ACT.kcAdd(), 300); }), () => !!window.Order174],
+    ]],
+    [111, '1.73.1', [          // 1.73.0 (110) was replaced before it was released: its reminders came every day
       ['🔔', 'Reminders on the days you forget', 'Log your food and GymDay stays quiet. On a day with nothing logged it reminds you in the evening, and when the day before was empty too, in the afternoon as well. Change the times or turn them off whenever you like.', 'See your reminders', go(() => { A.setRoot('settings'); A.go('setPage', { p: 'notifs' }); }), () => !!window.Remind173 && !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
     ]],
     [109, '1.72.0', [
@@ -40400,6 +40416,106 @@ try {
   window.Share172 = { on, nm, best, records, recs, recCard, lines, chip, member, card, ask, may, byItself, rows, split, state: Q };
 })();
 } catch (e) { setTimeout(function () { throw e; }, 0); }
+/* ==== order174.js ==== */
+try {
+/* GymDay 1.74 (112): an order screenshot. A meal photo that turns out to be a food order (Swiggy, Zomato, a bill) gets the numbers of
+   the place it is from: a chain GymDay already has is matched to its own dishes, any other place is looked up on the web by the
+   account's AI. No name in the picture: GymDay asks where it was from. What a place does not publish stays the first read's estimate
+   and says so. The picture of an order is not kept (it can show a name, an address, a phone number). Off: window.__ord174 = false. */
+(function () {
+  'use strict';
+  const A = window.App, ACT = A && A.ACT, K = window.Read && window.Read.kit; if (!K || window.__ord174 === false) return;
+  const esc = A.esc, $ = A.$, toast = m => window.toast(m), F = () => window.Food;
+  const num = v => { const x = +v; return isFinite(x) ? x : 0; }, r1 = v => Math.round(v * 10) / 10;
+  const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const on = () => { const Cl = window.Cloud; return !!(window.__placeLook || (Cl && Cl.placeLookup)); };
+
+  // ---------------------------------------------------------------- a chain whose own numbers are in GymDay's food list
+  const ALSO = { 'dindigul thalappakatti': ['thalappakatti'], kfc: ['kentucky fried chicken'], 'mcdonalds india': ['mcdonalds', 'mc donalds'], 'wow momo': ['wow momos'], 'la pinoz': ['la pino z', 'lapinoz'], dominos: ['domino s'] };
+  function known(place) {
+    const Fd = F(), DB = Fd && Fd.dbRaw && Fd.dbRaw(), p = ` ${fold(place)} `; if (!DB || p.length < 5) return [];
+    const by = new Map(); for (const x of DB.list) if ((x.src >= 9 && x.src <= 12) || x.src === 14) { const g = String(DB.gr[x.gr] || '').replace(/^Restaurant chains: /, ''); if (!by.has(g)) by.set(g, []); by.get(g).push(x); }
+    for (const [g, rows] of by) {
+      const k = fold(g); if (![k].concat(ALSO[k] || []).some(n => p.includes(` ${n} `))) continue;
+      return rows.slice(0, 160).map(x => ({ id: x.id, name: x.name, per: Math.round(Fd.dbFood(x).base.kcal), s: Fd.unitsOf(x).filter(u => !u.gram && !u.junk && u.g > 0 && u.label !== 'oz').slice(0, 3).map(u => [u.label, r1(u.g)]) })).filter(x => x.per > 0 && x.s.length);
+    }
+    return [];
+  }
+
+  // ---------------------------------------------------------------- the read said: this is an order
+  function took(mine, read) {
+    const o = read.order || {}; K.take(mine, read, true);
+    mine.items.forEach(it => { if (it.unit === 'g' || it.unit === 'ml') { it.each = it.n * it.each || 100; it.n = 1; } it.unit = 'serving'; it.src = 'out'; it.sure = 1; it.est = 1; it.b0 = { each: it.each, id: it.id, per: Object.assign({}, it.per) }; });
+    mine.questions = []; mine.pics = []; mine.photo = false; mine.text = ''; mine.busy = false;
+    mine.ord = { place: String(o.place || '').trim(), area: String(o.area || '').trim(), app: String(o.app || '').trim(), st: 'ask', src: [], run: 0 };
+    if (!mine.ord.place) return K.sheet();
+    look(mine);
+  }
+  async function look(mine) {
+    const o = mine.ord, run = ++o.run, list = mine.items.slice(); o.st = 'look'; o.fail = 0; o.src = []; o.asked = o.place; K.sheet();
+    const Fd = F(); try { if (Fd && Fd.loadDb) await Fd.loadDb(); } catch (e) { /* the web alone */ }
+    if (K.cur() !== mine || o.run !== run) return;
+    const body = { place: o.place, area: o.area || undefined, items: list.map(it => ({ name: it.name, qty: it.n })), known: known(o.place) }; if (!body.known.length) delete body.known;
+    let r = null, err = null;
+    try { r = await (window.__placeLook ? window.__placeLook(body) : window.Cloud.placeLookup(body)); } catch (e) { err = e || {}; }
+    if (K.cur() !== mine || o.run !== run) return;
+    o.st = 'done';
+    if (err || !r || !Array.isArray(r.items)) { o.fail = 1; o.why = err && err.status === 429 ? String(err.message || '').replace(/\s*(Type|Take) .*$/, '') : ''; K.sheet(); return; }
+    list.forEach(base); o.src = (Array.isArray(r.sources) ? r.sources : []).filter(s => s && /^https:\/\//.test(s.uri)).slice(0, 5);
+    for (const a of r.items) { const it = list[a.i]; if (it) put(it, a, o.place); }
+    o.none = r.kind === 'local'; K.sheet();
+  }
+  function base(it) { it.each = it.b0.each; it.id = it.b0.id; it.per = Object.assign({}, it.b0.per); it.est = 1; it.sure = 1; for (const k of ['wb', 'gw', 'kt', 'sized', 'mem']) delete it[k]; }
+  // one item's own numbers, for ONE of it as ordered; how many were ordered stays as it is
+  function put(it, a, place) {
+    const g = num(a.grams);
+    if (a.id) {
+      const Fd = F(), x = Fd && Fd.rowById && Fd.rowById(a.id); if (!x) return; const b = Fd.dbFood(x).base;
+      it.id = x.id; it.per = { kcal: b.kcal, p: b.p, c: b.c, f: b.f, fib: b.fib, sug: null, sat: null, salt: null }; if (g > 0) it.each = g;
+      if (x.src === 14) return;          // a famous place's dish that GymDay worked out from its menu: still an estimate, for this place
+      it.sure = 2; delete it.est; it.wb = ['r', place]; return;
+    }
+    const kc = num(a.kcal);
+    if (!(kc > 0)) { if (g > 0) it.each = g; return; }          // not found: the estimate, for the weight the place gives
+    const was = it.per, had = num(was.kcal); it.id = '';
+    it.each = g > 0 ? g : had > 0 ? Math.max(it.each * 0.5, Math.min(it.each * 2, kc * 100 / had)) : it.each;          // no weight given: the one that fits the calories, within reason
+    if (kc / it.each > 9) it.each = r1(kc / 9);
+    const q = 100 / it.each, k = kc * q, own = a.protein != null && a.carbs != null && a.fat != null, m = had > 0 ? k / had : 0, sc = v => (v == null ? null : m > 0 ? v * m : null);
+    it.per = own ? { kcal: k, p: a.protein * q, c: a.carbs * q, f: a.fat * q, fib: a.fibre != null ? a.fibre * q : num(sc(was.fib)), sug: a.sugar != null ? a.sugar * q : sc(was.sug), sat: a.sat != null ? a.sat * q : sc(was.sat), salt: a.salt != null ? a.salt * q : sc(was.salt) }
+      : m > 0 ? { kcal: k, p: num(was.p) * m, c: num(was.c) * m, f: num(was.f) * m, fib: num(was.fib) * m, sug: sc(was.sug), sat: sc(was.sat), salt: sc(was.salt) } : Object.assign({}, was, { kcal: k });
+    it.sure = 2; delete it.est; it.wb = [a.basis === 'delivery app' ? 'd' : a.basis === 'database' ? 'b' : a.basis === 'abroad' ? 'a' : 'r', place]; if (!own) it.wb.push(1);
+  }
+
+  // ---------------------------------------------------------------- the screens
+  const names = R => R.items.map(it => `<li>${it.n > 1.01 ? `${r1(it.n)} × ` : ''}${esc(it.name)}</li>`).join('');
+  const from = o => (o.app && !/^bill$/i.test(o.app) ? `Your ${esc(o.app)} order` : 'Your order');
+  function html(R) {          // in place of the check screen: the question, or the wait
+    const o = R.ord; if (!o || R.busy || R.err || o.st === 'done') return '';
+    if (o.st === 'look') return `<div class="kc-ai">${A.aiWait(`Getting ${esc(o.place)}’s numbers…`, `<ul class="or-l">${names(R)}</ul>This usually takes 5 to 30 seconds. The place’s name and these items go to the AI service set up for your account, only for this.`)}</div><div class="row mt16"><button class="btn grow" data-act="orEst">Use estimates instead</button></div>`;
+    return `<h2 id="orH">Where was this order from?</h2><p class="small muted mt4">GymDay then uses that place’s own calories, not a general guess.</p><ul class="or-l">${names(R)}</ul>
+      <label class="lbl mt12" for="orPlace">Restaurant or café</label><input class="input" id="orPlace" maxlength="60" autocomplete="off" autocapitalize="words" enterkeyhint="search" placeholder="e.g. Burger King" value="${esc(o.place)}">
+      <button class="btn primary block mt12" data-act="orGo">Get its numbers</button><button class="btn ghost block mt8" data-act="orEst">${o.asked ? 'Back' : 'Not sure: use estimates'}</button>`;
+  }
+  function top(R) {           // on the check screen: where the numbers are from
+    const o = R.ord; if (!o || o.st !== 'done') return '';
+    const n = R.items.length, own = R.items.filter(it => it.wb).length, P = esc(o.place);
+    const say = !o.asked ? 'These are estimates.' : o.fail ? `${P}’s numbers couldn’t be looked up just now, so these are estimates.${o.why ? ' ' + esc(o.why) : ''}` : own === n ? (n > 1 ? 'All with this place’s own numbers.' : 'With this place’s own numbers.') : own ? `${own} of ${n} with this place’s own numbers. The rest are estimates.` : (n > 1 ? 'No calories from this place were found for these foods, so these are estimates.' : 'No calories from this place were found for this food, so this is an estimate.');
+    return `<div class="or-top"><div class="grow"><b>${o.asked ? P : from(o)}</b><div class="small muted" id="orSay">${say}</div>${o.src.length && own ? `<details class="or-src"><summary>Where from</summary>${o.src.map((s, i) => `<button class="kc-lk" data-act="orLink" data-i="${i}">${esc(s.title)}</button>`).join('')}</details>` : ''}</div><button class="btn sm" data-act="${o.fail ? 'orAgain' : 'orAsk'}">${o.fail ? 'Try again' : o.asked ? 'Change' : 'Add place'}</button></div>`;
+  }
+  const TAG = { r: 'own numbers', d: 'delivery app', b: 'food database', a: 'same chain abroad' };
+  const tag = it => (it.wb ? `<span class="mr-tag or-own">${TAG[it.wb[0]] || TAG.r}</span>` : it.est && !it.kt && !it.gw ? '<span class="mr-tag">estimate</span>' : '');
+
+  const cur = () => { const R = K.cur(); return R && R.ord && !R.busy ? R : null; };
+  ACT.orGo = () => { const R = cur(), i = $('#orPlace'), v = String((i && i.value) || '').replace(/\s+/g, ' ').trim(); if (!R || R.ord.st !== 'ask') return; if (v.length < 2) { A.fieldErr('orPlace', 'Type the name of the place.'); return; } if (fold(v) !== fold(R.ord.place)) R.ord.area = ''; R.ord.place = v; look(R); };
+  ACT.orEst = () => { const R = cur(); if (!R) return; const o = R.ord; if (o.st === 'look') { o.run++; o.asked = ''; o.fail = 0; R.items.forEach(it => { if (it.b0) base(it); }); } else if (o.asked) o.place = o.asked; o.st = 'done'; K.sheet(); };
+  ACT.orAsk = () => { const R = cur(); if (!R) return; R.ord.st = 'ask'; K.sheet(); };
+  ACT.orAgain = () => { const R = cur(); if (R && R.ord.place) look(R); };
+  ACT.orLink = el => { const R = cur(), s = R && R.ord.src[+el.dataset.i]; if (s) window.open(s.uri, '_blank'); };
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'orPlace') { e.preventDefault(); ACT.orGo(); } });
+
+  window.Order174 = { on, took, html, top, tag, known, put };
+})();
+} catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== help171.js ==== */
 try {
 /* GymDay 1.71 · the words about what is new: Help, the page descriptions and Search (help171.js). Each goes with its own part: switched off, it is not written about. */
@@ -40472,7 +40588,12 @@ try {
   if (window.Native && window.Native.R3 && window.Native.R3()) {          // 1.73
     swap('progress', 'Notifications (1.51)', /Meal reminder \(2:00 pm\): only on a day with no food logged by then; a tap opens Add food, and its buttons add your usual lunch or take a meal photo\./, 'Afternoon (2:00 pm): only when nothing was logged the day before and nothing yet that day; its buttons add your usual lunch, take a meal photo or start the workout.');
     swap('progress', 'Notifications (1.51)', /Evening \(8:30 pm\): the day’s meals, calories and protein, and your workout with its time, or, on a day without one, a reminder with what is left of the week’s goal and what comes next\./, 'Evening (8:30 pm): only on a day with nothing logged. Switch on Every day and both also come when you’ve logged: in the afternoon what to do next, and in the evening the day’s meals, calories and protein, and your workout with its time.');          // 1.73.1
+    swap('progress', 'Notifications (1.51)', /The evening protein reminder is now off unless you switch it on \(Settings → More features\), since the evening one says your protein\./, 'The evening protein reminder is off unless you switch it on (Settings → More features).');          // after 1.73.1
     add('progress', 'Notifications (1.51)', 'Turn on your reminders (1.73)', 'GymDay can only remind you if your phone allows it. After the update it asks once, and once more two days later if you said no. To turn them on later: Settings → Notifications → Turn on notifications. If your phone doesn’t ask any more, its own settings page for GymDay opens: switch notifications on there and come back. Once you’ve logged food, GymDay stays quiet that day. With nothing logged you get one reminder, at 8:30 pm; when the day before was empty too, one at 2:00 pm as well. Someone who trains but hasn’t logged food for two weeks gets them about the gym instead: in the evening when a planned workout is missing, in the afternoon after three days without one, never on a rest day and not once the week’s goal is reached. Show me one now, at the bottom of that page, sends one at once.');
+  }
+  if (window.Order174) {          // 1.74
+    swap('food', 'Restaurant and canteen food', /The separate Eating out screen, restaurant menus and order screenshots are gone\./, 'For a Swiggy or Zomato order, a screenshot does it: see Order screenshots.');
+    add('food', 'Restaurant and canteen food', 'Order screenshots (1.74)', 'Add a screenshot of a Swiggy or Zomato order, or a photo of the bill, as a meal photo. GymDay reads what was ordered and from where. For McDonald’s, KFC, Burger King, Domino’s, Pizza Hut, Subway, Starbucks and a few more it already has their numbers; any other place is looked up on the web, which takes up to half a minute. No name in the picture? GymDay asks where it was from. Each food says “own numbers” or “estimate”: small places usually publish no calories, so there it stays an estimate. Wrong place? Tap Change. The screenshot itself is not kept, because it can show your address. It needs an account and a signal.');
   }
   // the pages, for "About this page"
   window.About171 = Object.assign(window.About171 || {}, window.Real172 ? { eaten: ['🍚', 'Eaten so far', 'The weight of everything you logged, next to a real thing, with what you ate in the last 30 days in counts. The next one comes with time. How it is counted, and who says what each thing weighs, is at the bottom.', 'progress'] } : {},
