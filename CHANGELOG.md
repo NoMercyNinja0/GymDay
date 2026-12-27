@@ -2,6 +2,10 @@
 
 How GymDay grew, from the first build on 14 November 2026. What is new in each version is also in the app, under **Settings → About GymDay → What's new**.
 
+## 1.73 (27 Dec 2026): reminders on the days you forget
+
+- **1.73.1:** once you've logged your food, GymDay stays quiet. A day with nothing logged gets one reminder in the evening; when the day before was empty too, one in the afternoon as well. Someone who only trains gets the same about workouts, never on a rest day. The first opening after the update asks to turn them on. Out for Android; the iPhone code has it too, not released there yet.
+
 ## 1.70–1.72 (25–26 Dec 2026): a trainer, posts, and real things
 
 - **1.72.0:** clubs show what each person really did (every exercise, weight and record) once they say yes; Eaten so far and records next to real things; the last small graphs redrawn; amounts go by a quarter; every main page opens in 0.16 s or less on a slow processor.

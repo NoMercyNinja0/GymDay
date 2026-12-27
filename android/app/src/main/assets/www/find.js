@@ -64,7 +64,7 @@
     // 1.51
     ['💬', 'Ask', 'ask a question assistant ai chat how is my going what can i do for what should i whole log how many how often when did i total count look up lookup', () => ACT.askOpen && ACT.askOpen(), () => !!(window.Ask && window.Ask.ON())],
     ['🕒', 'Eating pattern', 'meal times when i eat first meal last meal snacks timing spread across the day pattern', () => A.go('eatPattern'), () => calOn() && !!A.VIEWS.eatPattern && !!(window.Food && window.Food.TON && window.Food.TON())],
-    ['🔔', 'Notifications', 'notification morning evening meal reminder brief wrap up alerts time bell fresh words wording different each day', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
+    ['🔔', 'Notifications', 'notification morning afternoon evening meal reminder reminders remind me brief wrap up alerts time bell turn on fresh words wording different each day', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
     ['◎', 'Today', 'home dashboard rings summary start page', root('days')],
     ['🍽', 'Food', 'calories eaten meals breakfast lunch dinner snacks log diet', () => ACT.openCalories(), calOn],
     ['📚', 'Library', 'exercises list all movements', root('library')],

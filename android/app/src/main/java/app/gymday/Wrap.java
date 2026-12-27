@@ -41,7 +41,7 @@ public class Wrap extends BroadcastReceiver {
         }
     }
 
-    private static String tomorrow(JSONObject d, long now) {
+    static String tomorrow(JSONObject d, long now) {
         JSONObject plan = d.optJSONObject("plan");
         Calendar t = Calendar.getInstance();
         t.setTimeInMillis(now);
@@ -61,9 +61,11 @@ public class Wrap extends BroadcastReceiver {
      */
     static String[] lines2(JSONObject d, long now) {
         String today = Nudges.dayKey(now);
-        boolean fresh = today.equals(d.optString("day", "")), food = d.optBoolean("food", false);
+        int nf0 = today.equals(d.optString("day", "")) ? d.optInt("nf", 0) : 0;
+        // 1.73: for someone who trains but doesn't log food ("fo" false) it is about the training
+        boolean fresh = today.equals(d.optString("day", "")), food = d.optBoolean("food", false) && (nf0 > 0 || d.optBoolean("fo", true));
         String wn = fresh ? d.optString("wn", "") : "";
-        int nf = fresh ? d.optInt("nf", 0) : 0, nm = fresh ? d.optInt("nm", 0) : 0, wmin = fresh ? d.optInt("wmin", 0) : 0;
+        int nf = nf0, nm = fresh ? d.optInt("nm", 0) : 0, wmin = fresh ? d.optInt("wmin", 0) : 0;
         String next = tomorrow(d, now), week = Brief.weekLine(d, now);
         String eat;
         if (food && nf > 0) {
@@ -77,7 +79,8 @@ public class Wrap extends BroadcastReceiver {
             JSONObject plan = d.optJSONObject("plan");
             JSONObject p = plan == null ? null : plan.optJSONObject(today);
             boolean rest = p != null && p.optString("w", "").isEmpty() && !p.has("up");
-            if (!food && week.isEmpty() && next.isEmpty()) return null;
+            if (!food && week.isEmpty() && next.isEmpty())          // 1.73: every evening, also with nothing to tell
+                return d.optInt("r3", 0) > 0 ? new String[]{Brief.word(d, "et", "Your day in GymDay", now), "Did you train today? It takes a minute to add.", ""} : null;
             List<String> parts = new ArrayList<>();
             parts.add(rest ? Brief.word(d, "ed", "Rest day", now) : Brief.word(d, "er", "No workout today", now));
             if (!week.isEmpty()) parts.add(week);
@@ -116,13 +119,22 @@ public class Wrap extends BroadcastReceiver {
     }
 
     static void show(Context c) {
+        show(c, false);
+    }
+
+    /** now: "Show me one now" in the settings (1.73): also when the switch is off. */
+    static void show(Context c, boolean now) {
         JSONObject d = Brief.data(c);
-        if (!d.optBoolean("wOn", false)) return;
-        String[] l = lines(d, System.currentTimeMillis());
+        if (!now && !d.optBoolean("wOn", false)) return;
+        // 1.73.1: what is missing (MealCheck.missing); with nothing missing the day in short, only with "Every day" (or "Show me one now")
+        Face.Day t0 = d.optInt("r3", 0) > 0 ? new Face.Day(c, System.currentTimeMillis()) : null;
+        String[] miss = t0 == null ? null : MealCheck.missing(t0, true);
+        if (t0 != null && miss == null && !now && d.optInt("rq", 0) > 0) return;
+        String[] l = miss != null ? miss : lines(d, System.currentTimeMillis());
         if (l == null) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CH, "Evening wrap-up", NotificationManager.IMPORTANCE_DEFAULT);
-        ch.setDescription("One notification each evening: today's workout, calories and protein, and what is on tomorrow");
+        NotificationChannel ch = new NotificationChannel(CH, t0 == null ? "Evening wrap-up" : "Evening", NotificationManager.IMPORTANCE_DEFAULT);
+        ch.setDescription(t0 == null ? "One notification each evening: today's workout, calories and protein, and what is on tomorrow" : "In the evening, when nothing is logged that day");
         nm.createNotificationChannel(ch);
         Intent go = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         // 1.51: with nothing eaten yet, a tap opens Add food ("food"); the older words open the Food tab
@@ -136,7 +148,9 @@ public class Wrap extends BroadcastReceiver {
                 .setStyle(new Notification.BigTextStyle().bigText(l[1]))
                 .setAutoCancel(true)
                 .setContentIntent(open);
-        if (d.has("x")) picture(c, b, l, System.currentTimeMillis());
+        if (miss != null) {
+            if ("food".equals(l[2])) MealCheck.mealButtons(c, b, t0, open, 86, ID);
+        } else if (d.has("x")) picture(c, b, l, System.currentTimeMillis());
         nm.notify(ID, b.build());
     }
 
@@ -173,6 +187,7 @@ public class Wrap extends BroadcastReceiver {
             if (!wl.isEmpty()) text = (wl + " today.\n" + text).trim();
             String week = trained ? Brief.weekLine(d, now) : "";          // on a day without a workout the first ring shows it
             if (!week.isEmpty()) text = (text.trim() + "\n" + week).trim();
+            if (text.trim().isEmpty()) text = l[1];          // 1.73.1: "Did you train today? …" also when it is opened
             Notes.open(b, c, title, text.trim(), Notes.night(c, parts.toArray(new Notes.Part[0])));
         } catch (Throwable ignored) {
         }

@@ -591,7 +591,15 @@ public class MainActivity extends Activity {
             boolean ok = h != null && h.has(HealthBridge.EXER);
             web.evaluateJavascript("window.onHealthExerPerm&&window.onHealthExerPerm(" + ok + ")", null);
         } else if (requestCode == REQ_NOTIF) {
-            web.evaluateJavascript("window.onNotifPerm&&window.onNotifPerm(" + WorkoutNotifier.allowed(this) + ")", null);
+            // 1.73: an empty answer is no answer (a second tap while the phone's question is open, or it was put away): the page looks again when the app comes back
+            if (grantResults.length == 0 && notifFrom != 0) return;
+            boolean on = WorkoutNotifier.allowed(this);
+            long took = notifFrom == 0 ? Long.MAX_VALUE : android.os.SystemClock.elapsedRealtime() - notifFrom;
+            notifFrom = 0;
+            // 1.73: a no within a second that nobody can have tapped, and Android won't ask again: the phone's own page for it opens instead
+            boolean settings = !on && took < 1000 && !shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS");
+            if (settings) notifPage();
+            web.evaluateJavascript("window.onNotifPerm&&window.onNotifPerm(" + on + "," + (settings ? "'settings'" : "'ask'") + ")", null);
         } else if (requestCode == REQ_MIC) {
             // 1.51: allowed → start listening as asked; refused → the page hears "error" 9 (insufficient permissions)
             boolean e = earsWaiting, want = micWanted;
@@ -611,6 +619,20 @@ public class MainActivity extends Activity {
             if (openChooser(params)) return;
             fileCallback.onReceiveValue(null);
             fileCallback = null;
+        }
+    }
+
+    /** 1.73: when notifTurnOn asked (elapsedRealtime), 0 = it didn't. */
+    private long notifFrom = 0;
+
+    /** The phone's own page for GymDay's notifications. */
+    private void notifPage() {
+        try {
+            Intent i = new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
+            i.putExtra("android.provider.extra.APP_PACKAGE", getPackageName());
+            startActivity(i);
+        } catch (Exception e) {
+            toast("Open the phone's Settings, then Apps, GymDay, Notifications");
         }
     }
 
@@ -1383,6 +1405,37 @@ public class MainActivity extends Activity {
             });
         }
 
+        /**
+         * 1.73: turns GymDay's notifications on. Android 13 and newer asks the person; when they were switched off in the phone's settings, or on an
+         * older Android, there is nothing to ask and the phone's page for GymDay's notifications opens. The page hears onNotifPerm(on, "ask" or "settings").
+         */
+        @JavascriptInterface
+        public void notifTurnOn() {
+            runOnUiThread(() -> {
+                try {
+                    boolean on = WorkoutNotifier.allowed(MainActivity.this);
+                    if (!on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        notifFrom = android.os.SystemClock.elapsedRealtime();
+                        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIF);
+                        return;
+                    }
+                    if (!on) notifPage();
+                    web.evaluateJavascript("window.onNotifPerm&&window.onNotifPerm(" + on + ",'settings')", null);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        /** 1.73: "Show me one now" in Settings → Notifications: the reminder of this time of the day, as it would come now. */
+        @JavascriptInterface
+        public void notifTest() {
+            try {
+                if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < 17) MealCheck.show(MainActivity.this, true);
+                else Wrap.show(MainActivity.this, true);
+            } catch (Exception ignored) {
+            }
+        }
+
         /** Status bar and the phone's own button bar follow the app's dark or light background. */
         @JavascriptInterface
         public void themeBars(final boolean light) {
@@ -1406,15 +1459,7 @@ public class MainActivity extends Activity {
         /** The phone's own notification settings for GymDay (for when notifications were switched off there). */
         @JavascriptInterface
         public void notifOpen() {
-            runOnUiThread(() -> {
-                try {
-                    Intent i = new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
-                    i.putExtra("android.provider.extra.APP_PACKAGE", getPackageName());
-                    startActivity(i);
-                } catch (Exception e) {
-                    toast("Open the phone's Settings, then Apps, GymDay, Notifications");
-                }
-            });
+            runOnUiThread(MainActivity.this::notifPage);
         }
 
         /** When to ask "still training?" by notification if the workout is left running; 0 = not at all. */

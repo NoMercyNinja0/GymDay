@@ -59,6 +59,7 @@
     notifAllowed: function () { return !!G.notif; },
     notifAsk: function () { post('notifAsk'); },
     notifOpen: function () { post('openSettings'); },
+    notifTest: function () { post('notifTest'); },          // 1.73: "Show me one now" in Settings, Notifications
     stillAt: function (ms) { post('stillAt', [String(ms)]); },
     remindersSet: function (json) { post('remindersSet', [String(json)]); },
     suppRemindSet: function (json) { post('suppRemindSet', [String(json)]); },

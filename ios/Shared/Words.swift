@@ -173,9 +173,10 @@ enum Words {
     /// nothing else to say.
     static func wrap2(_ d: [String: Any], on day: Date) -> (String, String, Bool)? {
         let key = AppGroup.dayKey(day)
-        let fresh = J.str(d, "day") == key, food = J.bool(d, "food")
+        let fresh = J.str(d, "day") == key, nf = fresh ? int(d, "nf") : 0
+        let food = J.bool(d, "food") && (nf > 0 || foodFirst(d))          // 1.73: for someone who trains but doesn't log food it is about the training
         let wn = fresh ? J.str(d, "wn") : ""
-        let nf = fresh ? int(d, "nf") : 0, nm = fresh ? int(d, "nm") : 0, wmin = fresh ? int(d, "wmin") : 0
+        let nm = fresh ? int(d, "nm") : 0, wmin = fresh ? int(d, "wmin") : 0
         let next = tomorrow(d, after: day), week = weekLine(d, at: day)
         let eat: String
         if food && nf > 0 {
@@ -191,7 +192,9 @@ enum Words {
         if wn.isEmpty {
             let p = plan(d, key)
             let rest = p != nil && J.str(p, "w").isEmpty && p?["up"] == nil
-            if !food && week.isEmpty && next.isEmpty { return nil }
+            if !food && week.isEmpty && next.isEmpty {          // 1.73: every evening, also with nothing to tell
+                return int(d, "r3") > 0 ? (word(d, "et", "Your day in GymDay", on: day), "Did you train today? It takes a minute to add.", false) : nil
+            }
             var parts = [rest ? word(d, "ed", "Rest day", on: day) : word(d, "er", "No workout today", on: day)]
             if !week.isEmpty { parts.append(week) }
             if !next.isEmpty { parts.append(next) }
@@ -211,5 +214,87 @@ enum Words {
         if J.str(d, "day") == AppGroup.dayKey(day) && int(d, "nf") > 0 { return nil }
         if WLog.sums(day).0 > 0 { return nil }          // 1.66: a meal logged from a widget or a reminder counts
         return (word(d, "mr", "Log your first meal", on: day), "No meals logged yet today. Type what you ate or add a photo.")
+    }
+
+    /// 1.73: food is what the reminders are about: it is logged at all, and not by someone who only trains ("fo"), as Android's MealCheck.foodFirst.
+    static func foodFirst(_ d: [String: Any]) -> Bool { J.bool(d, "food") && (d["fo"] == nil || J.bool(d, "fo")) }
+
+    /// 1.73.1: how many days ago a day ("2026-12-24") was: 0 today, 1 yesterday; -1: there is none (or it is no day).
+    static func gap(_ key: String, _ now: Date) -> Int {
+        let p = key.split(separator: "-", omittingEmptySubsequences: false)
+        guard key.utf8.count == 10, p.count == 3, p[0].count == 4, p[1].count == 2, p[2].count == 2, let y = Int(p[0]), let m = Int(p[1]), let d = Int(p[2]) else { return -1 }
+        var c = DateComponents()
+        c.year = y; c.month = m; c.day = d; c.hour = 12
+        guard let a = Calendar.current.date(from: c), let b = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: now) else { return -1 }
+        return max(0, Int((b.timeIntervalSince(a) / 86400).rounded()))
+    }
+
+    /// "on Thursday" (up to six days ago) or "9 days ago".
+    private static func ago(_ gap: Int, _ now: Date) -> String {
+        if gap > 6 { return "\(gap) days ago" }
+        let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+        let day = Calendar.current.date(byAdding: .day, value: -gap, to: now) ?? now
+        return "on " + names[(Calendar.current.component(.weekday, from: day) + 6) % 7]
+    }
+
+    /// 1.73.1: what is missing, for the afternoon's or the evening's reminder: (title, text, what a tap opens, the day Start begins), or nil: nothing
+    /// is, so nobody is bothered; the same as Android's MealCheck.missing. Food: in the evening when nothing is logged that day; in the afternoon when
+    /// the day before had nothing either. Someone who only trains: in the evening on a planned day without its workout (with no weekly plan: when the day
+    /// before had none either), in the afternoon after three days without one; never on a rest day, and not once the week's goal is reached.
+    static func missing(_ t: DayFacts, evening: Bool) -> (String, String, String, String)? {
+        let d = t.d, due = t.due, name = due?.0 ?? "", id = due?.1 ?? "", planned = due != nil && t.up != name
+        let m = due == nil ? 0 : int(J.obj(J.obj(t.x, "days"), id), "m"), about = m > 0 ? "About \(m) min. " : ""
+        if foodFirst(d) {
+            let g = gap(J.str(d, "lf"), t.now)
+            if g == 0 || t.kcal > 0 || (t.fresh && int(d, "nf") > 0) { return nil }
+            if evening {
+                let wn = t.fresh ? J.str(d, "wn") : "", min0 = t.fresh ? int(d, "wmin") : 0, next = tomorrow(d, after: t.now)
+                let more = !wn.isEmpty ? "\n" + wn + (min0 > 0 ? " · \(min0) min" : "") + " ✓" : next.isEmpty ? "" : "\n" + next
+                return (word(d, "nt", "Nothing logged today", on: t.now), word(d, "nx", "Add what you ate before you sleep. A photo of dinner is a good start.", on: t.now) + more, "food", "")
+            }
+            if g == 1 || WLog.sums(Calendar.current.date(byAdding: .day, value: -1, to: t.now) ?? t.now).0 > 0 { return nil }
+            let title = g < 0 ? word(d, "mr", "Log your first meal", on: t.now) : g > 6 ? "Nothing logged for \(g) days" : "Nothing logged since " + ago(g, t.now).dropFirst(3)
+            return (title, "Type what you ate, say it or take a photo. It takes a minute." + (planned ? "\n" + name + " is still to come today" + (m > 0 ? ", about \(m) min." : ".") : ""), "food", "")
+        }
+        let g = gap(J.str(d, "lw"), t.now)
+        if g == 0 || t.done || t.on[t.mon0] || (t.goal > 0 && t.n >= t.goal) || (!planned && t.later != nil) { return nil }
+        if g > 0 && g < (!evening ? 3 : planned ? 1 : 2) { return nil }
+        let last = g < 0 ? "" : " Your last workout was " + ago(g, t.now) + "."
+        if evening {
+            let week = weekLine(d, at: t.now)
+            return ("Did you train today?", (planned ? name + " was planned for today. " : "") + "Adding a workout takes a minute." + (week.isEmpty ? "" : "\n" + week), "", "")
+        }
+        if planned { return (name + " is still to do today", about + "Tap Start when you’re there." + last, "", id) }
+        if due != nil { return ("Next: " + name, about + "Tap Start when you’re there." + last, "", id) }
+        return ("Ready for a workout?", "Pick one and press Start. GymDay remembers your weights." + last, "", "")
+    }
+
+    /// 1.73: what the afternoon says, every day, as Android's MealCheck.noon: (title, text, what a tap opens: "food" (Add food), "foodtab" or ""
+    /// (Today), the day Start begins or ""): add the day's food or the lunch, the workout still to come, the protein to go, or how the day stands.
+    static func noon(_ t: DayFacts) -> (String, String, String, String) {
+        let d = t.d, due = t.due, name = due?.0 ?? "", id = due?.1 ?? ""
+        let any = t.kcal > 0 || (t.fresh && int(d, "nf") > 0)
+        let today = due != nil && t.up != name          // on the plan for today, not just the one that comes next
+        let m = due == nil ? 0 : int(J.obj(J.obj(t.x, "days"), id), "m"), about = m > 0 ? "About \(m) min. " : ""
+        let left = t.pt - t.p
+        let gym = today ? "\n" + name + " is still to come today" + (m > 0 ? ", about \(m) min." : ".") : ""
+        let protein = t.p > 0 ? " and " + n0(t.p) + (t.pt > 0 ? " of " + n0(t.pt) : "") + " g protein" : ""
+        let sofar = n0(t.kcal) + " kcal" + protein + " so far."
+        if foodFirst(d) {
+            if !any { return (word(d, "mr", "Log your first meal", on: t.now), "Type what you ate or add a photo. It takes a few seconds." + gym, "food", "") }
+            if t.min >= 720 && t.min < 1080 && !t.got("l") { return (word(d, "ml", "Time to add your lunch", on: t.now), sofar + gym, "food", "") }
+            if today { return (name + " is still to do", about + "Food today: " + sofar, "", id) }
+            if t.pt > 0 && left >= 10 { return ("\(Int(left.rounded())) g protein to go", sofar + " Tap to see what fits.", "foodtab", "") }
+            return (word(d, "ms", "Your day so far", on: t.now), sofar + " Tap to see what’s left.", "foodtab", "")
+        }
+        if today { return (name + " is still to do today", about + "Tap Start when you’re there.", "", id) }
+        if due != nil {
+            let go = t.goal - t.n
+            return ("Next: " + name, about + (go > 0 ? "\(go) \(go == 1 ? "workout" : "workouts") to go this week." : "Whenever you’re ready."), "", id)
+        }
+        let next = t.nextWords
+        if t.done || t.on[t.mon0] { return ("Workout done today", (next.isEmpty ? "" : next + ". ") + "Tap to see what you lifted.", "", "") }
+        if t.later != nil { return ("Rest day today", next + ". Tap to see how rested your muscles are.", "", "") }
+        return ("Ready for a workout?", "Pick one and press Start. GymDay remembers your weights.", "", "")
     }
 }

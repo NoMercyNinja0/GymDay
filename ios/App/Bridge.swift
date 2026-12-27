@@ -129,6 +129,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         // reminders
         case "notifAsk": askNotifications()
         case "openSettings": phone.openSettings()
+        case "notifTest": Reminders.shared.test()          // 1.73: "Show me one now"
         case "stillAt": Reminders.shared.still(at: d(0))
         case "remindersSet": Reminders.shared.gym(json: s(0))
         case "suppRemindSet": Reminders.shared.supps(json: s(0))
