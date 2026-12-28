@@ -66,6 +66,46 @@ final class SharedPhoto {
         return a.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /** 1.77: when a photo was taken, from what the camera wrote into it ("2026:12:27 13:15:02", and "+05:30" on newer phones):
+     *  the moment in ms, or 0 when it says nothing usable. Where no zone is written, the phone's own is meant (here). */
+    static long takenMs(String when, String zone, java.util.TimeZone here) {
+        if (when == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{4})[:\\-](\\d{2})[:\\-](\\d{2})[ T](\\d{2}):(\\d{2})(?::(\\d{2}))?").matcher(when.trim());
+        if (!m.find()) return 0;
+        int y = Integer.parseInt(m.group(1)), mo = Integer.parseInt(m.group(2)), d = Integer.parseInt(m.group(3));
+        int h = Integer.parseInt(m.group(4)), mi = Integer.parseInt(m.group(5)), s = m.group(6) == null ? 0 : Integer.parseInt(m.group(6));
+        if (y < 2000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 60) return 0;
+        java.util.TimeZone tz = here == null ? java.util.TimeZone.getDefault() : here;
+        if (zone != null) {
+            java.util.regex.Matcher z = java.util.regex.Pattern.compile("^([+-])(\\d{2}):?(\\d{2})$").matcher(zone.trim());
+            if (z.find()) tz = java.util.TimeZone.getTimeZone("GMT" + z.group(1) + z.group(2) + ":" + z.group(3));
+        }
+        java.util.Calendar c = java.util.Calendar.getInstance(tz);
+        c.clear();
+        c.set(y, mo - 1, d, h, mi, s);
+        return c.getTimeInMillis();
+    }
+
+    /** The two things a picture's EXIF says about that: { when it was taken, its zone }, either may be null. */
+    static String[] takenText(ExifInterface e) {
+        String t = e.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
+        if (t == null) t = e.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED);
+        if (t == null) t = e.getAttribute(ExifInterface.TAG_DATETIME);
+        return new String[]{t, e.getAttribute("OffsetTimeOriginal")};          // (the zone: named in full, Android has had a constant for it only since 11)
+    }
+
+    /** 1.77: when a picture another app hands over was taken (ms), or 0: it cannot be read, or says nothing. */
+    static long takenAt(ContentResolver cr, Uri u, String own) {
+        if (!allowed(u, own)) return 0;
+        try (InputStream in = cr.openInputStream(u)) {
+            if (in == null) return 0;
+            String[] t = takenText(new ExifInterface(in));
+            return takenMs(t[0], t[1], null);
+        } catch (Exception | OutOfMemoryError e) {
+            return 0;
+        }
+    }
+
     static String dataUrl(ContentResolver cr, Uri u, int max, String own) {
         if (!allowed(u, own)) return null;
         try {

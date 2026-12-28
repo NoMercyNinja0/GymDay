@@ -47,7 +47,8 @@ final class Router {
     weak var host: WebViewController?
 
     /// gymday://join/ABC123 (a club invite), gymday://go/food (a widget or a Control Center button), gymday://start/<day id>,
-    /// gymday://days/CODE (1.57: days someone shared, through the server's link page)
+    /// gymday://days/CODE (1.57: days someone shared, through the server's link page), gymday://workin (1.77: "Tell Ravi": Today,
+    /// and the question is looked for at once)
     func open(_ url: URL) {
         guard url.scheme == "gymday" else { return }
         let parts = url.pathComponents.filter { $0 != "/" }
@@ -62,6 +63,8 @@ final class Router {
         case "days":
             let code = String((parts.last ?? "").unicodeScalars.filter { $0.isASCII && CharacterSet.alphanumerics.contains($0) })
             if code.count >= 6 && code.count <= 12 { host?.handOver("days", code, fn: "onDaysLink") }
+        case "workin":
+            host?.run("window.onWorkinLink&&window.onWorkinLink()")
         default:
             break
         }

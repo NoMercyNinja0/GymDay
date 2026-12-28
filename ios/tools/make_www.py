@@ -19,6 +19,11 @@ WORDS = [
     ('some of which may come from Health Connect or Apple Health', 'some of which may come from Apple Health', 1),
     ('Some of it may come from Health Connect or Apple Health.', 'Some of it may come from Apple Health.', 1),
     ('Health Connect or Apple Health', 'Apple Health', 0),
+    # 1.77: the message that asks a friend to update names both kinds of phone on Android; here the other one stays unnamed
+    ('[up.android ? `Android: ${up.android}` : \'\',', '[up.android ? `Other phones: ${up.android}` : \'\',', 1),
+    # 1.75: the feedback card and its Help
+    ('with your app version and whether you use Android or iPhone.', 'with your app version and the kind of phone you use.', 1),
+    ('your app version and whether you use Android or iPhone, and only', 'your app version and the kind of phone you use, and only', 1),
     ('(Settings → Display on the phone)', '(Settings → Display & Brightness → Text Size)', 1),
     ('It uses your phone’s own speech recognition (Google’s), so GymDay needs no microphone permission.', 'It uses your iPhone’s own speech recognition: the first time, allow the microphone and Speech Recognition.', 1),
     ('On iPhone only product barcodes are read (not QR codes or shop labels), and the camera zooms so it can focus close up. Without the camera, Google’s scanner is used on Android.',

@@ -333,6 +333,8 @@
   // v1.28: an order screenshot (with the restaurant's numbers from the web), a packet's table to compare, a workout program
   const orderShots = list => aiCall(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'shot', images: list.slice(0, 4) }, token: t, timeout: 120000 }));
   // 1.74: what was ordered at one place, with that place's own numbers (the server tries for up to a minute)
+  // 1.75 (server v1.23): how someone likes GymDay (3 good, 2 okay, 1 not good), and the answers for the person who looks after it
+  const feedback = (face, say, app, os) => rpc('gd_feedback_send', { p_face: face, p_say: say || '', p_app: app || '', p_os: os || '' }), feedbackList = before => rpc('gd_feedback_list', { p_before: before || null, p_limit: 30 });
   const placeLookup = b => aiCall(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({}, b, { kind: 'place' }), token: t, timeout: 75000 }));
   const packRead = list => aiCall(t => http('/functions/v1/gd-meal-photo', { body: { kind: 'pack', images: list.slice(0, 2) }, token: t, timeout: 60000 }));
   const programRead = o => aiCall(t => http('/functions/v1/gd-meal-photo', { body: Object.assign({ kind: 'program' }, o && o.text ? { text: String(o.text).slice(0, 6000) } : { images: ((o && o.images) || []).slice(0, 4) }), token: t, timeout: 60000 }));
@@ -761,6 +763,23 @@
     stop: code => rpc('gd_days_stop', { p_code: code }),
     people: () => rpc('gd_days_people'),
   };
+  // 1.76 (server v1.24): working in. Asked of a club mate with a workout's name and its exercises (never weights); their answer;
+  // and whether each one's name is on the other's workout. A server without it answers PGRST202, and the app shows none of it.
+  const workin = {
+    ask: (to, workout, day) => rpc('gd_workin_ask', { p_to: to, p_workout: workout, p_day: day }),
+    inbox: () => rpc('gd_workin_inbox'),
+    answer: (id, yes, workout) => rpc('gd_workin_answer', { p_id: id, p_yes: !!yes, p_workout: workout || null }),
+    sent: () => rpc('gd_workin_sent'),
+    drop: id => rpc('gd_workin_drop', { p_id: id }),
+    set: (id, show, name) => rpc('gd_workin_set', { p_id: id, p_show: show == null ? null : !!show, p_name: name == null ? null : !!name }),
+    // 1.77 (server v1.25): everything in one call; someone whose app is too old is told to update; an exercise added while training
+    // together; a partner added afterwards; and the link that opens GymDay on the question
+    feed: () => rpc('gd_workin_feed'),
+    nudge: to => rpc('gd_workin_nudge', { p_to: to }),
+    add: (id, item) => rpc('gd_workin_add', { p_id: id, p_item: item }),
+    after: (to, workout, day, at) => rpc('gd_workin_after', { p_to: to, p_workout: workout, p_day: day, p_at: at }),
+    link: () => (base && cfg.key ? base + '/rest/v1/rpc/gd_wk_go?apikey=' + encodeURIComponent(cfg.key) : ''),
+  };
   const daysLink = code => base + '/rest/v1/rpc/gd_days_go?c=' + encodeURIComponent(code) + '&apikey=' + encodeURIComponent(cfg.key);
 
   // 1.62 (B3): deleting the account removes every setup photo in its folder, listed by the photo store itself (not only the ones
@@ -822,9 +841,9 @@
     configured, manual: configured && !baked, host: base.replace(/^https?:\/\//, ''), signedIn, state, on: fn => listeners.push(fn),
     user: () => (M.session ? M.session.user : M.pending ? M.pending.user : null), profile: () => M.profile || null,
     pending, settle, signOutAll, botSite, BOT_PAGE,
-    sendCode, verifyCode, signInPassword, setPassword, signInWay, reverify, signOut, loadProfile, setProfile, setAvatar, deleteAccount, latest, setLatest, notice, noticeSet, noticeAdmin, inviteLink, days, daysLink,
+    sendCode, verifyCode, signInPassword, setPassword, signInWay, reverify, signOut, loadProfile, setProfile, setAvatar, deleteAccount, latest, setLatest, notice, noticeSet, noticeAdmin, inviteLink, days, daysLink, workin,
     foodOn, setFoodShare, shareFood, foodDay, foodItem, dayKey, noFood: false,
     preview: s => shareItem(s, true),          // 1.72: a workout the way clubs would see it
-    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, doIt, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, placeLookup, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
+    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, doIt, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, placeLookup, feedback, feedbackList, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
   };
 })();

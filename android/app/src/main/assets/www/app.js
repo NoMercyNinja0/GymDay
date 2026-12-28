@@ -54,11 +54,18 @@
     return `<div class="thumb-ph ${cls || ''}">${esc(ex.name[0])}</div>`;
   }
   const repsOn = () => D.settings.reps !== false;
+  // 1.77: a hold, a carry or a crawl is timed in seconds (a 45-second plank was typed as 0.75 min, beside a box for "km / level").
+  // What is stored stays minutes, so every sum, record and chart of before still holds; the cardio machines keep their minutes
+  const isHold = ex => !!ex && ex.track === 'time' && ex.group !== 'Cardio' && window.__holds177 !== false;
+  const secOf = min => Math.round(num(min) * 60), minOfSec = sec => Math.round(num(sec) / 60 * 10000) / 10000;
+  const holdText = min => { const s = secOf(min); return s < 60 ? `${s} s` : s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s / 60} min`; };
+  const timeText = (ex, min) => (isHold(ex) ? holdText(min) : `${fmtW(num(min))} min`);
   function setsSummary(sets, ex) {
     const done = sets.filter(s => s.done);
     if (!done.length) return '';
     const track = ex ? ex.track : 'weight';
     const n = done.length, nSets = `${n} set${n > 1 ? 's' : ''}`;
+    if (track === 'time' && isHold(ex)) return done.map(s => holdText(s.w)).join(', ');
     if (track === 'time') return done.map(s => `${fmtW(num(s.w))} min` + (num(s.r) ? ` (${fmtW(num(s.r))})` : '')).join(', ');
     const ws = done.map(s => num(s.w));
     const sameW = ws.every(w => w === ws[0]);
@@ -78,7 +85,7 @@
   const twoCols = track => track === 'time' || repsOn();
   function bestText(b, ex) {
     if (!b) return '—';
-    if (ex.track === 'time') return `${fmtW(b.w)} min`;
+    if (ex.track === 'time') return timeText(ex, b.w);
     if (ex.track === 'bw' && !b.w) return repsOn() && b.r ? `${b.r} reps` : '—';
     if (ex.assist) return `−${fmtW(b.w)} ${unit()}` + (repsOn() && b.r ? ` × ${b.r}` : '');
     return `${fmtW(b.w)} ${unit()}` + (repsOn() && b.r ? ` × ${b.r}` : '');
@@ -98,10 +105,11 @@
   const e1rm = (w, r) => (r <= 1 ? w : w * (1 + r / 30));
   const okForE = s => num(s.w) > 0 && num(s.r) >= 1 && num(s.r) <= 12;
   // Records for one exercise from kept workouts. skipId leaves one workout out (to know what stood before it).
-  function recordsFor(exId, skipId) {
+  // 1.77: before (a time) counts only the workouts that began earlier: a workout added for an earlier day is held against what came before it
+  function recordsFor(exId, skipId, before) {
     const r = { w: null, e: null, vol: null }, ex0 = S.getEx(exId);          // 1.46: ex0, for what a set lifted (Store.volOf)
     for (const rec of S.sessionsFor(exId)) {
-      const s = rec.session; if (s.keep === false || s.id === skipId) continue;
+      const s = rec.session; if (s.keep === false || s.id === skipId || (before && !(s.start < before))) continue;
       let vol = 0;
       for (const x of rec.sets) {
         const w = num(x.w), reps = num(x.r);
@@ -122,7 +130,7 @@
       if (it.skipped) continue;
       const ex = S.getEx(it.ex); if (!ex || ex.track === 'time') continue;
       const done = it.sets.filter(S.work); if (!done.length) continue;
-      const before = recordsFor(ex.id, s.id);
+      const before = recordsFor(ex.id, s.id, s.start);          // 1.77: what stood before this workout's own day
       const topW = ex.assist ? 0 : Math.max(0, ...done.map(x => num(x.w)));          // 1.49 (b): no heaviest from an assisted machine's help
       const heavier = topW > 0 && before.w && topW > before.w.v;
       if (heavier) out.push({ ex: ex.id, kind: 'Heaviest weight', text: `${fmtW(topW)} ${unit()} (was ${fmtW(before.w.v)})` });
@@ -239,7 +247,11 @@
     const d = e.getBoundingClientRect().top - sp.top, off = Math.abs(d) > 0.5; if (off) window.scrollTo(0, window.scrollY + d);
     const n = o ? o.n - 1 : 12, ok = off || !o ? 0 : o.ok + 1; if (n > 0 && ok < 4) { const y = window.scrollY; requestAnimationFrame(() => toSpot(k, sp, { n, ok, y })); }
   }
-  function go(name, params) { keepSpot(); stack.push({ name, params: params || {} }); render(); }
+  function go(name, params) {
+    keepSpot();
+    if (name === 'sessionEdit' && params) { const s0 = D.sessions.find(x => x.id === params.id); editWas = s0 ? { id: s0.id, start: s0.start, ex: exIdsOf(s0) } : null; }          // 1.77: the workout as it was before the edit, for the records of the workouts after it
+    stack.push({ name, params: params || {} }); render();
+  }
   function leaving(entry) { const v = VIEWS[entry.name]; if (v && v.leave) v.leave(entry.params || {}); }
   function back() { if (stack.length > 1) { leaving(stack.pop()); render(true); return true; } return false; }
   function setRoot(name) { stack.forEach(leaving); rootName = name; if (name !== 'settings') tabRoot = name; stack = [{ name, params: {} }]; render(); }
@@ -371,6 +383,7 @@
     const last = S.lastFor(ex.id), lastTop = last ? last.sets.filter(x => S.work(x) && num(x.w) > 0).reduce((m, x) => Math.max(m, num(x.w)), 0) : 0, u = ex.track === 'time' ? 'min' : unit();
     const w = ex.track === 'time' ? 'longest' : 'heaviest';
     if (lastTop && lastTop >= xd.max) return `${w} yet`;
+    if (isHold(ex)) return `${w} ${holdText(xd.max)}`;
     return `${w} ${ex.track === 'bw' ? '+' : ''}${fmtW(xd.max)} ${u}`;
   }
   function planSave() {
@@ -752,9 +765,9 @@
   }
   function exRecordsHtml(ex, id, xd, best) {
     if (ex.assist) return assistRecordsHtml(ex, id);
-    const u = ex.track === 'time' ? 'min' : unit();
+    const u = ex.track === 'time' ? 'min' : unit(), hold = isHold(ex);
     const tile = (k, label, val, sub, approx) => `<div class="stat tap" data-act="editMax" data-id="${id}" data-k="${k}"><div class="k2">${label}</div>
-        <div class="v">${val ? (approx ? '≈ ' : '') + fmtW(val) + ` <span class="muted" style="font-size:15px;font-weight:600">${u}</span>` : '<span class="dim">—</span>'}</div><div class="k">${sub}</div></div>`;
+        <div class="v">${val ? (hold ? holdText(val) : (approx ? '≈ ' : '') + fmtW(val) + ` <span class="muted" style="font-size:15px;font-weight:600">${u}</span>`) : '<span class="dim">—</span>'}</div><div class="k">${sub}</div></div>`;
     const est = ex.track === 'weight' && repsOn() ? recordsFor(id).e : null, estV = est ? Math.round(est.v * 2) / 2 : 0;
     let h = `<div class="stats mt8">${tile('max', ex.track === 'time' ? 'Best time' : 'Heaviest', xd.max, xd.max ? `updates itself${xd.maxDate ? ' · ' + fmtDate(xd.maxDate) : ''}` : 'tap to enter')}
         ${ex.track === 'time' ? '' : xd.orm ? tile('orm', 'One-rep max', xd.orm, `typed by you${xd.ormDate ? ' · ' + fmtDate(xd.ormDate) : ''}`) : tile('orm', 'One-rep max', estV, estV ? 'estimate · tap to enter yours' : 'tap to enter', !!estV)}</div>
@@ -969,7 +982,7 @@
   function prevText(p, ex) {
     if (!p) return '';
     const w = num(p.w), r = num(p.r), rr = repsOn() && r ? ' × ' + fmtW(r) : '';
-    if (ex.track === 'time') return w ? `${fmtW(w)} min` : '';
+    if (ex.track === 'time') return w ? timeText(ex, w) : '';
     if (ex.track === 'bw') return w ? `${ex.assist ? '−' : '+'}${fmtW(w)}${rr}` : (r && repsOn() ? `${fmtW(r)} reps` : '');
     return w ? `${fmtW(w)}${rr}` : (r && repsOn() ? `${fmtW(r)} reps` : '');
   }
@@ -1022,7 +1035,7 @@
     const parts = [];
     if (!edit) { const last = S.lastFor(ex.id); if (last) parts.push(`Last: ${setsSummary(last.sets, ex)}`); }
     if (edit && it.ms) parts.push(`Time ${fmtShort(it.ms)}`);
-    if (xd.max) parts.push(!edit && S.lastFor(ex.id) ? bestWord(ex, xd) : `${ex.track === 'time' ? 'Best' : 'Heaviest'} ${fmtW(xd.max)} ${ex.track === 'time' ? 'min' : unit()}`);
+    if (xd.max) parts.push(!edit && S.lastFor(ex.id) ? bestWord(ex, xd) : (isHold(ex) ? `Best ${holdText(xd.max)}` : `${ex.track === 'time' ? 'Best' : 'Heaviest'} ${fmtW(xd.max)} ${ex.track === 'time' ? 'min' : unit()}`));
     if (xd.orm && ex.track !== 'time') parts.push(`One-rep max ${fmtW(xd.orm)} ${unit()}`);
     if (!parts.length) parts.push(ex.primary.join(', '));
     return parts.join(' · ');
@@ -1087,7 +1100,7 @@
   // 1.63: what is in a set's boxes, in a few words: "60 kg × 8", "+10 kg × 6", "12 reps", "20 min"; a weight box left empty says so
   function setWords(s, ex) {
     const w = num(s.w), rs = String(s.r == null ? '' : s.r).trim(), reps = repsOn() && rs !== '' && num(rs) > 0, warm = s.kind === 'w' ? 'warm-up ' : '';
-    if (ex.track === 'time') return warm + (w > 0 ? `${fmtW(w)} min` : 'time not entered');
+    if (ex.track === 'time') return warm + (w > 0 ? timeText(ex, w) : 'time not entered');
     if (w > 0) return warm + `${ex.assist ? '−' : ex.track === 'bw' ? '+' : ''}${fmtW(w)} ${unit()}` + (reps ? ` × ${rs}` : '');
     if (ex.track === 'bw') return warm + (reps ? `${rs} reps` : repsOn() ? 'reps not entered' : 'bodyweight');
     return warm + 'weight not entered' + (reps ? ` · ${rs} reps` : '');
@@ -1236,7 +1249,8 @@
   };
   function applySessTime() {
     const s = curSession(); if (!s || !inEdit()) return;
-    const dv = ($('[data-bind="sessDate"]') || {}).value, tv = ($('[data-bind="sessTime"]') || {}).value, mins = Math.max(0, num(($('[data-bind="sessDur"]') || {}).value));
+    const AF = window.After175;          // 1.76
+    const dv = ($('[data-bind="sessDate"]') || {}).value, tv = ($('[data-bind="sessTime"]') || {}).value, m1 = Math.max(0, num(($('[data-bind="sessDur"]') || {}).value)), hm5 = AF && AF.durMins ? AF.durMins() : null, mins = hm5 == null ? m1 : hm5;          // 1.76: hours and minutes
     if (dv && tv) {
       const [Y, M, Dd] = dv.split('-').map(Number), [hh, mm] = tv.split(':').map(Number);
       const st = new Date(Y, M - 1, Dd, hh, mm).getTime();
@@ -1275,14 +1289,28 @@
     for (const id in (a && a.tb) || {}) { const xd = S.exData(id); xd.max = a.tb[id].max; xd.maxDate = a.tb[id].maxDate; }
   }
   function topSay(a, it, set, r, si, ri, said) {
-    const time = r.ex.track === 'time', u = time ? 'min' : unit();
-    const msg = said ? `🏆 ${said} · ${time ? 'Best time' : 'Heaviest'} updated` : r.was ? `🏆 ${time ? 'New best time' : 'Heaviest yet'} on ${r.ex.name}: ${fmtW(r.top)} ${u} (was ${fmtW(r.was)} ${u})` : `🏆 ${time ? 'Best time' : 'Heaviest'} for ${r.ex.name}: ${fmtW(r.top)} ${u}`;
+    const time = r.ex.track === 'time', u = time ? 'min' : unit(), hold = isHold(r.ex), tv = v => (hold ? holdText(v) : `${fmtW(v)} ${u}`);
+    const msg = said ? `🏆 ${said} · ${time ? 'Best time' : 'Heaviest'} updated` : r.was ? `🏆 ${time ? 'New best time' : 'Heaviest yet'} on ${r.ex.name}: ${tv(r.top)} (was ${tv(r.was)})` : `🏆 ${time ? 'Best time' : 'Heaviest'} for ${r.ex.name}: ${tv(r.top)}`;
     const undo = () => { if (D.active !== a || !set.done || a.items[si] !== it || it.sets[ri] !== set) return; ACT.setDone({ dataset: { si: String(si), ri: String(ri) } }); };   // Undo = the tick undone
     if (window.Motion && window.Motion.undoToast) window.Motion.undoToast(msg, undo); else toast(msg);
   }
+  // 1.77: a workout that lands before others (added for an earlier day, edited, deleted) changes what stood before them:
+  // the records of the later workouts are worked out again, for its exercises only
+  function prsAfter(t0, ids) {
+    if (!ids || !ids.size) return;
+    for (const s of D.sessions) {
+      if (!(s.start > t0) || s.keep === false || !s.items.some(it => ids.has(it.ex))) continue;
+      const order = s.items.map(it => it.ex), all = (s.prs || []).filter(p => !ids.has(p.ex)).concat(newRecords(s).filter(p => ids.has(p.ex))).sort((a, b) => order.indexOf(a.ex) - order.indexOf(b.ex));
+      if (all.length) s.prs = all; else delete s.prs;
+    }
+  }
+  const exIdsOf = s => new Set((s.items || []).map(it => it.ex));
+  let editWas = null;          // the workout being edited, as it was: { id, start, ex }
   function afterEdit(id) {
     const s = D.sessions.find(x => x.id === id);
     if (s) { bumpMax(s); const prs = newRecords(s); if (prs.length) s.prs = prs; else delete s.prs; }
+    if (s && window.__recday177 !== false) { const was = editWas && editWas.id === id ? editWas : null, ids = exIdsOf(s); if (was) was.ex.forEach(x => ids.add(x)); prsAfter(was ? Math.min(s.start, was.start) : 0, ids); }          // (not known how it was: every workout with one of its exercises)
+    editWas = null;
     D.sessions.sort((a, b) => b.start - a.start);
     S.save(true);
     if (s && window.Health) window.Health.attach(id, true);     // its date or time may have changed
@@ -1400,6 +1428,7 @@
     bumpMax(a); delete a.tb;
     D.sessions.unshift(a);
     D.sessions.sort((x, y) => y.start - x.start);
+    if (D.sessions[0] !== a && window.__recday177 !== false) prsAfter(a.start, exIdsOf(a));          // 1.77: saved for an earlier day: the later workouts' records
     D.active = null;
     S.save(true);
     if (S.isAndroid) window.Android.keepAwake(false);
@@ -1456,19 +1485,19 @@
   // A small line chart for one exercise.
   let chartMetric = 'top';
   function chartCard(ex, hist) {
-    const timed = ex.track === 'time';
+    const timed = ex.track === 'time', hold = isHold(ex);
     const metrics = timed ? [['top', 'Longest']] : (repsOn() ? [['top', 'Heaviest'], ['e', 'Est. one-rep max'], ['vol', 'Total lifted']] : [['top', 'Heaviest']]);
     const m = metrics.some(x => x[0] === chartMetric) ? chartMetric : 'top';
-    const val = r => m === 'vol' ? r.sets.reduce((t, x) => t + S.volOf(ex, x, r.session.start), 0) : m === 'e' ? Math.max(0, ...r.sets.filter(okForE).map(x => e1rm(num(x.w), num(x.r)))) : Math.max(0, ...r.sets.map(x => num(x.w)));
+    const val = r => m === 'vol' ? r.sets.reduce((t, x) => t + S.volOf(ex, x, r.session.start), 0) : m === 'e' ? Math.max(0, ...r.sets.filter(okForE).map(x => e1rm(num(x.w), num(x.r)))) : Math.max(0, ...r.sets.map(x => (hold ? secOf(x.w) : num(x.w))));
     const pts = hist.slice().reverse().map(r => ({ t: r.session.start, v: val(r), id: r.session.id })).filter(p => p.v > 0).slice(-30);
     // 1.68: the Insights graph (graphs168.js): both axes named, round marks, each workout's number under its date. Off: the chart below
-    if (pts.length >= 2 && window.Graph168 && window.Graph168.on()) { const g = window.Graph168.exercise({ ex, pts, m, metrics, timed, unit: timed ? 'min' : unit(), fmt: v => (m === 'vol' ? fmtBig(v) : fmtW(Math.round(v * 2) / 2)) }); if (g) return g; }
+    if (pts.length >= 2 && window.Graph168 && window.Graph168.on()) { const g = window.Graph168.exercise({ ex, pts, m, metrics, timed, unit: hold ? 's' : timed ? 'min' : unit(), fmt: v => (m === 'vol' ? fmtBig(v) : fmtW(Math.round(v * 2) / 2)) }); if (g) return g; }
     let h = `<div class="card" id="chartCard"><div class="row"><h3 class="grow">Progress</h3><span class="xs muted">${pts.length ? pts.length + ' workout' + (pts.length > 1 ? 's' : '') : ''}</span></div>`;
     if (metrics.length > 1) h += `<div class="chips mt8" style="margin-bottom:0">${metrics.map(x => `<button class="chip ${m === x[0] ? 'on' : ''}" data-act="chartMetric" data-m="${x[0]}">${x[1]}</button>`).join('')}</div>`;
     if (pts.length < 2) return h + `<p class="small muted mt8">Log this exercise in two workouts and a chart of your progress appears here.</p></div>`;
     const W = 320, H = 130, L = 8, R = 8, T = 10, B = 20, tk = window.App.ticks3(Math.min(...pts.map(p => p.v)), Math.max(...pts.map(p => p.v)), true), lo = tk[0], hi = tk[2], span = hi - lo || 1;      // 1.33: round numbers on the left
     const x = i => L + (W - L - R) * (pts.length === 1 ? 0.5 : i / (pts.length - 1)), y = v => T + (H - T - B) * (1 - (v - lo) / span);
-    const u = timed ? 'min' : unit(), f = v => m === 'vol' ? fmtBig(v) : fmtW(Math.round(v * 2) / 2);
+    const u = hold ? 's' : timed ? 'min' : unit(), f = v => m === 'vol' ? fmtBig(v) : fmtW(Math.round(v * 2) / 2);
     const last = pts[pts.length - 1], first = pts[0], diff = last.v - first.v;
     h += window.App.withY(`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Progress chart: ${f(first.v)} to ${f(last.v)} ${u}"${window.App.ptsAttr(pts.map((p, i) => [x(i), y(p.v), fmtDate(p.t), `${f(p.v)} ${u}`]))}>${window.App.gridY(tk, y, L, W - R)}
       <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}"/>
@@ -1485,7 +1514,7 @@
     const sets = s.items.reduce((t, it) => t + (it.skipped ? 0 : it.sets.filter(x => x.done).length), 0);
     const pk = window.Pick && window.Pick.rowAttrs('hist', s.id);          // 1.62 (15): while ticking several, the row is a check box
     return `<div class="hist-item${pk ? pk.cls : ''}"${pk ? pk.attrs : ' data-act="openSession"'} data-id="${s.id}">${pk ? pk.tick : ''}<div class="dot"></div><div class="grow"><div style="font-weight:600">${esc(s.dayName)}${s.prs && s.prs.length ? ` <span class="xs">${nw() ? `<span class="h-pr" role="img" aria-label="${s.prs.length} new best${s.prs.length > 1 ? 's' : ''}">${window.N166.ic('trophy', 16, 2)}</span>` : '🏆'}${s.prs.length > 1 ? s.prs.length : ''}</span>` : ''}</div>
-      <div class="xs muted">${nw() ? `${fmtDate(s.start)}${S.gymMs(s) > 0 ? ' · ' + fmtDur(S.gymMs(s)) : ''}` : `${fmtDate(s.start)} · ${fmtClock(s.start)}${gymPart(s)}`} · ${sets} set${sets === 1 ? '' : 's'}${s.hc && s.hc.avg ? ` · <span class="nw">♥ ${s.hc.avg}</span>` : s.shot && s.shot.avg ? ` · <span class="nw">♥ ${s.shot.avg}</span>` : ''}</div>${extra ? `<div class="xs accent mt4">${extra}</div>` : ''}</div>${window.Calories && window.Calories.shotBtn ? window.Calories.shotBtn(s) : ''}<span class="chev">›</span></div>`;
+      <div class="xs muted">${nw() ? `${fmtDate(s.start)}${S.gymMs(s) > 0 ? ' · ' + fmtDur(S.gymMs(s)) : ''}` : `${fmtDate(s.start)} · ${fmtClock(s.start)}${gymPart(s)}`} · ${sets} set${sets === 1 ? '' : 's'}${s.hc && s.hc.avg ? ` · <span class="nw">♥ ${s.hc.avg}</span>` : s.shot && s.shot.avg ? ` · <span class="nw">♥ ${s.shot.avg}</span>` : ''}</div>${extra ? `<div class="xs accent mt4">${extra}</div>` : ''}${window.Each176 ? window.Each176.row(s) : ''}</div>${window.Calories && window.Calories.shotBtn ? window.Calories.shotBtn(s) : ''}<span class="chev">›</span></div>`;
   }
   // Search: every word has to appear in the day name or an exercise name; a number means "a set at least this heavy".
   // 1.37 (20): its own example, "leg day", found nothing (the day is "Legs"): words like day and workout are left out. A month
@@ -1643,7 +1672,7 @@
         const ex = S.getEx(it.ex); if (!ex) continue;
         const done = it.sets.filter(x => x.done);
         h += `<div class="list-item" data-act="openEx" data-id="${ex.id}">${thumb(ex)}<div class="grow"><div class="small ellipsis" style="font-weight:600">${esc(ex.name)}</div>
-          <div class="xs ${it.skipped || !done.length ? 'dim' : 'muted'}">${it.skipped ? 'skipped' : (done.length ? esc(setsSummary(done, ex)) : 'no sets logged')}${!it.skipped && it.ms ? (V1651() ? ` · <span class="nw" title="Time on this exercise" aria-label="${fmtSpent(it.ms)} on this exercise">⏱ ${fmtSpent(it.ms)}</span>` : ` · <span class="accent">${fmtShort(it.ms)}</span>`) : ''}</div></div><span class="chev">›</span></div>`;
+          <div class="xs ${it.skipped || !done.length ? 'dim' : 'muted'}">${it.skipped ? 'skipped' : (done.length ? esc(setsSummary(done, ex)) : 'no sets logged')}${!it.skipped && it.ms >= 1000 ? (V1651() ? ` · <span class="nw" title="Time on this exercise" aria-label="${fmtSpent(it.ms)} on this exercise">⏱ ${fmtSpent(it.ms)}</span>` : ` · <span class="accent">${fmtShort(it.ms)}</span>`) : ''}</div></div><span class="chev">›</span></div>`;
       }
       h += `</div>${calm ? hd + dx : ''}<button class="btn block mb8" data-act="shareCard" data-id="${id}">Share as a picture</button><button class="btn ghost block" data-act="deleteSession"${TOKA} data-id="${id}">Delete this workout</button>`;
       return h;
@@ -1868,14 +1897,14 @@
         : (timed ? 'Your longest time. It also updates itself the moment you tick a longer one.' : 'The heaviest weight you have ticked for a working set (warm-ups don\'t count). It also rises by itself the moment you tick a heavier set.');
       const est = k === 'orm' && !xd.orm && ex.track === 'weight' && repsOn() ? recordsFor(id).e : null, estV = est ? Math.round(est.v * 2) / 2 : 0;     // 1.36 (8)
       openSheet(`<h2>${title} — ${esc(ex.name)}</h2>
-        ${fl({ id: 'maxIn', label: timed ? 'Time' : 'Weight', kind: 'num', value: xd[k] || estV || '', suffix: timed ? 'min' : unit(), ph: '0' })}
+        ${fl({ id: 'maxIn', label: timed ? 'Time' : 'Weight', kind: 'num', value: isHold(ex) ? (xd[k] ? secOf(xd[k]) : '') : xd[k] || estV || '', suffix: isHold(ex) ? 'sec' : timed ? 'min' : unit(), ph: '0' })}
         <p class="xs dim mt8">${hint}${estV ? ` It starts on GymDay's estimate, ${fmtW(estV)} ${unit()} from ${fmtW(est.w)} × ${est.r}: change it to what you really lifted.` : ''}</p>
         <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="saveMax" data-id="${id}" data-k="${k}">Save</button></div>`,
         () => { const i = $('#maxIn'); i.focus(); i.select(); i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.saveMax({ dataset: { id, k } }); }); });
     },
     saveMax(el) {
       const xd = S.exData(el.dataset.id), k = el.dataset.k === 'orm' ? 'orm' : 'max'; const inp = $('#maxIn'); if (!inp) return;
-      const v = num(inp.value); xd[k] = v > 0 ? v : null; xd[k + 'Date'] = v > 0 ? Date.now() : null;
+      const v = isHold(S.getEx(el.dataset.id)) && k === 'max' ? minOfSec(inp.value) : num(inp.value); xd[k] = v > 0 ? v : null; xd[k + 'Date'] = v > 0 ? Date.now() : null;
       const a = D.active; if (k === 'max' && a && a.tb) { a.tb[el.dataset.id] = { max: xd.max, maxDate: xd.maxDate }; liveTop(a, el.dataset.id); }
       S.save(); closeSheet(); rerender();
     },
@@ -2203,10 +2232,11 @@
     libMus(el) { lib.view = 'mus'; lib.mus = el.dataset.m || ''; libRefresh(); window.scrollTo(0, 0); },
     wStep(el) {
       const cs = curSession(); const it = cs && cs.items[+el.dataset.si]; const s = it && it.sets[+el.dataset.ri]; if (!s) return;
-      const v = Math.max(0, Math.round((num(s.w) + (+el.dataset.d) * wStepSize(S.getEx(it.ex))) * 100) / 100);
+      const ex0 = S.getEx(it.ex), hold = isHold(ex0), sec = hold ? Math.max(0, secOf(s.w) + (+el.dataset.d) * 5) : 0;          // 1.77: a hold moves by 5 seconds
+      const v = hold ? minOfSec(sec) : Math.max(0, Math.round((num(s.w) + (+el.dataset.d) * wStepSize(ex0)) * 100) / 100);
       if (s.wb === undefined && cs === D.active && !inEdit()) s.wb = s.w == null ? '' : s.w;          // 1.42: for the rest following
-      s.w = v ? fmtW(v) : ''; S.save();
-      const inp = $(`input[data-si="${el.dataset.si}"][data-ri="${el.dataset.ri}"][data-f="w"]`); if (inp) inp.value = s.w;
+      s.w = v ? (hold ? String(v) : fmtW(v)) : ''; S.save();
+      const inp = $(`input[data-si="${el.dataset.si}"][data-ri="${el.dataset.ri}"][data-f="w"]`); if (inp) inp.value = hold ? (sec || '') : s.w;
     },
     tgtUse(el) {
       const a = D.active; const it = a && a.items[+el.dataset.i]; if (!it || !it.tgt || inEdit()) return;
@@ -2218,13 +2248,13 @@
     // 1.62 (11): swipe a row in History: it goes where it is (the list stays), with a way back
     sessionDelQuick(el) {
       const x = D.sessions.find(s => s.id === el.dataset.id); if (!x) return;
-      D.sessions = D.sessions.filter(s => s.id !== x.id); S.save(true); rerender();
-      undo(`${x.dayName || 'Workout'} of ${fmtDate(x.start)} deleted`, () => { if (D.sessions.some(s => s.id === x.id)) return; D.sessions.push(x); D.sessions.sort((a, b) => a.start - b.start); S.save(true); rerender(); });
+      D.sessions = D.sessions.filter(s => s.id !== x.id); if (window.__recday177 !== false) prsAfter(x.start, exIdsOf(x)); S.save(true); rerender();
+      undo(`${x.dayName || 'Workout'} of ${fmtDate(x.start)} deleted`, () => { if (D.sessions.some(s => s.id === x.id)) return; D.sessions.push(x); D.sessions.sort(window.__recday177 === false ? (a, b) => a.start - b.start : (a, b) => b.start - a.start); if (window.__recday177 !== false) prsAfter(x.start, exIdsOf(x)); S.save(true); rerender(); });
     },
     deleteSessionYes(el) {
       const x = D.sessions.find(s => s.id === el.dataset.id); if (!x) return;
-      D.sessions = D.sessions.filter(s => s.id !== x.id); S.save(true); closeSheet(); setRoot('history');
-      undo(`${x.dayName || 'Workout'} of ${fmtDate(x.start)} deleted`, () => { if (D.sessions.some(s => s.id === x.id)) return; D.sessions.push(x); D.sessions.sort((a, b) => a.start - b.start); S.save(true); rerender(); });
+      D.sessions = D.sessions.filter(s => s.id !== x.id); if (window.__recday177 !== false) prsAfter(x.start, exIdsOf(x)); S.save(true); closeSheet(); setRoot('history');
+      undo(`${x.dayName || 'Workout'} of ${fmtDate(x.start)} deleted`, () => { if (D.sessions.some(s => s.id === x.id)) return; D.sessions.push(x); D.sessions.sort(window.__recday177 === false ? (a, b) => a.start - b.start : (a, b) => b.start - a.start); if (window.__recday177 !== false) prsAfter(x.start, exIdsOf(x)); S.save(true); rerender(); });
     },
     // 1.33 (49): feedback by email, with the app's version and the phone's model filled in (nothing else about you)
     // 1.35.2: the privacy policy, from About, the sign-in screen, the welcome screen, club rules and the AI question
@@ -2314,7 +2344,7 @@
     if (t.dataset.si != null) { // session set field
       const cs = curSession(); const it = cs && cs.items[+t.dataset.si]; if (!it || !it.sets[+t.dataset.ri]) return;
       const x = it.sets[+t.dataset.ri]; if (t.dataset.f === 'w' && x.wb === undefined && cs === D.active && !inEdit()) x.wb = x.w == null ? '' : x.w;     // 1.42: for the rest following
-      x[t.dataset.f] = t.value; S.save();
+      x[t.dataset.f] = t.dataset.sec && t.dataset.f === 'w' ? (t.value === '' ? '' : String(minOfSec(t.value))) : t.value; S.save();          // 1.77: a hold's box is in seconds
       if (t.dataset.f === 'w' && cs === D.active && !inEdit() && it.sets[+t.dataset.ri].done) liveTop(cs, it.ex);      // a fixed typo puts Top set right
       return;
     }
@@ -2496,7 +2526,7 @@
     sxKit, daysAgo, agoDays, tok: TOKA, guardOk, tick162: TICK162, fl, fieldErr, fieldErrs, fieldOk, liftNote, sessStat, trackCols, weekDaysLeft, firstWeekShort, e1rm, okForE, saveSession, quick, quickState, setWords, pauseWorkout, resumeWorkout, fmtTimer, 
     VIEWS, ACT, $, $$, esc, go, back, setRoot, render, rerender, openSheet, closeSheet, later,
     clockOf, fmtDate, fmtClock, fmtDur, setsSummary, fmtW, fmtBig, num, unit, repsOn, thumb, weekStartOf, doneIn, recordsFor, whenText, sinceText, refreshSx, curSession, inEdit,
-    MONTHS_LONG, afterRender: null, homeBits: { greeting, todayLong, noDaysCard }, tabRoot: () => tabRoot, daysRoot: () => daysRoot(),
+    MONTHS_LONG, isHold, secOf, minOfSec, holdText, timeText, newRecords, afterRender: null, homeBits: { greeting, todayLong, noDaysCard }, tabRoot: () => tabRoot, daysRoot: () => daysRoot(),
     top: () => stack[stack.length - 1], depth: () => stack.length, rootName: () => (stack[0] || {}).name || 'days',
     // v1.22: a chart's points for the finger to read (charts.js): [[x, y or null, label, value], …]
     wStepSize, buildItem, startNow: (day, items, keep) => { if (!D.active && items.length) startSession(Object.assign({}, day, { items }), items.map(i => i.ex), keep); },          // 1.71: straight into a workout, with these exercises

@@ -17,6 +17,7 @@ GymDay works fully on the phone without a server. This folder is for accounts, c
 4. Create the Edge Function `gd-meal-photo` with `functions/gd-meal-photo/index.ts`.
 5. Add the secret `ANTHROPIC_API_KEY` under **Edge Functions → Secrets**.
 6. In the app, fill in `config.js` or tap **Settings → Connect the GymDay server**, with the project URL and its **publishable** key. Never put the secret key in the app.
+7. If your app is in a store, put its address into `gd_wk_links` (`platform` is `android` or `ios`, then `url`, and `shown` true). A friend on an older version who is asked to work in is then told where the update is.
 
 Optional secrets:
 

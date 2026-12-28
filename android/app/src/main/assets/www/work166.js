@@ -83,7 +83,7 @@
         if (window.NextSet) h += window.NextSet.under(it, s, i, r, false);
       });
       const fa = K.fillFrom(it, i), two = K.twoCols(ex.track), ft = fa ? `${has(fa.w) ? K.fmtW(+fa.w) + (ex.track === 'time' ? ' min' : ' ' + A.unit()) : ''}${two && has(fa.r) ? ' × ' + K.fmtW(+fa.r) : ''}`.trim() : '';
-      h += `</div><div class="actions nact"><button type="button" class="btn sm" data-act="addSet" data-i="${i}">${ic('plus', 20, 2.2)}<span>Add set</span></button>${fa ? `<button type="button" class="btn sm" data-act="setsAll" data-i="${i}" data-ri="${fa.ri}">${ic('copy', 20, 2)}<span>Copy ${esc(ft)} to the rest</span></button>` : ''}</div>`;
+      h += `</div><div class="actions nact"><button type="button" class="btn sm" data-act="addSet" data-i="${i}">${ic('plus', 20, 2.2)}<span>Add set</span></button>${window.Typed175 ? window.Typed175.btn(i) : ''}${fa ? `<button type="button" class="btn sm" data-act="setsAll" data-i="${i}" data-ri="${fa.ri}">${ic('copy', 20, 2)}<span>Copy ${esc(ft)} to the rest</span></button>` : ''}</div>`;
       if (!focusOn() && running) h += `${upNext(a, i)}<div class="nx-end"><button type="button" class="n-link" data-act="sxDone" data-i="${i}">Finish this exercise</button></div>`;
     } else if (it.skipped) h += `<div class="actions nact"><button type="button" class="btn sm" data-act="unskipEx" data-i="${i}">Bring it back</button><span class="grow"></span><button type="button" class="btn sm ghost red" data-act="sxRemoveYes"${TOKA} data-i="${i}">Remove</button></div>`;
     return h + '</div>';
@@ -108,7 +108,7 @@
     a.items.forEach((it, i) => { h += K.exOf(it, i); });
     if (fo && fi >= 0) h += foot(a, fi);
     else if (n && !left && !a.pauseAt) h += `<button type="button" class="btn primary block n-main nfin" data-act="finish">${ic('check', 22, 2.6)}<span>Finish workout</span></button>`;
-    h += `<button type="button" class="btn block nadd" data-act="sxAdd">${ic('plus', 20, 2.2)}<span>Add exercise</span></button>${window.Stretch ? window.Stretch.sessionButton() : ''}<div class="n-end"><button type="button" class="n-link ndisc" data-act="discard">Discard workout</button></div>`;
+    h += `<button type="button" class="btn block nadd" data-act="sxAdd">${ic('plus', 20, 2.2)}<span>Add exercise</span></button>${window.Typed175 ? window.Typed175.foot() : ''}${window.Stretch ? window.Stretch.sessionButton() : ''}<div class="n-end"><button type="button" class="n-link ndisc" data-act="discard">Discard workout</button></div>`;
     return h;
   }
   // under the exercise in Focus: what comes next, and the ways on
@@ -164,7 +164,7 @@
   ACT.sxMenu = el => {
     const cs = A.curSession(), i = +el.dataset.i, it = cs && cs.items[i]; if (!it) return; const ex = S.getEx(it.ex), live = cs === D.active && !A.inEdit();
     const b = (act, icon, t, o) => N.row(act, icon, t, (o && o.sub) || '', { data: ` data-i="${i}"${(o && o.data) || ''}${o && o.off ? ' disabled' : ''}`, end: '' });
-    A.openSheet(`<h2>${esc(ex ? ex.name : 'Exercise')}</h2><div class="n-rowsbox nmenu">${ex ? b('sxInfo', 'info', 'Setup, photos and info', { data: ` data-id="${esc(ex.id)}"` }) : ''}${live && !it.fin && !it.skipped ? b('sxDoneM', 'check', 'Finish this exercise') : ''}
+    A.openSheet(`<h2>${esc(ex ? ex.name : 'Exercise')}</h2><div class="n-rowsbox nmenu">${ex && window.Typed175 && window.Typed175.on() ? b('tySets', 'edit', 'Type your sets', { sub: '60 x 8, 8, 6 is three sets' }) : ''}${ex ? b('sxInfo', 'info', 'Setup, photos and info', { data: ` data-id="${esc(ex.id)}"` }) : ''}${live && !it.fin && !it.skipped ? b('sxDoneM', 'check', 'Finish this exercise') : ''}
       ${b('sxSwap', 'swap', 'Swap for another exercise')}${b('sxMove', 'up', 'Move up', { data: ' data-dir="-1"', off: i === 0 })}${b('sxMove', 'dn', 'Move down', { data: ' data-dir="1"', off: i === cs.items.length - 1 })}
       <button type="button" class="n-row nred" data-act="sxRemove"${TOKA} data-i="${i}"><span class="n-rowic">${ic('trash', 22, 1.9)}</span><span class="n-rowt"><span class="n-rown">Remove from this workout</span></span></button></div><button class="btn block mt12" data-act="closeSheet">Close</button>`);
   };

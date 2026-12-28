@@ -77,7 +77,8 @@
     const mine = done.filter(S.work), was = before.all.filter(S.work);
     if (!mine.length || !was.length) return null;
     let d, unit;
-    if (ex.track === 'time') { d = tot(mine) - tot(was); unit = 'min'; }
+    if (A.isHold && A.isHold(ex)) { d = Math.round((tot(mine) - tot(was)) * 60); unit = 's'; }          // 1.77: a hold's time in seconds
+    else if (ex.track === 'time') { d = tot(mine) - tot(was); unit = 'min'; }
     else if (top(mine) > 0 || top(was) > 0) { d = top(mine) - top(was); unit = A.unit(); }
     else { d = reps(mine) - reps(was); unit = Math.abs(d) === 1 ? 'rep' : 'reps'; }
     d = Math.round(d * 100) / 100;

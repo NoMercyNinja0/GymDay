@@ -179,11 +179,14 @@
     let h = top(B.greeting(), { date: B.todayLong(), search: false });
     h += CU && CU.noticeCard ? CU.noticeCard() : '';
     h += CU && CU.banner ? CU.banner() : '';
-    h += G && G.newsBanner ? G.newsBanner() : '';
+    const news = G && G.newsBanner ? G.newsBanner() : ''; h += news;
     h += window.ShareDays ? window.ShareDays.card() : '';
+    h += window.WorkIn176 ? window.WorkIn176.card() : '';          // 1.76
     h += U && U.card ? U.card() : '';
-    h += window.Trainer171 ? window.Trainer171.offer() : '';
+    // 1.75: one suggestion at a time: three things to try in the first week, later how it is so far; else a trainer
+    const of = window.Trainer171 ? window.Trainer171.offer() : '', fw = window.First175 && !/trBegin/.test(of) ? window.First175.card(!!news) : ''; if (!fw) h += of;
     if (gym && !D.days.length && !D.active) h += noDays();
+    h += fw;
     const wk = !foodOn() && gym ? weekCard() : '', cards = [];
     const T7 = window.Trainer171;          // 1.71: with a trainer, its words stand on today's workout
     if (gym && (D.days.length || D.active)) cards.push({ k: 'next', h: (T7 && T7.hero(workoutCard)) || workoutCard() });
@@ -212,7 +215,7 @@
   VIEWS.workouts = {
     html() {
       const T = window.Today, next = !D.active && T && T.nextDay ? T.nextDay() : null, Tr = window.Trainer, tr = Tr && (!Tr.on || Tr.on());
-      let h = wkTop('days') + (window.ShareDays ? window.ShareDays.card() : '');          // days a club mate sent
+      let h = wkTop('days') + (window.ShareDays ? window.ShareDays.card() : '') + (window.WorkIn176 ? window.WorkIn176.card() : '');          // days a club mate sent; 1.76: someone working in
       if (D.active) h += `<div class="card n-running"><div class="grow"><div class="n-k">Workout in progress</div><div class="n-rown">${nm(D.active.dayName || 'Workout')}</div></div><button type="button" class="btn n-add" data-act="resume">Open</button></div>`;
       const T7 = window.Trainer171, mine = T7 && T7.hired() && window.Plan171.where() ? window.Plan171.where().days : [], own = D.days.filter(d => !mine.includes(d));
       if (T7) h += T7.wkCard();
@@ -223,6 +226,7 @@
         tr && ACT.openBuilder ? row('openBuilder', 'wand', 'Build me a workout', 'From the muscles you pick and the time you have') : '',
         tr && Tr.at && ACT.openGym && !(window.Trainer171 && window.Trainer171.hired()) ? row('openGym', 'house', `Training at ${esc(Tr.at())}`, 'What your gym has') : '',
         st().plans && ACT.plansOpen ? row('plansOpen', 'list', 'Ready-made plans', '') : '',
+        window.Typed175 ? window.Typed175.row() : '',          // 1.75
         ACT.progImport && D.days.length ? row('progImport', 'camera', 'Import a program', 'From a photo or text') : '',
         ACT.daysAddCode && D.days.length ? row('daysAddCode', 'down', 'Add shared days', 'With a link or code someone sent you') : ''].filter(Boolean);
       if (more.length) h += `<div class="card n-rowsbox">${more.join('')}</div>`;

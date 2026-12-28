@@ -17,6 +17,7 @@
   const F = () => window.Food, C = () => window.Calories, H = () => window.Healthy;
   const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const online = () => navigator.onLine !== false;
+  const US = () => (window.Us175 && window.Us175.on() ? window.Us175 : null), SL = () => (window.Check175 && window.Check175.on() ? window.Check175 : null);          // 1.75: the foods a person has often; foods first on this screen
   const redraw = () => { if (A.top().name === 'calories') A.rerender(); };
   const MEALS = [['b', 'Breakfast'], ['ms', 'Morning snack'], ['l', 'Lunch'], ['es', 'Evening snack'], ['d', 'Dinner']];
   const UN = { piece: ['piece', 'pieces'], slice: ['slice', 'slices'], katori: ['katori', 'katori'], cup: ['cup', 'cups'], bowl: ['bowl', 'bowls'], plate: ['plate', 'plates'], glass: ['glass', 'glasses'], tbsp: ['tbsp', 'tbsp'], tsp: ['tsp', 'tsp'], scoop: ['scoop', 'scoops'], handful: ['handful', 'handfuls'], packet: ['packet', 'packets'], serving: ['serving', 'servings'], g: ['g', 'g'], ml: ['ml', 'ml'] };
@@ -116,7 +117,7 @@
     const per = Object.assign(PER0(), x.per || {}), unit = UN[x.unit] ? x.unit : 'serving';
     const it = { name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Food', n: num(x.n) > 0 ? num(x.n) : 1, unit, each: num(x.each) > 0 ? num(x.each) : 100, id: x.id || '', per,
       made: Array.isArray(x.made) ? x.made.map(String).slice(0, 5) : [], src: x.src || 'home', proc: typeof x.proc === 'string' ? x.proc : 'A', add: { fat: num(x.add && x.add.fat), sugar: num(x.add && x.add.sugar) }, sure: x.sure == null ? 1 : +x.sure };
-    if (x.mem) it.mem = 1; if (x.lab) it.lab = 1; if (x.gw) it.gw = 1; if (x.kt) it.kt = 1; if (x.pk) it.pk = 1; if (Array.isArray(x.wb)) it.wb = x.wb; if (x.est) it.est = 1;
+    if (x.mem) it.mem = 1; if (x.lab) it.lab = 1; if (x.gw) it.gw = 1; if (x.kt) it.kt = 1; if (x.pk) it.pk = 1; if (Array.isArray(x.wb)) it.wb = x.wb; if (x.est) it.est = 1; if (x.uz) it.uz = 1; if (x.hd) it.hd = +x.hd;
     if (byWeight(it)) { it.n = it.n * it.each; it.each = 1; }
     return it;
   }
@@ -149,7 +150,7 @@
   const MAXFIX = 5;   // 1.62: how many times a meal can be put right with words (each is a read by the AI)
   function start(o) {
     const Fd = F();
-    R = { pics: (o.pics || []).slice(0, 4), text: String(o.text || '').trim().slice(0, 600), said: o.said ? 1 : 0, heard: String(o.heard || '').slice(0, 160), meal: o.meal || (Fd && Fd.mealFor ? Fd.mealFor() : 'l'), t0: o.t0 || 0, items: [], questions: [], note: '', busy: true, err: '', saved: o.saved || null, guess: o.guess ? 1 : 0 };
+    R = { pics: (o.pics || []).slice(0, 4), text: String(o.text || '').trim().slice(0, 600), said: o.said ? 1 : 0, heard: String(o.heard || '').slice(0, 160), meal: o.meal || (Fd && Fd.mealFor ? Fd.mealFor() : 'l'), t0: o.t0 || 0, items: [], questions: [], note: '', busy: true, err: '', saved: o.saved || null, guess: o.guess ? 1 : 0, pt: +o.pt || 0 };          // 1.77: pt: the time taken from the photo
     R.photo = R.pics.length > 0;
     sheet(); read(R);
   }
@@ -158,13 +159,15 @@
     let r = null, err = null;
     // 1.54: guess: 1 asks for the closest food it looks like (marked Guess) when the AI isn't sure what a food is
     const ord = mine.photo && window.Order174 && window.Order174.on() ? 1 : undefined;          // 1.74: the picture may be an order
-    try { r = await ask({ kind: 'read', ord, text: mine.heard && mine.text.length < 400 ? `${mine.text} (said aloud; the phone heard: "${mine.heard}")` : mine.text || undefined, meal: mine.meal, ask: 3, me: aboutMe() || undefined, guess: mine.guess ? 1 : undefined }, mine.pics.map(p => (ord && p.scr) || p.big)); await dbP; } catch (e) { err = e || {}; }
+    let more = null; if (US()) { try { more = await US().send(mine, mine.pics.map(p => (ord && p.scr) || p.big)); } catch (e) { /* as without it */ } if (R !== mine) return; }          // 1.75
+    try { r = await ask({ kind: 'read', ord, text: mine.heard && mine.text.length < 400 ? `${mine.text} (said aloud; the phone heard: "${mine.heard}")` : mine.text || undefined, meal: mine.meal, ask: 3, guess: mine.guess ? 1 : undefined, ...withUs(more) }, mine.pics.map(p => (ord && p.scr) || p.big)); await dbP; } catch (e) { err = e || {}; }
     if (R !== mine) return;
     if (!err && (!r || !r.read || !Array.isArray(r.read.items))) err = { old: true };
     if (err) return fail(mine, err);
     if (ord && r.read.order && r.read.items.length) return window.Order174.took(mine, r.read);
     take(mine, r.read); mine.busy = false; sheet();
   }
+  const withUs = more => { const me = Object.assign({}, aboutMe() || {}, (more && more.me) || {}); return Object.assign({}, more || {}, { me: Object.keys(me).length ? me : undefined }); };
   // asIs (1.74): an order: names and quantities from a list, not sizes from a photo
   function take(mine, read, asIs) {
     mine.items = read.items.map(fresh).map(it => (asIs ? it : useMem(it, mine.photo)));
@@ -172,6 +175,7 @@
     mine.items.forEach(it => { it.g0 = grams(it); if (K && !it.lab && it.sure < 2 && !(it.mem && it.each > 0 && mem().foods[fold(it.name)] && mem().foods[fold(it.name)].each)) { if (byWeight(it)) it.n = Math.round(it.n * K.k); else it.each = r1(it.each * K.k); it.pc = K.k; mine.pc = K; } });
     mine.questions = (read.questions || []).filter(q => q && mine.items[q.i] && Array.isArray(q.options) && q.options.length >= 2).slice(0, 3).map(q => ({ q: String(q.q), i: q.i, options: q.options }));
     mine.note = String(read.note || '');
+    if (US() && !asIs) US().settle(mine, read);          // 1.75: which of these are foods the person has often, and what to ask
   }
   // the read didn't come: an older server, no signal, the day's limit. The older ways take over, with a word about why.
   function fail(mine, e) {
@@ -192,16 +196,22 @@
   // ---------------------------------------------------------------- the screen
   const dot = it => (H() && H().dotOf ? H().dotOf(it) : '');
   function rowHtml(it, i) {
-    const v = vals(it), tags = (it.sure === 0 && !it.gw && !it.kt ? '<span class="mr-tag mr-guess">Guess</span>' : '') + (it.gw ? '<span class="mr-tag">weighed</span>' : it.mem ? '<span class="mr-tag">as usual</span>' : '') + (it.kt ? '<span class="mr-tag">your calories</span>' : '') + (it.lab ? '<span class="mr-tag">from the pack</span>' : '') + (window.Order174 && !it.kt ? window.Order174.tag(it) : '');
+    if (SL()) return SL().row(it, i, R);
+    const v = vals(it), tags = (it.sure === 0 && !it.gw && !it.kt ? '<span class="mr-tag mr-guess">Guess</span>' : '') + (it.gw ? '<span class="mr-tag">weighed</span>' : it.uz ? '<span class="mr-tag">your usual</span>' : it.mem ? '<span class="mr-tag">as usual</span>' : '') + (it.kt ? '<span class="mr-tag">your calories</span>' : '') + (it.lab ? '<span class="mr-tag">from the pack</span>' : '') + (window.Order174 && !it.kt ? window.Order174.tag(it) : '');
     let h = `<div class="mr-row" data-i="${i}"><div class="mr-top">${dot(it)}<button class="mr-name" data-act="rdOpen" data-i="${i}" data-w="name" aria-expanded="${it.open === 'name'}">${esc(it.name)}</button><button class="mr-kcal" data-act="rdOpen" data-i="${i}" data-w="kcal" aria-label="${n0(v.kcal)} kcal. Change the calories"><b id="rdK${i}">${n0(v.kcal)}</b> kcal</button><button class="mr-x" data-act="rdX" data-i="${i}" aria-label="Remove ${esc(it.name)}" title="Remove"></button></div>
       <div class="mr-amt"><button class="mr-step" data-act="rdStep" data-i="${i}" data-d="-1" aria-label="Less ${esc(it.name)}">−</button><button class="mr-n" data-act="rdOpen" data-i="${i}" data-w="amt" id="rdN${i}" aria-label="Amount: ${esc(amount(it))}. Change it">${esc(amount(it))}</button><button class="mr-step" data-act="rdStep" data-i="${i}" data-d="1" aria-label="More ${esc(it.name)}">+</button><span class="xs muted mr-each" id="rdE${i}">${byWeight(it) ? '' : `${g1(it.each)} ${wt(it)} each`}</span>${tags}</div>
       ${it.made.length ? `<div class="xs muted mr-made">${esc(it.made.join(' · '))}</div>` : ''}`;
+    return h + editHtml(it, i) + '</div>';
+  }
+  // what is open under a food: its amount, its calories, or another food in its place
+  function editHtml(it, i) {
+    const v = vals(it); let h = '';
     if (it.open === 'amt') h += `<div class="mr-edit"><div class="row" style="gap:8px">${byWeight(it) ? '' : `<label class="grow"><span class="xs muted">How many</span><input class="input" data-rd="n" data-i="${i}" type="number" inputmode="decimal" step="any" value="${r3(it.n)}"></label><label class="grow"><span class="xs muted">${wt(it)} in one</span><input class="input" data-rd="each" data-i="${i}" type="number" inputmode="decimal" step="any" value="${r1(it.each)}"></label>`}<label class="grow"><span class="xs muted">Weighed, ${wt(it)}</span><input class="input" data-rd="g" data-i="${i}" type="number" inputmode="decimal" step="any" value="${it.gw || byWeight(it) ? g1(grams(it)) : ''}" placeholder="${g1(grams(it))}"></label></div><p class="xs dim mt4">Weighed it? Type the weight of all of it: that is exact${byWeight(it) ? '' : ', and GymDay remembers the size of one for next time'}.</p></div>`;
     if (it.open === 'kcal') h += `<div class="mr-edit"><label><span class="xs muted">Calories for this amount (kcal)</span><input class="input" data-rd="kcal" data-i="${i}" type="number" inputmode="numeric" value="${Math.round(v.kcal)}"></label><p class="xs dim mt4">Type the calories you know (a menu, a pack). Protein, carbs and fat keep their share.</p></div>`;
-    if (it.open === 'name') h += `<div class="mr-edit"><label><span class="xs muted">Not ${esc(it.name)}? Find the right food</span><input class="input" data-rd="q" data-i="${i}" type="search" placeholder="Search the food list" autocomplete="off"></label><div id="rdRes${i}"></div><div class="row mt8"><button class="btn sm danger" data-act="rdDel" data-i="${i}">Remove this food</button></div></div>`;
-    return h + '</div>';
+    if (it.open === 'name') h += `<div class="mr-edit"><label><span class="xs muted">Not ${esc(it.name)}? Find the right food</span><input class="input" data-rd="q" data-i="${i}" type="search" placeholder="Search the food list" autocomplete="off"></label><div id="rdRes${i}"></div>${US() ? US().ownHtml(it, i) : ''}<div class="row mt8"><button class="btn sm danger" data-act="rdDel" data-i="${i}">Remove this food</button></div></div>`;
+    return h;
   }
-  const qHtml = (q, k) => `<div class="mr-q" data-k="${k}"><div class="small"><b>${esc(q.q)}</b></div><div class="mr-opts">${q.options.map((o, j) => `<button class="chip${j === 0 ? ' on' : ''}" data-act="rdAns" data-k="${k}" data-j="${j}">${esc(o.label)}</button>`).join('')}<button class="chip mr-ns" data-act="rdAns" data-k="${k}" data-j="-1">Not sure</button></div></div>`;
+  const qHtml = (q, k) => (q.us && US() ? US().qHtml(q, k, R) : `<div class="mr-q" data-k="${k}"><div class="small"><b>${esc(q.q)}</b></div><div class="mr-opts">${q.options.map((o, j) => `<button class="chip${j === 0 ? ' on' : ''}" data-act="rdAns" data-k="${k}" data-j="${j}">${esc(o.label)}</button>`).join('')}<button class="chip mr-ns" data-act="rdAns" data-k="${k}" data-j="-1">Not sure</button></div></div>`);
   const sumHtml = () => { const t = total(); return `<div class="grow small">Total <b id="rdSum">${n0(t.kcal)}</b> kcal<div class="xs muted" id="rdMac">P ${g1(t.p)} · C ${g1(t.c)} · F ${g1(t.f)} g</div></div>`; };
   const meAsk = () => (R && !R.busy && !R.editId && st().aiKnow == null && factLines(1).length ? `<div class="kc-me" id="rdMe"><div class="small"><b>Use what GymDay remembers?</b> With each meal, GymDay can also tell the AI your usual sizes and how your food is made, so it asks less and guesses better. Nothing else about you is sent.</div><div class="row mt8"><button class="btn sm primary" data-act="rdMe" data-v="1">Yes, use it</button><button class="btn sm" data-act="rdMe" data-v="0">No</button></div></div>` : '');
   // 1.62: the Fix box. While it has any words the bottom button says Fix (and applies them), so a meal is never saved without the fix
@@ -225,19 +235,19 @@
   function sheet() {
     R.fixes = R.fixes || []; if (typeof R.say !== 'string') R.say = '';
     const edit = !!R.editId, pic = R.pics[0], oh = window.Order174 && R.ord ? window.Order174.html(R) : '';
-    let h = `<h2>${edit ? 'Change this meal' : 'Check your meal'}</h2>${pic ? `<img class="kc-shot mr-shot" src="${pic.big || pic.thumb}" alt="Your meal">` : R.text && !edit ? `<p class="xs muted mr-said">“${esc(R.text)}”</p>` : ''}`;
+    let h = `<h2>${edit ? 'Change this meal' : 'Check your meal'}</h2>${pic && SL() ? SL().photo(R) : pic ? `<img class="kc-shot mr-shot" src="${pic.big || pic.thumb}" alt="Your meal">` : R.text && !edit ? `<p class="xs muted mr-said">“${esc(R.text)}”</p>` : ''}`;
     if (R.busy && R.fixing) h += `<div class="kc-ai">${A.aiWait('Putting that right…', `<b id="rdHeard" class="mr-heard">${quoted(R.now)}</b>What you said and the foods on the list go to the AI service set up for your account, only for this.`)}</div><div class="row mt16"><button class="btn grow" data-act="rdFixStop">Cancel</button></div>`;
-    else if (R.busy) h += `<div class="kc-ai">${A.aiWait(R.guess && R.photo ? 'Guessing what it is…' : R.photo ? 'Reading your photo…' : 'Reading your meal…', `${R.photo ? 'The picture' : R.said ? 'What you said' : 'What you typed'} is sent to the AI service set up for your account, only to be read.`)}</div><div class="row mt16"><button class="btn grow" data-act="rdCancel">Cancel</button></div>`;
+    else if (R.busy) h += `<div class="kc-ai">${A.aiWait(R.guess && R.photo ? 'Guessing what it is…' : R.photo ? 'Reading your photo…' : 'Reading your meal…', `${R.photo ? 'The picture' : R.said ? 'What you said' : 'What you typed'} is sent to the AI service set up for your account, only to be read.`)}</div>${US() ? US().waitHtml(R) : ''}<div class="row mt16"><button class="btn grow" data-act="rdCancel">Cancel</button></div>`;
     else if (R.err && R.canGuess) h += `<p class="small mt8" id="rdErr">${esc(R.err)}</p><button class="btn primary block mt12" data-act="rdGuess">It’s food: guess it</button><p class="xs dim mt4">The AI names the closest food it looks like, marked Guess, for you to check.</p><div class="row mt12"><button class="btn" data-act="rdCancel">Close</button><button class="btn grow" data-act="rdRetype">${R.text ? 'Type it again' : 'Type it instead'}</button></div>`;
     else if (R.err) h += `<p class="small mt8" id="rdErr">${esc(R.err)}</p><div class="row mt16"><button class="btn" data-act="rdCancel">Close</button><button class="btn primary grow" data-act="rdRetype">${R.text ? 'Type it again' : 'Type it instead'}</button></div>`;
     else {
       if (window.Order174 && R.ord) h += window.Order174.top(R);
-      h += `<div class="kc-meals mr-meal" role="group" aria-label="Meal">${MEALS.map(([k, nm]) => `<button class="chip ${R.meal === k ? 'on' : ''}" data-act="rdMeal" data-v="${k}">${nm}</button>`).join('')}</div>${!edit && !R.t0 && C() && C().whenRow ? C().whenRow(R.meal, true) : ''}${meAsk()}
-        ${R.questions.length ? `<div class="mr-qs" id="rdQs"><div class="k2">Quick check</div>${R.questions.map(qHtml).join('')}</div>` : ''}
-        <div id="rdRows">${R.items.map(rowHtml).join('')}</div><button class="btn sm ghost mr-add" data-act="rdAdd">+ Add a food</button><div id="rdAddBox"></div>
+      h += `${SL() ? SL().when(R) : ''}<div class="kc-meals mr-meal"${SL() && !R.w5 ? ' hidden' : ''} role="group" aria-label="Meal">${MEALS.map(([k, nm]) => `<button class="chip ${R.meal === k ? 'on' : ''}" data-act="rdMeal" data-v="${k}">${nm}</button>`).join('')}</div>${!edit && !R.t0 && C() && C().whenRow && !(SL() && !R.w5) ? C().whenRow(R.meal, true) : ''}${(US() && US().meHtml(R)) || meAsk()}
+        ${US() ? US().keepHtml(R) : ''}${R.questions.length ? `<div class="mr-qs" id="rdQs"><div class="k2">Quick check</div>${R.questions.map(qHtml).join('')}</div>` : ''}
+        <div id="rdRows">${R.items.map(rowHtml).join('')}</div>${US() ? US().addedHtml(R) : ''}<button class="btn sm ghost mr-add" data-act="rdAdd">+ Add a food</button><div id="rdAddBox"></div>
         ${R.note || R.pc ? `<p class="xs muted mt8" id="rdNote">${esc(R.note)}${R.pc ? `${R.note ? ' ' : ''}Sizes are ${R.pc.k > 1 ? 'up' : 'down'} ${Math.round(Math.abs(R.pc.k - 1) * 100)}% from your ${R.pc.n} weighed checks.` : ''}</p>` : ''}
         ${can() ? fixHtml() : ''}
-        <p class="xs dim mt8">${R.photo ? 'Amounts from a photo are estimates: use − and +, or tap an amount to type what you weighed. ' : ''}Tap a name to pick another food, a number to change it${window.__v154 !== false ? ', ✕ to remove it' : ''}.</p><button class="kc-lk kc-lkb" data-act="rdMemOpen">What GymDay remembers</button>
+        <p class="xs dim mt8">${SL() ? `Tap a food to change how much, or to pick another one. ${R.photo ? 'Amounts from a photo are estimates.' : ''}</p><p hidden>` : ''}${R.photo ? 'Amounts from a photo are estimates: use − and +, or tap an amount to type what you weighed. ' : ''}Tap a name to pick another food, a number to change it${window.__v154 !== false ? ', ✕ to remove it' : ''}.</p><button class="kc-lk kc-lkb" data-act="rdMemOpen">What GymDay remembers</button>
         <div class="kc-foot"><div class="row">${sumHtml()}</div><div class="row mt12">${edit ? `<button class="btn danger" data-act="rdRemove">Remove</button>` : `<button class="btn" data-act="rdCancel">Cancel</button>`}<button class="btn primary grow" id="rdMain" data-act="${sayOn() ? 'rdFix' : 'rdSave'}">${mainText(edit)}</button></div><span class="sr-only" id="rdMainSay" aria-live="polite"></span></div>`;
     }
     if (oh) h = oh;
@@ -267,14 +277,14 @@
   // numbers only: the row's text and the totals, without redrawing the box being typed in
   function paintRow(i, keep) {
     const it = R.items[i], v = vals(it), set = (id, s) => { const e = $(id); if (e) e.textContent = s; };
-    set('#rdK' + i, n0(v.kcal)); set('#rdN' + i, amount(it)); set('#rdE' + i, byWeight(it) ? '' : `${g1(it.each)} ${wt(it)} each`);
+    set('#rdK' + i, n0(v.kcal)); set('#rdN' + i, amount(it)); set('#rdA' + i, amount(it)); set('#rdE' + i, byWeight(it) ? '' : `${g1(it.each)} ${wt(it)} each`);
     if (keep) for (const [k, v] of [['n', r3(it.n)], ['each', r1(it.each)], ['g', it.gw || byWeight(it) ? g1(grams(it)) : '']]) { const b = document.querySelector(`[data-rd="${k}"][data-i="${i}"]`); if (b && b !== keep) { b.value = v; if (k === 'g') b.placeholder = g1(grams(it)); } }
     paintSum();
   }
   function paintSum() { const t = total(); const a = $('#rdSum'), b = $('#rdMac'); if (a) a.textContent = n0(t.kcal); if (b) b.textContent = `P ${g1(t.p)} · C ${g1(t.c)} · F ${g1(t.f)} g`; }
   function paint() { const box = $('#rdRows'); if (!box || !R) return sheet(); box.innerHTML = R.items.map(rowHtml).join(''); const qs = $('#rdQs'); if (qs) { if (R.questions.length) qs.innerHTML = `<div class="k2">Quick check</div>${R.questions.map(qHtml).join('')}`; else qs.remove(); } paintSum(); }
 
-  ACT.rdOpen = el => { const it = R && R.items[+el.dataset.i]; if (!it) return; const w = el.dataset.w; R.items.forEach(x => { if (x !== it) x.open = ''; }); it.open = it.open === w ? '' : w;
+  ACT.rdOpen = el => { const it = R && R.items[+el.dataset.i]; if (!it) return; const w = el.dataset.w; R.items.forEach(x => { if (x !== it) x.open = ''; }); it.open = it.open === w ? '' : w; if (it.open) it.more = 1;
     if (it.open === 'kcal') { const v = vals(it), q = 100 / (grams(it) || 100); it.ref = { kcal: v.kcal, per: Object.assign({}, it.per, { kcal: v.kcal * q, p: v.p * q, c: v.c * q, f: v.f * q, fib: v.fib * q }) }; }
     paint(); const inp = document.querySelector(`.mr-row[data-i="${el.dataset.i}"] .mr-edit input`); if (inp && it.open) setTimeout(() => { try { inp.focus(); if (inp.select && inp.type !== 'search') inp.select(); } catch (e) { } }, 60); };
   ACT.rdStep = el => {
@@ -301,11 +311,11 @@
   ACT.rdX = el => ACT.rdDel(el);
   ACT.rdUse = el => {              // another food from the list for this line: remembered for the name the AI gave it
     const i = +el.dataset.i, it = R && R.items[i], t = it && swapTo(it, el.dataset.fid); if (!t) return;
-    t.sure = 2; if (fold(it.name) !== fold(t.name)) { keepMem(it, 'picked', { to: t.id, toName: t.name }); S.save(true); }
+    t.sure = 2; if (US()) US().picked(R, it, t); if (fold(it.name) !== fold(t.name)) { if (!it.uz) keepMem(it, 'picked', { to: t.id, toName: t.name }); S.save(true); }
     R.items[i] = t; R.questions = R.questions.filter(q => q.i !== i); paint();
   };
   ACT.rdAdd = () => { const b = $('#rdAddBox'); if (!b) return; b.innerHTML = b.innerHTML ? '' : `<div class="mr-edit"><input class="input" data-rd="add" type="search" placeholder="Search the food list" autocomplete="off" aria-label="Search the food list"><div id="rdAddRes"></div></div>`; const i = b.querySelector('input'); if (i) setTimeout(() => i.focus(), 60); };
-  ACT.rdAddUse = el => { const t = R && tableItem(el.dataset.fid); if (!t || R.items.length >= 16) return; R.items.push(t); const b = $('#rdAddBox'); if (b) b.innerHTML = ''; paint(); };
+  ACT.rdAddUse = el => { const t = R && tableItem(el.dataset.fid); if (!t || R.items.length >= 16) return; t.hd = 2; R.items.push(t); const b = $('#rdAddBox'); if (b) b.innerHTML = ''; paint(); };
   ACT.rdMeal = el => { if (!R) return; R.meal = el.dataset.v; el.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el));
     const w = document.querySelector('#sheet .kc-when'); if (w && C() && C().whenRow) { const t = document.createElement('div'); t.innerHTML = C().whenRow(R.meal, true); if (t.firstChild) w.parentNode.replaceChild(t.firstChild, w); } };
   ACT.rdMe = el => { S.setPerm('aiKnow', +el.dataset.v ? 1 : 0); S.save(true); const b = $('#rdMe'); if (b) b.remove(); toast(st().aiKnow ? 'From the next meal on' : 'Not sent'); };
@@ -346,11 +356,13 @@
     const held = mine.busy && mine.fixing, line = $('#rdHeard'); mine.busy = true; mine.fixing = true; mine.now = say;
     if (!held) sheet(); else if (line) line.textContent = `“${say}”`;          // (held: the wait is on the screen already, or the person has put it away: the meal comes back when it is right)
     let r = null, err = null;
-    try { r = await ask({ kind: 'read', meal: mine.meal, me: aboutMe() || undefined, fix: { items: mine.items.map(forAi), say: heard ? `${say.slice(0, 250)} (said aloud; the phone heard: "${heard.slice(0, 100)}")` : say } }, []); } catch (e) { err = e || {}; }
+    let more = null; if (US()) { try { more = await US().send(mine, [], 1); } catch (e) { /* as without it */ } if (R !== mine || mine.run !== run) return; }
+    try { r = await ask({ kind: 'read', meal: mine.meal, ...withUs(more), fix: { items: mine.items.map(forAi), say: heard ? `${say.slice(0, 250)} (said aloud; the phone heard: "${heard.slice(0, 100)}")` : say } }, []); } catch (e) { err = e || {}; }
     if (R !== mine || mine.run !== run) return; mine.busy = false; mine.fixing = false; mine.now = '';
     if (err || !r || !r.read || !Array.isArray(r.read.items) || !r.read.items.length) { mine.say = say; sheet(); toast((err && err.message) || 'That couldn’t be put right just now. Change it with − and +, or tap the food.'); return; }      // the words stay in the box, the button stays Fix, nothing is saved
     mine.items = r.read.items.map(fresh).map(it => {
       const old = before.find(b => b.k === fold(it.name)); if (!old) return it;
+      if (old.it.id && !it.id && inList(old.it.id) && Math.abs(num(old.it.per.kcal) - num(it.per.kcal)) < 1.5) { it.id = old.it.id; it.per = Object.assign({}, old.it.per); for (const f of ['uz', 'k5']) if (old.it[f]) it[f] = old.it[f]; }          // 1.75: a food picked from the list keeps its numbers
       const o = old.it, same = Math.abs(grams(o) - grams(it)) < 0.5 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5 && (o.id || '') === (it.id || '');
       if (o.b0) it.b0 = o.b0;          // 1.74: an order's line: its first estimate, and a place's own numbers when the words changed neither them nor the size
       if (o.wb && Math.abs(o.each - it.each) < 0.6 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5) { it.wb = o.wb; it.id = o.id; it.per = o.per; it.each = o.each; it.sure = o.sure; return it; }
@@ -359,6 +371,7 @@
       else if (o.each !== it.each || num(o.per.kcal) !== num(it.per.kcal) || o.made.join('|') !== it.made.join('|')) keepMem(it, 'said', { how: !it.id || it.id !== o.id || o.made.join('|') !== it.made.join('|'), size: o.each !== it.each && !byWeight(it) });
       return it;
     });
+    if (US()) { US().said(mine, before); US().settle(mine, r.read, { fix: 1, before, say }); }
     mine.questions = []; mine.note = String(r.read.note || ''); (mine.fixes = mine.fixes || []).push(say.slice(0, 400)); mine.say = ''; S.save(true); sheet();
     // 1.71.2: said words go straight to the AI, so a word heard wrong is one tap from being taken back: the list as it was, the words in the box
     const now = mine.items, U = window.Motion && window.Motion.undoToast;
@@ -392,12 +405,13 @@
     const p = it.per || {}; if (p.sug != null || p.sat != null || p.salt != null) o.hx = [p.sug == null ? null : r1(p.sug), p.sat == null ? null : r1(p.sat), p.salt == null ? null : r2(p.salt)];
     o.n = r2(it.n); o.u = it.unit; o.ea = r1(it.each); if (it.made.length) o.md = it.made.slice(0, 5); if (it.src) o.sr = it.src; if (it.proc) o.pr = it.proc; if (it.add && (it.add.fat || it.add.sugar)) o.ad = [r1(it.add.fat), r1(it.add.sugar)];
     if (it.wb) o.wb = it.wb; if (it.est) o.es = 1;          // 1.74: a place's own numbers, or an order's estimate
+    if (it.uz) o.uz = 1; if (it.hd) o.hd = it.hd;          // 1.75: one of their usual foods; picked or named by the person
     o.su = it.sure; if (it.gw) o.gw = 1; if (it.kt) o.kt = 1; if (it.mem) o.mm = 1; if (it.lab) o.lb = 1;
     return o;
   }
   const itemOf = x => fresh({ name: x.nm || String(x.name || '').replace(/,[^,]*$/, ''), n: x.n || 1, unit: x.u || (x.g > 0 ? 'g' : 'serving'), each: x.ea || (x.u ? 100 : x.g || 100), id: x.fid || '',
     per: x.per ? { kcal: x.per.k, p: x.per.p, c: x.per.c, f: x.per.f, fib: x.per.fib, sug: x.hx ? x.hx[0] : null, sat: x.hx ? x.hx[1] : null, salt: x.hx ? x.hx[2] : null } : x.g > 0 ? { kcal: x.kcal * 100 / x.g, p: num(x.p) * 100 / x.g, c: num(x.c) * 100 / x.g, f: num(x.f) * 100 / x.g, fib: num(x.fib) * 100 / x.g } : { kcal: x.kcal },
-    made: x.md || [], src: x.sr || 'home', proc: x.pr || '', add: x.ad ? { fat: x.ad[0], sugar: x.ad[1] } : null, sure: x.su == null ? 2 : x.su, gw: x.gw, kt: x.kt, mem: x.mm, lab: x.lb, pk: x.pk, wb: x.wb, est: x.es });
+    made: x.md || [], src: x.sr || 'home', proc: x.pr || '', add: x.ad ? { fat: x.ad[0], sugar: x.ad[1] } : null, sure: x.su == null ? 2 : x.su, gw: x.gw, kt: x.kt, mem: x.mm, lab: x.lb, pk: x.pk, wb: x.wb, est: x.es, uz: x.uz, hd: x.hd });
   ACT.rdSave = () => {
     const mine = R; if (!mine || mine.busy) return;
     if (String(mine.say || '').trim() || String((($('#rdSay') || {}).value) || '').trim()) { toast('Tap Fix first'); return; }          // 1.62: words in the Fix box are not saved by accident
@@ -410,6 +424,7 @@
       for (const it of items) { if (!it.gw || it.lab || !(it.g0 > 0)) continue; const r = grams(it) / it.g0; if (r >= 0.4 && r <= 2.5) a.push([Date.now(), r2(r)]); }
       if (a.length > 30) a.splice(0, a.length - 30);
     }
+    if (US()) US().saving(mine, items);
     const lines = items.map(lineOf).map(o => (Fd && Fd.matchLine && !o.fid ? Fd.matchLine(o) : o));
     if (mine.editId) {
       const e = D.food.find(x => x.id === mine.editId);
@@ -421,7 +436,7 @@
     f.items = lines; f.rd = 1; if (Fd && Fd.RC) f.rc = Fd.RC; if (bigKept) f.big = id + '-big'; if (mine.text) f.said = mine.text.slice(0, 200);
     S.save(true); const after = mine.saved; R = null; A.closeSheet();
     const onDay = Fd && Fd.mealOn && f.t && new Date(f.t).toDateString() !== new Date().toDateString() ? ' to ' + Fd.mealOn(f.meal, f.t) : '';
-    toast(`Meal added${onDay} · ${n0(t.kcal)} kcal`); if (after) after(f); redraw();
+    toast(`Meal added${onDay} · ${n0(t.kcal)} kcal`); if (after) after(f); redraw(); if (US()) US().saved(mine, f);          // 1.75: earlier meals with the same wrong name
   };
   ACT.rdRemove = () => {
     if (!R || !R.editId) return; const i = D.food.findIndex(x => x.id === R.editId); if (i < 0) return;
@@ -438,13 +453,14 @@
   }
 
   // ---------------------------------------------------------------- What GymDay remembers: seen, changed and forgotten in one place
-  function memSheet() {
-    const list = memList(), oil = oilNow();
+  function memSheet(at) {
+    const list = memList(), oil = oilNow(), pn = $('#sheet .panel'), y = at && pn ? pn.scrollTop : 0;
     A.openSheet(`<h2>What GymDay remembers</h2><p class="small muted">From your answers, what you weighed and what you put right. It makes the next read of the same food right without asking.</p>
-      <div class="row mt12"><div class="grow small">Tell the AI these with each meal<div class="xs dim">Your usual sizes and how your food is made. Off: they are still used on this phone.</div></div><input type="checkbox" id="rdMeOn" ${st().aiKnow === 1 ? 'checked' : ''} data-act="rdMeTog" style="width:22px;height:22px" aria-label="Tell the AI these with each meal"></div>
+      ${US() ? US().memHtml() + '<label class="lbl mt16">Sizes, and how it is made</label>' : ''}<div class="row mt12"><div class="grow small">Tell the AI these with each meal<div class="xs dim">Your usual sizes and how your food is made. Off: they are still used on this phone.</div></div><input type="checkbox" id="rdMeOn" ${st().aiKnow === 1 ? 'checked' : ''} data-act="rdMeTog" style="width:22px;height:22px" aria-label="Tell the AI these with each meal"></div>
       <label class="lbl mt12">Oil in home cooking</label><div class="kc-meals" id="rdOil">${[['', 'Not set']].concat(Object.entries(OILS)).map(([k, nm]) => `<button class="chip ${oil === k ? 'on' : ''}" data-act="rdOil" data-v="${k}">${nm}</button>`).join('')}</div>
       <label class="lbl mt12">Foods · ${list.length}</label>${list.length ? list.map(m => `<div class="list-item"><div class="grow" style="min-width:0"><div class="small" style="font-weight:600">${esc(m.name)}</div><div class="xs muted">${esc(m.to ? `counted as ${m.toName || 'a food you picked'}` : (factOf(m).replace(/^[^:]*:\s*/, '') || 'nothing yet'))}</div></div><button class="btn sm" data-act="rdForget" data-k="${esc(m.k)}" aria-label="Forget ${esc(m.name)}">Forget</button></div>`).join('') : '<p class="small muted">Nothing yet. Answer a question about a meal, or type what you weighed, and it is kept here.</p>'}
-      <div class="row mt16">${list.length ? `<button class="btn danger" data-act="rdForgetAll">Forget all</button>` : ''}<button class="btn primary grow" data-act="rdMemDone">Done</button></div>`, null, () => { });
+      <div class="row mt16">${list.length || (US() && US().count()) ? `<button class="btn danger" data-act="rdForgetAll">Forget all</button>` : ''}<button class="btn primary grow" data-act="rdMemDone">Done</button></div>`, null, () => { });
+    if (y) { const p = $('#sheet .panel'); if (p) p.scrollTop = y; }
   }
   // opened from a meal being checked, Done goes back to that meal
   let memBack = null;
@@ -453,7 +469,7 @@
   ACT.rdMeTog = el => { S.setPerm('aiKnow', el.checked ? 1 : 0); S.save(true); };
   ACT.rdOil = el => { const m = mem(); if (el.dataset.v) m.oil = el.dataset.v; else { delete m.oil; m.oilN = {}; } S.save(true); el.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); };
   ACT.rdForget = el => { delete mem().foods[el.dataset.k]; S.save(true); memSheet(); };
-  ACT.rdForgetAll = () => { const m = mem(), was = JSON.stringify(m.foods); m.foods = {}; m.cnt = {}; S.save(true); memSheet(); const undo = window.Motion && window.Motion.undoToast; if (undo) undo('Forgotten', () => { m.foods = JSON.parse(was); S.save(true); memSheet(); }); else toast('Forgotten'); };
+  ACT.rdForgetAll = () => { const m = mem(), was = JSON.stringify(m.foods), wu = US() ? US().forget() : null; m.foods = {}; m.cnt = {}; S.save(true); memSheet(); const undo = window.Motion && window.Motion.undoToast; if (undo) undo('Forgotten', () => { m.foods = JSON.parse(was); if (wu) wu(); S.save(true); memSheet(); }); else toast('Forgotten'); };
 
   // ---------------------------------------------------------------- the Meal photo tile (Android's Quick Settings, since 1.28)
   // The phone only opens the camera after a tap in the app, so the tile opens this, one tap away from the camera.
@@ -470,8 +486,8 @@
 
   window.SettingsRows = window.SettingsRows || [];
   window.SettingsRows.push(() => (window.__calm !== false && C() && C().on && C().on() ? `<div class="row" style="padding:6px 0"><div class="grow">AI reads my meals<div class="xs dim">A photo, or what you type or say, is read once: each food, how much, what it is made of. Off: typed meals are matched to the food list, and photos are read the older way</div></div><input type="checkbox" data-bind="optRead" ${st().kcRead !== false ? 'checked' : ''} style="width:22px;height:22px" aria-label="AI reads my meals"></div>
-    <div class="row" style="padding:6px 0"><div class="grow">What GymDay remembers<div class="xs dim">Your usual sizes and how your food is made, from your answers: ${memList().length} food${memList().length === 1 ? '' : 's'}</div></div><button class="btn sm" data-act="rdMemOpen">Open</button></div>` : ''));
+    <div class="row" style="padding:6px 0"><div class="grow">What GymDay remembers<div class="xs dim">${US() ? `Your usual foods (${US().count()}), sizes and how your food is made` : `Your usual sizes and how your food is made, from your answers: ${memList().length} food${memList().length === 1 ? '' : 's'}`}</div></div><button class="btn sm" data-act="rdMemOpen">Open</button></div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optRead') { st().kcRead = t.checked; S.save(true); toast(t.checked ? 'The AI reads your meals' : 'Meals are matched to the food list'); } });
 
-  window.Read = { kit: { cur: () => R, sheet: () => sheet(), take }, can, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
+  window.Read = { kit: { cur: () => R, sheet: () => sheet(), take, paint: () => paint(), fresh, tableItem, vals, grams, byWeight, amount, wt, frac, g1, n0, mem, lineOf, itemOf, dot, editHtml, MEALS }, can, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
 })();

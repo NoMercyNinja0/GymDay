@@ -22,6 +22,18 @@
     return [];
   }
 
+  // ---------------------------------------------------------------- 1.75: places remembered on this phone: what a lookup found for a dish (90 days),
+  // and that it found nothing (14 days), so the next order from there asks only for what is new. window.__place175 = false: every order is looked up
+  const PL = 'gymday-places', remOn = () => window.__place175 !== false, places = () => { try { const o = JSON.parse(localStorage.getItem(PL) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
+  const keyOf = o => fold(o.place) + (o.area ? '|' + fold(o.area) : ''), DAYS = 864e5;
+  function placeOf(o) { if (!remOn()) return null; const P = places(), k = keyOf(o); if (P[k]) return P[k]; const n = fold(o.place); return Object.keys(P).filter(q => q.split('|')[0] === n && P[q].kind === 'chain').map(q => P[q])[0] || null; }          // a chain is the same in every area
+  const goodOf = (p, name) => { const q = p && p.d && p.d[fold(name)]; return q && Date.now() - q.t < (q.a ? 90 : 14) * DAYS ? q : null; };
+  function keepPlace(o, kind, src, got) {
+    if (!remOn() || !got.length) return; const P = places(), k = keyOf(o), p = P[k] || (P[k] = { d: {} }), now = Date.now(); p.t = now; p.nm = o.place; if (kind) p.kind = kind; if (src.length) p.src = src; p.d = p.d || {};
+    for (const [name, a] of got) p.d[fold(name)] = { t: now, a }; const cut = (x, n) => { const ks = Object.keys(x); if (ks.length > n) ks.sort((a, b) => x[a].t - x[b].t).slice(0, ks.length - n).forEach(q => delete x[q]); }; cut(p.d, 60); cut(P, 30);
+    try { localStorage.setItem(PL, JSON.stringify(P)); } catch (e) { /* no room: looked up again next time */ }
+  }
+
   // ---------------------------------------------------------------- the read said: this is an order
   function took(mine, read) {
     const o = read.order || {}; K.take(mine, read, true);
@@ -32,18 +44,25 @@
     look(mine);
   }
   async function look(mine) {
-    const o = mine.ord, run = ++o.run, list = mine.items.slice(); o.st = 'look'; o.fail = 0; o.src = []; o.asked = o.place; K.sheet();
+    const o = mine.ord, run = ++o.run, list = mine.items.slice(), was = o.again ? null : placeOf(o), kept = [], ask = []; o.again = 0; o.fail = 0; o.src = []; o.asked = o.place; o.mem = 0;
+    list.forEach((it, i) => { const q = goodOf(was, it.name); if (q) kept.push([it, q]); else ask.push(i); }); const known0 = () => { list.forEach(base); for (const [it, q] of kept) if (q.a) { put(it, q.a, o.place); o.mem++; } if (o.mem) o.src = (was.src || []).slice(0, 5); };
+    if (!ask.length) {          // everything on it was looked up before: at once, and without the AI
+      const Fd = F(); if (kept.some(q => q[1].a && q[1].a.id) && Fd && Fd.loadDb && !(Fd.dbReady && Fd.dbReady())) { o.st = 'look'; K.sheet(); try { await Fd.loadDb(); } catch (e) { /* the numbers that need no list */ } if (K.cur() !== mine || o.run !== run) return; }
+      o.st = 'done'; known0(); o.none = !o.mem; o.memo = 1; K.sheet(); return;
+    }
+    o.memo = 0; o.st = 'look'; o.wait = ask.length < list.length ? ask.map(i => list[i]) : null; K.sheet();
     const Fd = F(); try { if (Fd && Fd.loadDb) await Fd.loadDb(); } catch (e) { /* the web alone */ }
     if (K.cur() !== mine || o.run !== run) return;
-    const body = { place: o.place, area: o.area || undefined, items: list.map(it => ({ name: it.name, qty: it.n })), known: known(o.place) }; if (!body.known.length) delete body.known;
+    const body = { place: o.place, area: o.area || undefined, items: ask.map(i => ({ name: list[i].name, qty: list[i].n })), known: known(o.place) }; if (!body.known.length) delete body.known;
     let r = null, err = null;
     try { r = await (window.__placeLook ? window.__placeLook(body) : window.Cloud.placeLookup(body)); } catch (e) { err = e || {}; }
     if (K.cur() !== mine || o.run !== run) return;
     o.st = 'done';
     if (err || !r || !Array.isArray(r.items)) { o.fail = 1; o.why = err && err.status === 429 ? String(err.message || '').replace(/\s*(Type|Take) .*$/, '') : ''; K.sheet(); return; }
-    list.forEach(base); o.src = (Array.isArray(r.sources) ? r.sources : []).filter(s => s && /^https:\/\//.test(s.uri)).slice(0, 5);
-    for (const a of r.items) { const it = list[a.i]; if (it) put(it, a, o.place); }
-    o.none = r.kind === 'local'; K.sheet();
+    known0(); { const s = (Array.isArray(r.sources) ? r.sources : []).filter(s => s && /^https:\/\//.test(s.uri)); if (s.length) o.src = s.slice(0, 5); }
+    const got = []; for (const a of r.items) { const it = list[ask[a.i]]; if (!it) continue; put(it, a, o.place); const z = Object.assign({}, a); delete z.i; got.push([it.name, a.id || num(a.kcal) > 0 ? z : 0]); }
+    keepPlace(o, r.kind, o.src.map(s => ({ uri: s.uri, title: String(s.title || '').slice(0, 80) })), got);          // 1.75
+    o.none = r.kind === 'local' && !o.mem; K.sheet();
   }
   function base(it) { it.each = it.b0.each; it.id = it.b0.id; it.per = Object.assign({}, it.b0.per); it.est = 1; it.sure = 1; for (const k of ['wb', 'gw', 'kt', 'sized', 'mem']) delete it[k]; }
   // one item's own numbers, for ONE of it as ordered; how many were ordered stays as it is
@@ -67,7 +86,7 @@
   }
 
   // ---------------------------------------------------------------- the screens
-  const names = R => R.items.map(it => `<li>${it.n > 1.01 ? `${r1(it.n)} × ` : ''}${esc(it.name)}</li>`).join('');
+  const names = R => ((R.ord && R.ord.st === 'look' && R.ord.wait) || R.items).map(it => `<li>${it.n > 1.01 ? `${r1(it.n)} × ` : ''}${esc(it.name)}</li>`).join('');
   const from = o => (o.app && !/^bill$/i.test(o.app) ? `Your ${esc(o.app)} order` : 'Your order');
   function html(R) {          // in place of the check screen: the question, or the wait
     const o = R.ord; if (!o || R.busy || R.err || o.st === 'done') return '';
@@ -80,12 +99,13 @@
     const o = R.ord; if (!o || o.st !== 'done') return '';
     const n = R.items.length, own = R.items.filter(it => it.wb).length, P = esc(o.place);
     const say = !o.asked ? 'These are estimates.' : o.fail ? `${P}’s numbers couldn’t be looked up just now, so these are estimates.${o.why ? ' ' + esc(o.why) : ''}` : own === n ? (n > 1 ? 'All with this place’s own numbers.' : 'With this place’s own numbers.') : own ? `${own} of ${n} with this place’s own numbers. The rest are estimates.` : (n > 1 ? 'No calories from this place were found for these foods, so these are estimates.' : 'No calories from this place were found for this food, so this is an estimate.');
-    return `<div class="or-top"><div class="grow"><b>${o.asked ? P : from(o)}</b><div class="small muted" id="orSay">${say}</div>${o.src.length && own ? `<details class="or-src"><summary>Where from</summary>${o.src.map((s, i) => `<button class="kc-lk" data-act="orLink" data-i="${i}">${esc(s.title)}</button>`).join('')}</details>` : ''}</div><button class="btn sm" data-act="${o.fail ? 'orAgain' : 'orAsk'}">${o.fail ? 'Try again' : o.asked ? 'Change' : 'Add place'}</button></div>`;
+    return `<div class="or-top"><div class="grow"><b>${o.asked ? P : from(o)}</b><div class="small muted" id="orSay">${say}${o.mem || o.memo ? ` ${o.memo ? 'Remembered' : `${o.mem} remembered`} from last time.` : ''}</div>${o.mem || o.memo ? '<button class="kc-lk or-again" data-act="orFresh">Look up again</button>' : ''}${o.src.length && own ? `<details class="or-src"><summary>Where from</summary>${o.src.map((s, i) => `<button class="kc-lk" data-act="orLink" data-i="${i}">${esc(s.title)}</button>`).join('')}</details>` : ''}</div><button class="btn sm" data-act="${o.fail ? 'orAgain' : 'orAsk'}">${o.fail ? 'Try again' : o.asked ? 'Change' : 'Add place'}</button></div>`;
   }
   const TAG = { r: 'own numbers', d: 'delivery app', b: 'food database', a: 'same chain abroad' };
   const tag = it => (it.wb ? `<span class="mr-tag or-own">${TAG[it.wb[0]] || TAG.r}</span>` : it.est && !it.kt && !it.gw ? '<span class="mr-tag">estimate</span>' : '');
 
   const cur = () => { const R = K.cur(); return R && R.ord && !R.busy ? R : null; };
+  ACT.orFresh = () => { const R = cur(); if (!R || R.ord.st !== 'done') return; R.ord.again = 1; R.ord.place = R.ord.asked || R.ord.place; look(R); };
   ACT.orGo = () => { const R = cur(), i = $('#orPlace'), v = String((i && i.value) || '').replace(/\s+/g, ' ').trim(); if (!R || R.ord.st !== 'ask') return; if (v.length < 2) { A.fieldErr('orPlace', 'Type the name of the place.'); return; } if (fold(v) !== fold(R.ord.place)) R.ord.area = ''; R.ord.place = v; look(R); };
   ACT.orEst = () => { const R = cur(); if (!R) return; const o = R.ord; if (o.st === 'look') { o.run++; o.asked = ''; o.fail = 0; R.items.forEach(it => { if (it.b0) base(it); }); } else if (o.asked) o.place = o.asked; o.st = 'done'; K.sheet(); };
   ACT.orAsk = () => { const R = cur(); if (!R) return; R.ord.st = 'ask'; K.sheet(); };

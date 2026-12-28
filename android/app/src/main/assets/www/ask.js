@@ -22,7 +22,7 @@
 
   // ---------------- the summary of the log that goes with a question ----------------
   const workSets = it => (it.sets || []).filter(S.work);
-  const setText = (x, ex) => (ex && ex.track === 'time' ? `${x.w || x.r || '?'} min` : `${x.w !== '' && x.w != null ? x.w : 'bodyweight'}${x.r !== '' && x.r != null ? '×' + x.r : ''}`);
+  const setText = (x, ex) => (x.w && A.isHold && A.isHold(ex) ? A.holdText(x.w) : ex && ex.track === 'time' ? `${x.w || x.r || '?'} min` : `${x.w !== '' && x.w != null ? x.w : 'bodyweight'}${x.r !== '' && x.r != null ? '×' + x.r : ''}`);
   const topSet = (it) => workSets(it).slice().sort((a, b) => (parseFloat(b.w) || 0) - (parseFloat(a.w) || 0) || (parseFloat(b.r) || 0) - (parseFloat(a.r) || 0))[0] || null;
   // the lifts a question names ("How is my bench press going?"): at least two words of an exercise's name, or its one telling word (squat, deadlift)
   const GEN = new Set('press curl row raise fly extension pull push up down leg back front side single one arm seated standing incline decline flat wide close grip high low bar barbell dumbbell cable machine smith rope bench my the how going'.split(' '));

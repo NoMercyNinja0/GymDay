@@ -2115,7 +2115,7 @@
         <div class="xs muted clamp2">${window.Healthy && !selOn ? window.Healthy.dotsOf(e) : ''}${TON() ? `<span class="kc-t${timeKnown(e) ? '' : ' kc-t0'}">${esc(timeText(e))}</span>${(e.per && !/^same as/.test(e.per)) || mac ? ' · ' : ''}` : ''}${esc(e.per && !/^same as/.test(e.per) ? e.per : '')}${e.per && mac && !/^same as/.test(e.per) ? ' · ' : ''}${mac}${e.src === 'ai' ? ' · read from the photo' : ''}${(e.items || []).some(x => x.chk) ? ' · <span class="kc-chkdot">check a food</span>' : ''}</div></div>${!selOn && bumpable(e) ? `<span class="kc-bump"><button class="kc-bb" data-act="kcBump" data-id="${esc(e.id)}" data-d="-1" aria-label="Less ${esc(e.name)}">−</button><button class="kc-bb" data-act="kcBump" data-id="${esc(e.id)}" data-d="1" aria-label="More ${esc(e.name)}">+</button></span>` : ''}<div class="small" style="font-weight:700">${n0(e.kcal)}</div></div>${selOn ? '' : window.Odd ? window.Odd.foodStrip(e) : ''}`; };
     const selOn = !!(sel && sel.t0 === d.t0);
     const y = C.prevDay ? C.prevDay(d.t0) : d.t0 - DAY;
-    let h = `<div id="kcFood">`;
+    let h = `<div id="kcFood">${window.Food175 && !selOn ? window.Food175.forgot(d) : ''}`;          // 1.75: a food had on most days that is not in today's log
     // 1.62 (15): one Select for the whole day's food (every meal); while ticking, All and None take its place
     const nPick = d.food.filter(e => e.src !== 'left').length;
     if (selOn) h += `<div class="kc-selh row"><span class="grow small" style="font-weight:600">Tap foods to tick them</span><button class="btn sm ghost" data-act="kcSelAll">All</button><button class="btn sm ghost" data-act="kcSelNone">None</button></div>`;
@@ -4675,6 +4675,17 @@
     openPick(offFood(p));
     if (p.doubt && window.__calm !== false) toast(p.src === 'usda' ? "USDA's numbers for this don't add up: check them against the label" : "Open Food Facts' numbers for this don't add up: check them against the label");
   }
+  // 1.75: a pack scanned once for one of the person's usual foods: its numbers in 100 g, from the places a scan looks in. { id, name } (My foods,
+  // the food list), { code, name, per }, or { err: cancelled | unavailable | not_product | downloading | offline | none }. o.code: a number typed by hand
+  async function scanPack(o) {
+    const r = o && o.code ? { code: String(o.code) } : await scanCode('food'); if (!r.code) return { err: r.err || 'cancelled' };
+    const code = String(r.code), forms = codeForms(code), m = (D.myFoods || []).find(q => q.code && forms.includes(q.code)); if (m) { const b = myFood(m), g = b.units[0].g > 0 ? b.units[0].g : 0; return { id: myId(m.id), name: m.name, kcal: g ? b.base.kcal * 100 / g : 0 }; }
+    const x = await packOf(code); if (x) return { id: x.id, name: x.name, kcal: x.kcal };
+    const C = window.Cloud; let p = null; try { if (C && C.barcodeGet) { const y = await C.barcodeGet(forms); if (y && y.code) p = sharedAsOff(y); } } catch (e) { /* the public list then */ }
+    if (!p) { try { const y = await offProduct(code); if (hasNums(y)) p = y; } catch (e) { return { err: 'offline', code }; } }
+    const q = p ? p.per100 || (p.perServ && p.servG > 0 ? times(p.perServ, 100 / p.servG) : null) : null; if (!q || !(q.kcal > 0)) return { err: 'none', code };
+    return { code, name: p.name, kcal: q.kcal, per: { kcal: Math.round(q.kcal), p: r1(q.p), c: r1(q.c), f: r1(q.f), fib: r1(q.fib) } };
+  }
   // 1.44: a barcode found nowhere: its label read once (kept with the barcode, so the next scan finds it, offline too), or typed
   function notFound(code, named) {
     // 1.54: a pack with no nutrition label: a photo of it, read as a meal with the AI's best guess (not kept with the barcode)
@@ -4823,7 +4834,7 @@
         const fs = Array.from(inp.files || []); inp.remove();
         if (fs.length > max) toast(`Up to ${o.limit || 4} ${o.limit > 4 ? 'screenshots' : 'photos'}: ${max === 1 ? 'the first one is' : `the first ${max} are`} used`);
         const out = [];
-        for (const f of fs.slice(0, max)) { const url = URL.createObjectURL(f); const r = await load(url); URL.revokeObjectURL(url); if (r) out.push(r); }
+        for (const f of fs.slice(0, max)) { const url = URL.createObjectURL(f); const r = await load(url); URL.revokeObjectURL(url); if (r) { const at = window.PhotoTime ? await window.PhotoTime.of(f) : 0; if (at) r.at = at; out.push(r); } }          // 1.77: at: when the photo was taken
         if (fs.length && !out.length) toast(fs.length > 1 ? "Those pictures couldn't be opened" : "That picture couldn't be opened");
         resolve(out);
       });
@@ -5573,5 +5584,5 @@
     if (f.pic) setTimeout(() => { if (!D.food.some(x => x.pic === f.pic)) S.deletePhoto(f.pic); }, 8000);
   };
   const swipeCopy = id => { const e = D.food.find(x => x.id === id); if (e && e.src !== 'left') daysSheet([e], mealOf(e), 'swipe'); };
-  window.Food = { usualMeal: usualOf, history, copyAt: (e, meal, t) => { const o = copyOf(e, dayStartOf(t), meal); o.t = t; delete o.ok; return o; }, drinkKind, mlOf: x => (x ? mlPerG(x, portionsOf(x.ps).map(u => ({ label: u.label, g: u.g }))) : 1), plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
+  window.Food = { usualMeal: usualOf, history, scanPack, codeOk, copyAt: (e, meal, t) => { const o = copyOf(e, dayStartOf(t), meal); o.t = t; delete o.ok; return o; }, drinkKind, mlOf: x => (x ? mlPerG(x, portionsOf(x.ps).map(u => ({ label: u.label, g: u.g }))) : 1), plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
 })();

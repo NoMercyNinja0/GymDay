@@ -256,7 +256,7 @@
     html() {
       const all = (D.meas || []).slice().sort((a, b) => b.t - a.t), list = all.filter(m => m.site === site);
       let h = top('Measurements', 'Only you see this') + `<div class="chips">${SITES.map(x => `<button class="chip ${x === site ? 'on' : ''}" data-act="measSite" data-v="${x}">${x}${all.some(m => m.site === x) ? '' : ''}</button>`).join('')}</div>
-        <div class="card"><div class="row fl-row"><div class="grow">${A.fl({ id: 'measIn', label: site, kind: 'num', suffix: lenUnit(), attrs: 'enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="measAdd">Add</button></div>
+        <div class="card"><div class="row fl-row"><div class="grow">${A.fl({ id: 'measIn', label: site, kind: 'num', suffix: lenUnit(), attrs: 'enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="measAdd">Add</button></div>${window.After175 ? window.After175.dayHtml('m') : ''}
         <div class="row mt8"><span class="xs muted grow">Measure at the same spot each time, relaxed, at the same time of day.</span>${window.SetKit ? window.SetKit.seg('lenUnit', lenUnit() === 'in' ? 'in' : 'cm', [['cm', 'cm'], ['in', 'inches']], 'Unit for measurements') : '<select class="input" data-bind="lenUnit"><option value="cm">cm</option><option value="in">inches</option></select>'}</div></div>`;
       if (list.length >= 2) {
         const pts = list.slice(0, 60).reverse(), tk = A.ticks3(Math.min(...pts.map(p => p.v)), Math.max(...pts.map(p => p.v)), true), lo = tk[0], hi = tk[2], span = hi - lo || 1, W = 320, H = 120;      // 1.33: round numbers on the left
@@ -279,7 +279,8 @@
   ACT.measAdd = () => {
     const v = parseFloat(($('#measIn') || {}).value); if (!(v > 0) || v > 500) { A.fieldErr('measIn', v > 500 ? 'That is too big for a measurement. Check the number.' : 'Type a number first.'); return; }
     if (!D.meas) D.meas = [];
-    D.meas.push({ id: S.uid(), t: Date.now(), site, v: Math.round(v * 10) / 10 }); S.save(true); A.rerender(); toast(site + ' saved');
+    const AF = window.After175, t5 = AF ? AF.dayT('m') : Date.now(); if (t5 == null) { AF.dayBad('m'); return; }          // 1.76: for an earlier day
+    D.meas.push({ id: S.uid(), t: t5, site, v: Math.round(v * 10) / 10 }); S.save(true); A.rerender(); toast(AF ? AF.daySaid(t5, site + ' saved') : site + ' saved');
   };
   ACT.measDel = el => { const m = (D.meas || []).find(x => x.id === el.dataset.id); if (!m) return; D.meas = D.meas.filter(x => x !== m); S.save(true); A.rerender();
     if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Measurement removed', () => { if (!(D.meas || []).includes(m)) { (D.meas = D.meas || []).push(m); D.meas.sort((x, y) => x.t - y.t); S.save(true); A.rerender(); } }); else toast('Removed'); };

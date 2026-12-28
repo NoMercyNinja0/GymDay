@@ -18,6 +18,7 @@
   function oddSet(cs, it, s) {
     const ex = S.getEx(it.ex); if (!ex || s.kind === 'w') return '';
     const w = num(s.w), r = num(s.r), u = A.unit();
+    if (A.isHold && A.isHold(ex)) return w > 20 ? `${A.holdText(w)} is a very long hold` : '';
     if (ex.track === 'time') return w > 180 ? `${A.fmtW(w)} minutes is a very long hold` : '';
     if (A.repsOn() && r > (ex.track === 'bw' ? 300 : 60)) return `${A.fmtW(r)} reps in one set`;
     if (ex.track !== 'weight' || !(w > 0)) return '';
@@ -38,7 +39,7 @@
       const why = oddSet(cs, it, s);
       if (why) {
         const ex = S.getEx(it.ex), u = ex.track === 'time' ? 'min' : A.unit();
-        A.openSheet(`<h2>Is this right?</h2><p class="odd-big">${ex.track === 'bw' ? '' : `${esc(A.fmtW(num(s.w)))} ${u}`}${A.repsOn() && ex.track !== 'time' && num(s.r) ? `${ex.track === 'bw' ? '' : ' × '}${esc(A.fmtW(num(s.r)))}${ex.track === 'bw' ? ' reps' : ''}` : ''}</p><p class="muted">${esc(ex.name)}: ${esc(why)}.</p>
+        A.openSheet(`<h2>Is this right?</h2><p class="odd-big">${ex.track === 'bw' ? '' : A.isHold && A.isHold(ex) ? esc(A.holdText(s.w)) : `${esc(A.fmtW(num(s.w)))} ${u}`}${A.repsOn() && ex.track !== 'time' && num(s.r) ? `${ex.track === 'bw' ? '' : ' × '}${esc(A.fmtW(num(s.r)))}${ex.track === 'bw' ? ' reps' : ''}` : ''}</p><p class="muted">${esc(ex.name)}: ${esc(why)}.</p>
           <p class="small muted mt8">Ticking a set can move your heaviest and your records, so GymDay checks odd numbers first.</p>
           <div class="row mt16"><button class="btn grow" data-act="oddSetFix" data-si="${el.dataset.si}" data-ri="${el.dataset.ri}">Change it</button><button class="btn primary grow" data-act="oddSetYes" data-si="${el.dataset.si}" data-ri="${el.dataset.ri}">Yes, tick it</button></div>`);
         return;

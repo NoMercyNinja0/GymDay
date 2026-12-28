@@ -71,7 +71,7 @@
   ACT.r9Equip = () => A.openSheet(`<h2>Which equipment?</h2>${opts('libEquip', ['All'].concat(S.EQUIP), last.lib.equip, { All: 'Any equipment', Smith: 'Smith machine', Cardio: 'Cardio machine' })}<button class="btn block mt16" data-act="closeSheet">Close</button>`);
   ACT.r9Pick = el => { const to = el.dataset.to; A.closeSheet(); if (ACT[to]) ACT[to](el); window.scrollTo(0, 0); };
   function exRow(e, xd, picked, have, name) {
-    const best = xd.max ? `${e.track === 'time' ? 'longest' : 'heaviest'} ${K.fmtW(xd.max)} ${e.track === 'time' ? 'min' : A.unit()}` : '';
+    const best = xd.max ? (A.isHold && A.isHold(e) ? `longest ${A.holdText(xd.max)}` : `${e.track === 'time' ? 'longest' : 'heaviest'} ${K.fmtW(xd.max)} ${e.track === 'time' ? 'min' : A.unit()}`) : '';
     return `<div class="list-item pick-row r9-row r9-er${picked ? ' on picked' : ''}${have ? ' have' : ''}" data-act="${have ? 'pickHave' : 'pickToggle'}" data-id="${esc(e.id)}"${have ? '' : ` role="checkbox" tabindex="0" aria-checked="${!!picked}"`}>${A.thumb(e)}<div class="grow"><div class="nm">${name}${xd.fav ? ` <span class="r9-fav" role="img" aria-label="favourite">${ic('heart', 14, 2.4)}</span>` : ''}</div><div class="n-m">${esc((best ? [...new Set(e.primary.map(m => m.replace(/ \([^)]*\)$/, '')))] : e.primary).join(', '))}${best ? ` · <span class="r9-nw">${esc(best)}</span>` : ''}</div></div>${have ? '<span class="r9-had">Added</span>' : `<div class="ck" aria-hidden="true">${picked ? '✓' : ''}</div>`}</div>`;
   }
   // swapping one exercise for another: its button is at the bottom too (it was only at the top, out of sight as soon as the list was scrolled)

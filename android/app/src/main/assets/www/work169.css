@@ -73,7 +73,7 @@ html.s169 #view .s9-act { display: flex; flex-wrap: wrap; align-items: center; g
 .s9-end { display: flex; flex-direction: column; align-items: center; margin-top: 2px; } html.s169 #view .s9-end .nadd { margin: 0; font-size: calc(15px * var(--fs)); }
 html.s169 #view .s9-end .cd-open { width: auto; min-height: 44px; margin: 0; padding: 0 10px; background: transparent; border: 0; box-shadow: none; color: var(--n-link); font-size: calc(15px * var(--fs)); font-weight: 600; } html.s169 #view .s9-end .ndisc { color: var(--n-bad); }
 html.s169 #view .nfin { min-height: 50px; margin: 2px -4px 6px; width: calc(100% + 8px); border-radius: 16px; box-shadow: none; }
-.s9-info { margin: -4px 2px 8px; } .s9-menu .n-row { min-height: 54px; padding: 6px 2px; }
+.s9-info { margin: -4px 2px 8px; } .s9-menu .n-row { min-height: 49px; padding: 3px 2px; }
 
 /* ---------- Focus: one exercise, with the same slim set ---------- */
 html.s169 #view.focus-mode .s9-ex.fx > .head { padding: 12px; gap: 12px; } html.s169 #view.focus-mode .s9-ex.fx .th .thumb, html.s169 #view.focus-mode .s9-ex.fx .th .thumb-ph { width: 60px; height: 60px; border-radius: 15px; } html.s169 #view.focus-mode .s9-ex.fx .head .name { font-size: calc(17px * var(--fsl)); line-height: 1.27; }

@@ -231,7 +231,7 @@
     if (cs.keep === false || s.kind === 'w' || st().prLive === false) return '';
     const ex = S.getEx(it.ex); if (!ex || ex.track === 'time') return '';
     const w = A.num(s.w), r = A.num(s.r); if (!(w > 0)) return '';
-    const before = A.recordsFor(ex.id, cs.id), live = it.pr || (it.pr = {});
+    const before = A.recordsFor(ex.id, cs.id, cs !== S.data.active ? cs.start : 0), live = it.pr || (it.pr = {});
     const wasW = Math.max(before.w ? before.w.v : 0, live.w || 0);
     if (before.w && w > wasW) { live.w = w; return say(`New record on ${ex.name}: ${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})`, { ex: ex.id, kind: 'Heaviest weight', text: `${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})` }); }
     if (!A.repsOn() || !A.okForE(s)) return '';
@@ -304,7 +304,7 @@
   function paint() {
     if (!cur) return;
     const row = rowOf(cur), n = row ? [...row.parentNode.querySelectorAll('.set-row')].indexOf(row) + 1 : 0;
-    pad.querySelector('.np-what').textContent = `Set ${n} · ${cur.placeholder || FIELD[cur.dataset.f] || ''}`;
+    pad.querySelector('.np-what').textContent = `Set ${n} · ${cur.dataset.sec ? 'seconds' : cur.placeholder || FIELD[cur.dataset.f] || ''}`;
     pad.querySelector('.np-val').textContent = buf === '' ? '–' : buf;
     const step = cur.dataset.f === 'w' ? '' : '1';
     pad.querySelector('[data-k="dn"]').textContent = '− ' + step; pad.querySelector('[data-k="up"]').textContent = '+ ' + step;
@@ -314,7 +314,7 @@
   }
   // 1.33 (29): the numbers used lately for this exercise, one tap each: this workout's other sets, then the last workouts
   function recent(exId, f, now) {
-    const out = [], add = v => { const n = parseFloat(v); if (n > 0 && !out.includes(n)) out.push(n); };
+    const sec = f === 'w' && !!cur.dataset.sec, out = [], add = v => { const n = sec ? Math.round(parseFloat(v) * 60) : parseFloat(v); if (n > 0 && !out.includes(n)) out.push(n); };
     const cs = A.curSession(), it = cs && cs.items[+cur.dataset.si];
     if (it) it.sets.forEach((x, r) => { if (r !== +cur.dataset.ri) add(x[f]); });
     const past = D.sessions.filter(x => x !== cs && x.items && x.items.some(i => i.ex === exId)).sort((a, b) => b.start - a.start).slice(0, 4);
@@ -326,7 +326,7 @@
     const box = pad.querySelector('.np-chips'); if (!box) return;
     const cs = A.curSession(), it = cs && cs.items[+cur.dataset.si], f = cur.dataset.f;
     const l = it && (f === 'w' || f === 'r') ? recent(it.ex, f, cur.value) : [];
-    box.innerHTML = l.map(n => `<button class="np-chip" data-v="${n}" aria-label="${A.fmtW(n)}${f === 'w' ? ' ' + A.unit() : ' reps'}">${A.fmtW(n)}</button>`).join('');
+    box.innerHTML = l.map(n => `<button class="np-chip" data-v="${n}" aria-label="${A.fmtW(n)}${f === 'w' ? (cur.dataset.sec ? ' seconds' : ' ' + A.unit()) : ' reps'}">${A.fmtW(n)}</button>`).join('');
     box.hidden = !l.length; pad.classList.toggle('has-chips', !!l.length);          // in the top line, in place of its label: the pad is no taller
   }
   function put(v) {

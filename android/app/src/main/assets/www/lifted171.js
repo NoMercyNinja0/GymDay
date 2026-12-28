@@ -189,7 +189,7 @@
   }
   // the one a workout has: kept with it, so its page, its picture and the evening say the same
   function of(s) {
-    if (!s || !on()) return null; const kg = kgOf(sum(s).v); if (!(kg >= LEAST)) return null; if (s.lk && T[s.lk]) { const n = Math.max(1, Math.round(kg / T[s.lk][0])); return { k: s.lk, n, short: kg / T[s.lk][0] < n * 0.995 }; }
+    if (!s || !on()) return null; const kg = kgOf(sum(s).v); if (!(kg >= LEAST)) return null; if (s.lk && T[s.lk]) { const x = kg / T[s.lk][0], n = Math.max(1, Math.round(x)); if (window.__each176 === false || (x >= 0.9 && Math.abs(x - n) / n <= 0.16 && n <= (LOTS[s.lk] || 12))) return { k: s.lk, n, short: x < n * 0.995 }; }          // 1.76: one that no longer fits (the workout was edited) is picked again
     const i = D.sessions.indexOf(s); return pick(kg, D.sessions.slice(i + 1, i + 16).map(x => x.lk || ''), s.id);
   }
 
@@ -227,14 +227,14 @@
   VIEWS.lifted = {
     html() {
       const { kg, i } = where(PATH), at = all().at, nx = PATH[i], pc = nx ? Math.max(1, Math.min(99, Math.floor(kg / T[nx][0] * 100))) : 100;
-      const grid = (L, ok) => `<div class="lf7-g">${L.map(p => `<div${ok ? ' class="ok"' : ''}>${pic(p)}<b>${NAME[p]}</b>${ok && at[p] ? `<span>${A.fmtDate(at[p])}</span>` : ''}</div>`).join('')}</div>`;
+      const t7 = !!window.Lifted177, grid = (L, ok) => `<div class="lf7-g${t7 ? ' lf8-g' : ''}">${L.map(p => `<${t7 ? `button type="button" data-act="lfThing" data-k="${p}"` : 'div'}${ok ? ' class="ok"' : ''}>${pic(p)}<b>${NAME[p]}</b>${ok && at[p] ? `<span>${A.fmtDate(at[p])}</span>` : ''}</${t7 ? 'button' : 'div'}>`).join('')}</div>`;
       return `<div class="top"><button type="button" class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>Lifted so far</h1><div class="sub">Every set you ever logged</div></div></div>
         <div class="card lf7-big"><b>${num(own(kg))}</b><span>${plural(D.sessions.length, 'workout')}${i > 0 ? `, more than ${T[PATH[i - 1]][1]}` : ''}</span></div>
-        ${nx ? `<div class="card lf7-nx">${pic(nx)}<div class="grow"><small>Next</small><b>${NAME[nx]}</b><span class="lf7-b"><i style="width:${pc}%"></i></span><span class="lf7-w">${wt(T[nx][0] - kg)} to go</span></div><em>${pc}%</em></div>` : ''}
+        ${nx ? (t7 ? `<button type="button" class="card lf7-nx lf8-nx" data-act="lfThing" data-k="${nx}">${pic(nx)}<span class="grow"><small>Next</small><b>${NAME[nx]}</b><span class="lf7-b"><i style="width:${pc}%"></i></span><span class="lf7-w">${wt(T[nx][0] - kg)} to go</span></span><em>${pc}%</em></button>` : `<div class="card lf7-nx">${pic(nx)}<div class="grow"><small>Next</small><b>${NAME[nx]}</b><span class="lf7-b"><i style="width:${pc}%"></i></span><span class="lf7-w">${wt(T[nx][0] - kg)} to go</span></div><em>${pc}%</em></div>`) : ''}${t7 ? window.Lifted177.shelfRow() : ''}
         ${i > 0 ? `<div class="sec-h"><span>Passed</span><span class="dim">${i} of ${PATH.length}</span></div><div class="card lf7-gc">${grid(PATH.slice(0, i).reverse(), true)}</div>` : ''}
         ${i + 1 < PATH.length ? `<div class="sec-h"><span>Still to come</span></div><div class="card lf7-gc">${grid(PATH.slice(i + 1), false)}</div>` : ''}
         <div class="card"><label class="row lf7-sw"><span class="grow"><b>Compare with real things</b><span>After a workout, on Progress, in clubs and in the evening</span></span><input type="checkbox" data-bind="optReal" ${on() ? 'checked' : ''}></label></div>
-        <details class="card lf7-src"><summary><span class="grow">Where the weights come from</span>${ic('chevD', 20, 2)}</summary>${PARTS.map(([t, K]) => `<h4>${t}</h4>${K.map(k => `<button type="button" class="lf7-sr" data-act="lfSrc" data-k="${k}">${pic(k)}<span class="grow"><b>${T[k][3](wt(T[k][0]))}</b><span>${esc(T[k][4])}</span></span>${ic('arrow-up-right', 18, 2)}</button>`).join('')}`).join('')}<p>Real ones differ: these are usual weights.</p></details>`;
+        <details class="card lf7-src"><summary><span class="grow">Where the weights come from</span>${ic('chevD', 20, 2)}</summary>${PARTS.map(([t, K]) => `<h4>${t}</h4>${K.map(k => `<button type="button" class="lf7-sr" data-act="lfSrc" data-k="${k}">${pic(k)}<span class="grow"><b>${T[k][3](wt(T[k][0]))}</b><span>${esc(T[k][4])}</span></span>${ic('arrow-up-right', 18, 2)}</button>`).join('')}`).join('')}<p>Real ones differ: these are usual weights.</p></details>${t7 ? window.Lifted177.sources() : ''}`;
     }
   };
   ACT.lfSrc = el => { const x = T[el.dataset.k]; if (!x) return; try { if (S.isAndroid && window.Android && window.Android.openUrl) { window.Android.openUrl(x[5]); return; } } catch (e) { /* the browser's own way */ } window.open(x[5], '_blank', 'noopener'); };

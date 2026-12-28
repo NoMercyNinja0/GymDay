@@ -545,12 +545,12 @@
     const s = it.sets[ri], u = A.unit(), time = ex.track === 'time';
     const nw = time ? (mins != null ? mins : s.w) : (w != null ? w : s.w), nr = time ? s.r : (reps != null ? reps : s.r);
     const which = s.kind === 'w' ? 'warm-up' : 'set ' + it.sets.filter((x, k) => k <= ri && x.kind !== 'w').length;
-    const what = time ? `${nw || '?'} min` : `${nw !== '' && nw != null ? nw + ' ' + u : 'bodyweight'}${nr !== '' && nr != null ? ' × ' + nr : ''}`;
+    const hold = time && !!(A.isHold && A.isHold(ex)), what = hold && nw ? A.holdText(nw) : time ? `${nw || '?'} min` : `${nw !== '' && nw != null ? nw + ' ' + u : 'bodyweight'}${nr !== '' && nr != null ? ' × ' + nr : ''}`;
     A.closeSheet(); if (A.top().name !== 'session') { A.setRoot('days'); A.go('session'); }
     const ans = await confirm(r, i.ask || `Shall I log ${what} for ${ex.name}, ${which}?`, `${ex.name} · ${which} · ${what}`), no = asked(ans); if (no) return no;
     const a = D.active; if (!a || a.items[si] !== it) return { ok: false, text: 'The workout changed meanwhile, so nothing was logged.' };
     if (!it.run && ACT.sxStart) ACT.sxStart({ dataset: { i: String(si) } });
-    if (time) { if (mins != null) s.w = String(mins); } else { if (w != null) s.w = String(w); if (reps != null) s.r = String(reps); }
+    if (time) { if (mins != null) s.w = String(hold ? Math.round(mins * 10000) / 10000 : mins); } else { if (w != null) s.w = String(w); if (reps != null) s.r = String(reps); }
     ACT.setDone({ dataset: { si: String(si), ri: String(ri) } }); await settle(200);
     return s.done ? { ok: true, text: `Logged ${what} for ${ex.name}, ${which}, and ticked it.` } : { ok: false, text: 'The set wasn’t ticked: see SCREEN NOW.' };
   }

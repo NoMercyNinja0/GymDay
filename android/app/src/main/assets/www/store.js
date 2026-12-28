@@ -298,8 +298,10 @@
   function wipeLocal() {
     for (const id in data.ex) for (const p of (data.ex[id].photos || [])) deletePhoto(p);
     data.active = null;
-    applyDoc({});
+    applyDoc({}); sideOut();
   }
+  // 1.75: what this phone keeps beside the log (the small pictures of usual foods, the places ordered from, how long GymDay has been used) goes with it
+  function sideOut() { for (const k of ['gymday-us175', 'gymday-places']) try { localStorage.removeItem(k); } catch (e) { /* no storage */ } for (const k of ['uzPic', 'first5', 'od5', 'fbAt5']) delete meta[k]; saveMeta(); }
   function hasData() { return !!(data.days.length || data.sessions.length || data.customEx.length || LISTS.some(([k]) => (data[k] || []).length) || Object.keys(data.ex).some(id => !exEmpty(data.ex[id]))); }
 
   // ---------- photos ----------
@@ -428,7 +430,7 @@
     Object.keys(data).forEach(k => delete data[k]);
     Object.assign(data, JSON.parse(JSON.stringify(DEFAULT)));
     binOff = true; try { save(true); } finally { binOff = false; }
-    meta.bin = []; saveMeta();                                   // "Delete all my data" means all of it
+    meta.bin = []; sideOut();                                   // "Delete all my data" means all of it
   }
 
   // 1.46 (15, 16): what one rep of a set moves, in the unit weights are logged in. In the new ways a body-weight exercise counts the

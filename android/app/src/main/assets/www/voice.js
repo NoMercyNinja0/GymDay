@@ -137,11 +137,12 @@
     }
     if (!it.run && ACT.sxStart) ACT.sxStart({ dataset: { i: String(si) } });
     const s = it.sets[ri];
-    if (got.w != null) s.w = String(got.w);
-    if (got.r != null) s.r = String(got.r);
+    const hold = !!(A.isHold && A.isHold(ex));
+    if (got.w != null) s.w = hold && !/\bmin(ute)?s?\b|मिनट|நிமிட/i.test(said) ? String(A.minOfSec(got.w)) : String(got.w);
+    if (got.r != null && !hold) s.r = String(got.r);
     ACT.setDone({ dataset: { si: String(si), ri: String(ri) } });
     lastTick = { it, s };
-    const u = D.settings.unit || 'kg', wTxt = s.w !== '' && s.w != null ? (ex.track === 'time' ? `${s.w} min` : `${s.w} ${u}`) : '', rTxt = s.r !== '' && s.r != null && ex.track !== 'time' ? `${s.r} reps` : '';
+    const u = D.settings.unit || 'kg', wTxt = s.w !== '' && s.w != null ? (hold ? A.holdText(s.w) : ex.track === 'time' ? `${s.w} min` : `${s.w} ${u}`) : '', rTxt = s.r !== '' && s.r != null && ex.track !== 'time' ? `${s.r} reps` : '';
     const which = s.kind === 'w' ? 'warm-up' : `set ${it.sets.filter((x, k) => k <= ri && x.kind !== 'w').length}`;
     toast(`✓ ${ex.name}, ${which}${wTxt || rTxt ? ': ' + [wTxt, rTxt].filter(Boolean).join(' × ') : ''}`);
     try { if (S.isAndroid && window.Android.vibrate) window.Android.vibrate(25); } catch (e) { }

@@ -13,6 +13,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     var pending: [String: String] = [:]
     /// Photos shared from Photos (data URLs as a JSON list), until the page takes them.
     var shared = ""
+    /// 1.77: when each of them was taken (ms, 0: not known), in the same order.
+    var sharedAt = ""
     private var notifOK = false
 
     lazy var health = Health(bridge: self)
@@ -30,7 +32,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     // MARK: what the page has at once, before its scripts run (window.__GD)
 
     func startState() -> [String: Any] {
-        return ["data": Files.shared.loadData(), "meta": Files.shared.loadMeta(), "pend": pending, "shared": shared,
+        return ["data": Files.shared.loadData(), "meta": Files.shared.loadMeta(), "pend": pending, "shared": shared, "sharedAt": sharedAt,
                 "hc": health.statusObject(), "notif": notifOK, "font": Self.fontScale(), "voice": Self.voiceOK(), "lock": Self.canLock(),
                 "live": LiveWorkout.state(), "ears": Ears.shared.info(), "h24": Self.is24h(), "wlogs": WLog.waiting()]
     }
@@ -105,7 +107,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "metaSave": Files.shared.saveMeta(s(0))
         case "savePhoto": Files.shared.savePhoto(id: s(0), dataUrl: s(1))
         case "deletePhoto": Files.shared.deletePhoto(id: s(0))
-        case "sharedTaken": shared = ""
+        case "sharedTaken": shared = ""; sharedAt = ""
 
         // Apple Health (Health Connect on Android)
         case "hcRequest": health.request(.basic)
@@ -210,13 +212,18 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         guard let names = try? fm.contentsOfDirectory(at: AppGroup.inbox, includingPropertiesForKeys: [.contentModificationDateKey]), !names.isEmpty else { return }
         let files = names.filter { ["jpg", "jpeg"].contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        var list: [String] = []
+        var list: [String] = [], times: [Int64] = []
         for f in files.prefix(4) {
-            if let d = try? Data(contentsOf: f) { list.append("data:image/jpeg;base64," + d.base64EncodedString()) }
+            guard let d = try? Data(contentsOf: f) else { continue }
+            list.append("data:image/jpeg;base64," + d.base64EncodedString())
+            let name = f.deletingPathExtension().lastPathComponent.components(separatedBy: "-t")          // 1.77: "…-t<ms>"
+            times.append(name.count > 1 ? Int64(name[name.count - 1]) ?? 0 : 0)
         }
         for f in names { try? fm.removeItem(at: f) }
         guard !list.isEmpty else { return }
         shared = J.text(list)
+        sharedAt = J.text(times)
+        set("sharedAt", sharedAt)
         set("shared", shared)
         host?.run("window.onSharedPhotos&&window.onSharedPhotos()")
     }

@@ -32,7 +32,7 @@
     recap: ['🗓', 'Your month', 'One month of training: workouts, time in the gym, sets and weight lifted, compared with the month before.', 'progress'],
     records: ['🏆', 'Records', 'Your best on every exercise: the heaviest weight, the strongest set and the most lifted in one workout. Tap an exercise to open it.', 'progress'],
     recovery: ['🔋', 'Recovery', 'How rested each muscle is, and last night\'s sleep and heart numbers at the top. Type them in or add a screenshot from your watch app.', 'progress'],
-    sessionDetail: ['✓', 'A saved workout', 'Every set of one workout, its calories, and its heart rate if you added it. Edit changes anything.', 'progress'],
+    sessionDetail: ['✓', 'A saved workout', 'Every set of one workout, its calories, and its heart rate if you added it. Tap Gym time to set how long it was and when. Edit changes anything else.', 'progress'],
     sessionEdit: ['✎', 'Editing a workout', 'Change the name, date, time and every set. It saves as you go, and only ticked sets count. Press and hold an exercise’s name and drag it to change the order.', 'progress'],
     setPage: ['⚙️', 'Settings', 'Switches for the parts of GymDay you want. Each row says what it does; nothing here deletes data except “Delete all my data”.', 'start'],
     strength: ['📈', 'Strength levels', 'Where your main lifts stand for your body weight, from Beginner upwards, and how far the next level is.', 'progress'],
@@ -80,7 +80,7 @@
     }],
     vol: ['Weight lifted', () => `<p>Weight × reps for every set you ticked, added up.</p><p class="why-f">3 sets of 50 ${u()} × 10 reps = 1,500 ${u()}</p><p class="small muted">Timed exercises, like a plank, add nothing here. Skipped exercises don't count.</p>`],
     lift: ['Weight lifted in clubs', () => `<p>The weight of every set you ticked, added up. Reps aren't counted, so people who log reps and people who log only the weight are counted the same way.</p><p class="why-f">3 sets of 50 ${u()} = 150 ${u()}</p><p class="small muted">A pair of dumbbells counts both if you said so on the exercise; push-ups, pull-ups and dips count your share of your body weight. Timed exercises, like a plank, add nothing. Your own Progress page still shows weight × reps when you log reps.</p>`],
-    gym: ['Gym time', () => `<p>From the moment you pressed Start to the moment you finished, without any time the workout was paused.</p><p class="mt8 small muted">Got the times wrong? Open the workout from Progress and press Edit.</p>`],
+    gym: ['Gym time', () => `<p>From the moment you pressed Start to the moment you finished, without any time the workout was paused.</p><p class="mt8 small muted">Got the time wrong, or logged it after training? Open the workout from Progress and tap Gym time: you can set how long it was, the day and the start.</p>`],
     setcount: ['Sets', () => `<p>Every set you ticked ✓. Sets you left unticked and skipped exercises don't count.</p>`],
     count: ['Workouts', () => `<p>Every workout you saved. “This week” starts on Monday and “this month” on the 1st.</p><p class="mt8 small muted">Sports and other activities are listed in Progress too if you chose that in Settings, but these three numbers are gym workouts.</p>`],
     msets: ['Sets per body part', () => `<p>A ticked working set counts <b>1</b> for each body part its exercise is for, and <b>½</b> for each part that helps. Warm-up sets don't count.</p><p class="why-f">3 sets of bench press = 3 for chest, 1½ each for shoulders and triceps</p><p class="small muted">10 to 20 sets a week for a body part is the range studies of muscle growth point to.</p>`],
@@ -96,9 +96,9 @@
   };
   // 1.70: who the number comes from (src170.js), for the ones that are about health
   const WHYSRC = { orm: ['orm'], str: ['orm'], msets: ['sets'], rec: ['rec'], sleepneed: ['sleep'], ready: ['ready'], kcal: ['kcal', 'macro'], trend: ['weight'] };
-  const PAGESRC = { days: ['sleep', 'ready', 'kcal'], calories: ['kcal', 'macro', 'limit', 'burn'], recovery: ['sleep', 'heart', 'air', 'rec'], insights: ['sleep', 'kcal', 'heart', 'ready'], dayx: ['sleep', 'kcal', 'heart', 'ready'], body: ['weight'], muscles: ['sets'], exercise: ['orm'], records: ['orm'], strength: ['orm'], patterns: ['sleep', 'heart', 'macro'] };
+  const PAGESRC = { days: ['sleep', 'ready', 'kcal'], calories: ['kcal', 'macro', 'limit', 'burn'], recovery: ['sleep', 'heart', 'air', 'rec'], insights: ['sleep', 'kcal', 'heart', 'ready'], dayx: ['sleep', 'kcal', 'heart', 'ready'], body: ['weight'], muscles: ['sets'], exercise: ['orm'], records: window.__rec177 === false ? ['orm'] : [], ladder: ['orm'], strength: ['orm'], patterns: ['sleep', 'heart', 'macro'] };
   // which numbers each screen shows
-  const NUMS = { days: () => (calOn() ? ['kcal', 'week', 'sleepneed', 'ready', 'rec'] : ['week', 'sleepneed', 'ready', 'rec']), exercise: ['top', 'orm', 'vol'], records: ['orm', 'vol'], history: ['count'], sessionDetail: ['gym', 'vol'],
+  const NUMS = { days: () => (calOn() ? ['kcal', 'week', 'sleepneed', 'ready', 'rec'] : ['week', 'sleepneed', 'ready', 'rec']), exercise: ['top', 'orm', 'vol'], records: window.__rec177 === false ? ['orm', 'vol'] : [], ladder: ['orm', 'vol'], history: ['count'], sessionDetail: ['gym', 'vol'],
     muscles: ['msets'], recovery: ['rec', 'sleepneed'], strength: ['str'], balance: ['bal'], body: ['trend'], recap: ['gym', 'setcount', 'vol'], year: ['gym', 'setcount', 'vol'] };
   const numsOf = name => { const n = NUMS[name]; return typeof n === 'function' ? n() : n || []; };
   ACT.why = el => {
@@ -167,7 +167,33 @@
   // 1.71.0: a trainer (trainer171.js), what the weight comes to (lifted171.js), posts (posts171.js); each line goes with its own part
   const v171 = k => () => codeNow() >= 106 && !!window[k], clubsOn = () => v171('Posts171')() && (!window.Use || window.Use.gym());
   // [version code, name, its lines, and for a small step after a big one: the version it is new to. Someone coming from before that reads the big one alone]
+  const v175 = k => () => codeNow() >= 113 && !!window[k], foodOn = () => !window.Use || window.Use.food();
+  // 1.77.0: each line goes with its own part (lifted177.js, records177.js, workin176.js, more177.js, and the seconds of a hold in app.js)
+  const v177 = f => () => codeNow() >= 115 && !!f() && (!window.Use || window.Use.gym());
   const NEWS = [
+    [115, '1.77.0', [
+      ['🐘', 'Tap anything on Lifted so far', 'Each thing opens now: what it weighs, the workout in which you passed it, and the exercises that got you there. Those still to come say how far they are. Your shelf has every thing your workouts have been.', 'See Lifted so far', go(() => { A.setRoot('history'); A.go('lifted'); }), v177(() => window.Lifted177 && window.Lifted171.on())],
+      ['🏆', 'Records for every exercise', 'Records lists every exercise you have logged. Tap one for all its milestones: the weights you passed, each with its day, and the ones still to come.', 'See your records', go(() => { A.setRoot('history'); A.go('records'); }), v177(() => window.Records177)],
+      ['👥', 'Working in, made easier', 'Whoever is training now stands first. A message with a link brings them straight to the question. What one of you adds is offered to the other, and you can say afterwards who you trained with.', 'How it works', go(() => helpGo('Who is in the list when you work in')), v177(() => window.WorkIn176 && window.WorkIn176.ready() && window.__workin177 !== false)],
+      ['⏱', 'Planks in seconds', 'Planks, hangs and carries are typed in seconds: 45, not 0.75 minutes. What you logged before stays right.', '', null, v177(() => A.isHold && window.__holds177 !== false)],
+      ['📷', 'A meal photo knows its time', 'Pick a photo of yesterday’s lunch and it is logged for yesterday’s lunch. The line above the foods says so, and Change still changes it.', 'How it works', go(() => helpGo('A meal photo knows when')), () => codeNow() >= 115 && !!window.PhotoTime && foodOn()],
+      ['☕', 'A break in the middle', 'Nothing ticked for half an hour or more? Finish asks whether to take it out of your gym time.', '', null, v177(() => window.Break177)],
+      ['🔁', 'Do it again, or keep it as a day', 'Two new buttons on the page of every saved workout: start it again, or put it into your days.', '', null, v177(() => window.More177)],
+    ]],
+    [114, '1.76.0', [
+      ['👥', 'Working in with someone', 'When a workout starts, GymDay asks who you’re training with. Someone from your clubs gets the same workout to do with their own weights, and both workouts say who they were with.', 'How it works', go(() => helpGo('Working in with someone')), () => codeNow() >= 114 && !!window.WorkIn176 && window.WorkIn176.ready()],
+      ['⏱', 'Logged after training?', 'When you tick a whole workout in a minute or two, Finish asks how long it really was, with your usual time filled in. Your gym time and calories are then right.', 'How it works', go(() => helpGo('A workout logged after training')), () => codeNow() >= 114 && !!window.After175 && (!window.Use || window.Use.gym())],
+      ['✏️', 'Gym time is one tap to change', 'Tap Gym time on a workout’s page, or on the Finish sheet: set the hours and minutes, the day and the start. Good for a late start or a pause you forgot.', '', null, () => codeNow() >= 114 && !!window.After175 && (!window.Use || window.Use.gym())],
+      ['🐘', 'Every workout keeps its real-life thing', 'What you lifted, as a small car or a tiger, now stays with each workout: on its page and in your list in Progress. Your older workouts have theirs too.', '', null, () => codeNow() >= 114 && !!window.Each176 && window.Each176.on() && (!window.Use || window.Use.gym())],
+      ['⚖️', 'A weight for an earlier day', 'Forgot to log a weigh-in or a measurement? Tap Another day under the box and pick the day.', '', null, () => codeNow() >= 114 && !!window.After175],
+    ]],
+    [113, '1.75.0', [
+      ['📷', 'Photos know your usual foods', 'When something in your photo could be a food you often have, GymDay asks: “Is it your usual jam?” Say Yes and it is counted with that food’s own numbers. Soon it knows without asking.', 'See your usual foods', go(() => { A.setRoot('calories'); ACT.rdMemOpen && ACT.rdMemOpen(); }), () => v175('Us175')() && foodOn()],
+      ['🔍', 'Can’t tell? It shows you and asks', 'You see a close-up of that part of the plate and what it could be. Tap the right one, or search for it. Each food in Check your meal now has its own little picture.', 'How it works', go(() => helpGo('When a food is hard to tell')), () => v175('Us175')() && foodOn()],
+      ['✅', 'Put it right once, everywhere', 'After you correct a food, GymDay offers to fix the earlier meals that have the same mistake. You choose which.', 'How it works', go(() => helpGo('Fix earlier meals too')), () => v175('Us175')() && foodOn()],
+      ['📊', 'Your food patterns', 'The foods you have most, what you have with what, and where your protein comes from. Worked out on your phone.', 'See your patterns', go(() => { A.setRoot('calories'); ACT.foodPattern(); }), () => v175('Food175')() && foodOn()],
+      ['⌨️', 'Type your sets', '“60 x 8, 8, 6” is three sets. Or type a whole workout, one exercise a line: “bench 60 x 8, 8, 6”. GymDay shows what it understood before it adds anything.', 'Type a workout', go(() => { A.setRoot('workouts'); if (window.Typed175) window.Typed175.open(); }), () => v175('Typed175')() && (!window.Use || window.Use.gym())],
+    ]],
     [112, '1.74.0', [
       ['🧾', 'Order screenshots with the restaurant’s own calories', 'Send a Swiggy or Zomato screenshot as a meal photo. GymDay sees where the order is from and uses that place’s own numbers when it publishes them. No name in the picture? It asks you.', 'Open Add food', go(() => { A.setRoot('calories'); setTimeout(() => A.ACT.kcAdd && A.ACT.kcAdd(), 300); }), () => !!window.Order174],
     ]],

@@ -17,7 +17,7 @@
   // 1.48: with food only (use.js) the places, exercises, days and workouts of the gym are not found
   const gymOn = () => !window.Use || window.Use.gym();
   const GYM_DEST = new Set(['Library', 'Start a workout', 'New day', 'Recovery', 'Muscles', 'Records', 'Strength level', 'Balance', 'This month', 'Year in review', 'Badges', 'Readiness', 'Weekly goal', 'Build me a workout', 'Programs', 'My gym',
-    'Your weekly sets per body part', 'Week recap', 'Try a week', 'Soreness for each part', 'Import a program', 'Share days', 'Add shared days', 'Forgot to log? Ask my watch', 'Next milestones', 'Your year, wrapped', 'Harder bodyweight moves', 'Start next time from this workout’s numbers']);
+    'Your weekly sets per body part', 'Week recap', 'Try a week', 'Soreness for each part', 'Import a program', 'Type a workout', 'Share days', 'Add shared days', 'Forgot to log? Ask my watch', 'Next milestones', 'Your year, wrapped', 'Harder bodyweight moves', 'Start next time from this workout’s numbers']);
   let q = '', more = {}, hits = [], setIdx = null, wantFocus = false;
   // 1.66: the new look (nav166.js): one box for searching and asking, line icons, the days on the Workouts page
   const N6 = window.N166 && window.N166.on() ? window.N166 : null, askOn = () => !!(N6 && window.Ask && window.Ask.ON && window.Ask.ON());
@@ -86,7 +86,8 @@
     ['🍴', 'Eating out', 'restaurant menu cafe takeaway swiggy zomato dish', quick('out'), () => calOn() && window.__calm === false],
     ['✍', 'Type or say a meal', 'type say speak meal ai read words what i ate restaurant canteen hotel', quick('type'), () => calOn() && window.__calm !== false],
     ['🥗', 'Healthy check', 'healthy unhealthy junk marks green amber red avoid list summary sugar processed limit', foodTab(() => ACT.hlOpen && ACT.hlOpen()), () => calOn() && !!window.Healthy && window.Healthy.on()],
-    ['🧠', 'What GymDay remembers', 'memory remembers usual sizes answers oil sugar forget ai meal read', foodTab(() => ACT.rdMemOpen && ACT.rdMemOpen()), () => calOn() && !!window.Read && window.__calm !== false],
+    ['🍽', 'Your food patterns', 'food patterns habits most often eat protein comes from goes with together', foodTab(() => ACT.foodPattern && ACT.foodPattern()), () => calOn() && !!window.Food175 && window.Food175.on()],          // 1.75
+    ['🧠', 'What GymDay remembers', 'memory remembers usual foods often jam pack scan picture sizes answers oil sugar forget ai meal read', foodTab(() => ACT.rdMemOpen && ACT.rdMemOpen()), () => calOn() && !!window.Read && window.__calm !== false],
     ['★', 'Favourite foods', 'favorite favorites favourites star starred saved one tap', foodTab(() => ACT.kcFavList && ACT.kcFavList()), () => calOn() && !!ACT.kcFavList && window.__calm !== false],          // 1.47.1 (12)
     ['🏃', 'Add an activity', 'sport walk run swim cycle cricket football badminton yoga steps burnt cardio manual', quick('activity'), calOn],
     ['🔥', 'Calories burnt', 'burn everyday resting workouts watch active', foodTab(() => ACT.kcBurntWhy && ACT.kcBurntWhy()), calOn],
@@ -99,7 +100,8 @@
     ['😴', 'Sleep & heart', 'sleep resting heart rate hrv blood oxygen spo2 breathing bedtime wake night add log last night hours', quick('sleep'), recOn],
     ['🔋', 'Recovery', 'rest sore fresh tired muscles ready', page('history', 'recovery'), recOn],
     ['💪', 'Muscles', 'sets per muscle body map volume weekly balance my week lagging behind', page('history', 'muscles')],
-    ['🏆', 'Records', 'personal best pr max heaviest 1rm', page('history', 'records')],
+    ['🏆', 'Records', 'personal best pr max heaviest 1rm milestones milestone ladder round number every exercise all weights', page('history', 'records')],
+    ['🐘', 'Your shelf', 'real life things shelf collection every workout car tiger elephant camel what my workouts were', () => { A.setRoot('history'); A.go('shelf'); }, () => !!window.Lifted177 && window.Lifted171.on() && (!window.Use || window.Use.gym())],          // 1.77
     ['📈', 'Strength level', 'beginner intermediate advanced standards how strong', page('history', 'strength')],
     ['⚖️', 'Balance', 'push pull ratio front back upper lower', page('history', 'balance')],
     ['📊', 'Eaten and burnt', 'graph chart calories in and out deficit surplus burned against eaten each day week by week target difference', () => { A.setRoot('calories'); A.go('calories', { part: 'more' }); }, () => !!window.Graph172 && window.Graph172.on() && !!window.Calories && window.Calories.on()],          // 1.72
@@ -134,6 +136,7 @@
     ['🔗', 'Recipe from a link', 'youtube instagram recipe link url website import recipe', () => { A.setRoot('days'); if (ACT.kcAddHome) { ACT.kcAddHome(); setTimeout(() => ACT.kcRecipeLink(), 80); } }, () => !!ACT.kcRecipeLink],
     ['📤', 'Share days', 'share send days workout plan split link club mates friend code', () => { daysRoot(); ACT.daysShare(); }, () => !!ACT.daysShare && !!S.data.days.length],
     ['📥', 'Add shared days', 'add shared days link code someone sent friend club mate received import', () => { daysRoot(); ACT.daysAddCode(); }, () => !!ACT.daysAddCode],
+    ['⌨️', 'Type a workout', 'type sets write text quick fast log workout reps weight 60 x 8', () => { daysRoot(); ACT.tyWork(); }, () => !!ACT.tyWork && !!window.Typed175 && window.Typed175.on()],          // 1.75
     ['📷', 'Import a program', 'program photo whiteboard plan paste text routine days import split', () => { daysRoot(); ACT.progImport(); }, () => !!ACT.progImport],
     ['⌚', 'Forgot to log? Ask my watch', 'missed workout watch recorded gym session estimate health connect forgot log', page('settings', 'setPage', { p: 'extras' }), () => !!window.Missed && wOn()],
     ['🎯', 'Next milestones', 'milestone round number goal next weight records main lifts how close', page('history', 'records')],
@@ -164,7 +167,7 @@
     const hi = DEST.find(d => d[1] === 'History'); if (hi) { hi[1] = 'Progress'; hi[2] += ' history'; }
     DEST.splice(DEST.findIndex(d => d[1] === 'Library'), 0, ['🗓', 'Workouts', 'my days list split routine start edit train gym', root('workouts')]); GYM_DEST.add('Workouts');
     const byIcon = { chat: 'Ask|Send feedback', clock: 'Eating pattern|Forgot to log? Ask my watch', bell: 'Notifications|Evening wrap-up', today: 'Today|Arrange your Today page', food: 'Food|Add food|Eating out|What should I eat now?', dumbbell: 'Workouts|Strength level', book: 'Library',
-      users: 'Clubs', chart: 'Progress|Protein per meal', gear: 'Settings|More features', play: 'Start a workout', plus: 'New day', camera: 'Meal photo|What can I make?|Import a program', barcode: 'Scan a barcode', edit: 'Type or say a meal', leaf: 'Healthy check|Vitamins & minerals',
+      users: 'Clubs', chart: 'Progress|Protein per meal|Your food patterns', gear: 'Settings|More features', play: 'Start a workout', plus: 'New day', camera: 'Meal photo|What can I make?|Import a program', barcode: 'Scan a barcode', edit: 'Type or say a meal|Type a workout', leaf: 'Healthy check|Vitamins & minerals',
       note: 'What GymDay remembers|Recipe from a photo or text|One-page report (PDF)', heart: 'Favourite foods', walk: 'Add an activity', flame: 'Calories burnt|Weekly goal', target: 'Daily target|Goal weight|Your weekly sets per body part|Next milestones', user: 'About me|Account', pill: 'Supplements',
       scale: 'Body weight', ruler: 'Measurements', moon: 'Sleep & heart|Sleep from your watch', bolt: 'Recovery|Readiness', body: 'Muscles|Soreness for each part|Harder bodyweight moves', trophy: 'Records|Food challenges in my clubs', swap: 'Balance|Which pack is better?', spark: 'Insights|Patterns',
       calendar: 'Today’s page|This month|Week recap|Try a week|Year in review', medal: 'Badges', globe: 'A restaurant’s menu from the web', drop: 'My bowl, glass and spoon|How was it made? (meal photos)', wand: 'Build me a workout', list: 'Programs', house: 'My gym', bag: 'Order screenshot',

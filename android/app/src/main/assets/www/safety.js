@@ -259,6 +259,7 @@
       rows.push(`<div class="row tap" data-act="ugcBlockedList">${K ? K.tile('user') : ''}<div class="grow">Blocked people<div class="xs dim">${n ? n + (n === 1 ? ' person' : ' people') : 'Nobody'}</div></div><span class="chev">›</span></div>`);
       rows.push(`<div class="row tap" data-act="ugcRules">${K ? K.tile('info') : ''}<div class="grow">Club rules</div><span class="chev">›</span></div>`);
       if (isAdmin()) rows.push(`<div class="row tap" data-act="repOpen">${K ? K.tile('warn') : ''}<div class="grow">Reports<div class="xs dim">What people reported in clubs and about AI answers</div></div><span class="chev">›</span></div>`);
+      if (isAdmin() && window.First175) rows.push(`<div class="row tap" data-act="fbOpen">${K ? K.tile('heart') : ''}<div class="grow">Feedback<div class="xs dim">What people answered to “How is GymDay so far?”</div></div><span class="chev">›</span></div>`);          // 1.75
       if (isAdmin()) rows.push(`<div class="row tap" data-act="noticeAdminOpen">${K ? K.tile('bell') : ''}<div class="grow">Notice to everyone<div class="xs dim">A message at the top of everyone's Today, for example if something goes wrong</div></div><span class="chev">›</span></div>`);
       return `<div class="card set-card"><h3>Safety</h3>${rows.join('')}</div>`;
     },
