@@ -89,6 +89,7 @@
     const key = window.Supps && window.Supps.keyOf ? window.Supps.keyOf(d.t0) : '', ws = d.ws.length + d.sp.length;
     if (rv) more.push(row(rv.dataset.act || 'rvOpenDay', 'chart', 'Overview of the day', esc(rvL) || 'What is going well and what is missing'));
     if (q('#kcTimes')) more.push(row('epOpen', 'clock', 'Meal times', oc.length ? esc(oc.map(o => A.fmtClock(o.t, 12)).join(', ')) : 'When you eat, and your pattern'));
+    if (window.Food175 && window.Food175.row()) more.push(window.Food175.row());          // 1.75
     if (window.Supps && ACT.spMicro) more.push(row('spMicro', 'pill', 'Vitamins and minerals', 'From your food and supplements', { data: ` data-day="${key}"` }));
     more.push(row('nfPart', 'flame', 'Burnt and activities', ws ? `${n0(d.burnt)} kcal · ${ws} workout${ws === 1 ? '' : 's'} or activit${ws === 1 ? 'y' : 'ies'}` : `${n0(d.burnt)} kcal · add a sport, a walk or a swim`, { data: ' data-p="burnt"' }));
     more.push(row('nfPart', 'list', 'More', window.Graph172 ? 'Eaten and burnt, body weight, supplements, About me' : 'The chart, body weight, supplements, About me', { data: ' data-p="more"' }));

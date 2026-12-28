@@ -300,5 +300,5 @@
 
   // Today's cards
   if (window.Insights && window.Insights.homeCards) { const h0 = window.Insights.homeCards; window.Insights.homeCards = () => h0() + harderCard() + mileCard(); }
-  window.Gym128 = { LADDER, readyOf, readyList, matchEx, toks, parseSets, itemsOfShared, mileOf, mainLifts, groupOf, equipOf, prog: () => prog };
+  window.Gym128 = { LADDER, readyOf, readyList, matchEx, plain: k => !!PLAIN[k], toks, parseSets, itemsOfShared, mileOf, mainLifts, groupOf, equipOf, prog: () => prog };
 })();

@@ -4,4 +4,4 @@
 window.GYMDAY_CLOUD = window.GYMDAY_CLOUD || { url: '', key: '' };
 
 // This build. Keep in step with versionCode / versionName in app/build.gradle.kts.
-window.GYMDAY_APP = { code: 112, name: '1.74.0' };
+window.GYMDAY_APP = { code: 115, name: '1.77.0' };

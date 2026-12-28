@@ -90,7 +90,7 @@
 
   // how fast this person goes from set to set, next to the usual: from their own timed exercises
   function pace() {
-    const r = []; for (const s of D.sessions.slice(0, 30)) for (const it of s.items || []) { const n = (it.sets || []).filter(x => x.done).length; if (!it.skipped && it.ms > 0 && n >= 2) r.push(it.ms / n / 60000); }
+    const r = [], AF = window.After175; for (const s of D.sessions.slice(0, 30)) { if (AF && AF.fake(s)) continue; for (const it of s.items || []) { const n = (it.sets || []).filter(x => x.done).length; if (!it.skipped && it.ms > 0 && n >= 2) r.push(it.ms / n / 60000); } }          // 1.76: not from a workout that was logged afterwards
     if (r.length < 12) return 1; r.sort((a, b) => a - b); return clamp(r[r.length >> 1] / 2.2, 0.75, 1.35);
   }
 

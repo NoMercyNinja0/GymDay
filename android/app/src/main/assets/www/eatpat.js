@@ -116,7 +116,7 @@
   VIEWS.eatPattern = {
     html() {
       const top = `<div class="top"><button class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>Eating pattern</h1><div class="sub">Last 3 weeks, from the times on your food</div></div></div>`;
-      if (!on()) return top + `<div class="empty"><p>Meal times are switched off.</p><p class="small muted mt8">Settings → More features → Food → Meal times.</p><div class="mt12"><button class="btn primary" data-act="setGo" data-p="extras">Open More features</button></div></div>`;
+      if (!on()) return top + `<div class="empty"><p>Meal times are switched off.</p><p class="small muted mt8">Settings → Food → Meal times.</p><div class="mt12"><button class="btn primary" data-act="setGo" data-p="food">Open Settings → Food</button></div></div>`;
       const s = stats();
       if (s.n < 3) return top + `<div class="empty"><div class="big">🕒</div><p>Not enough days yet.</p><p class="small muted mt8">Your pattern shows after food is logged on 3 days${s.n ? ` (${s.n} so far)` : ''}. Each food keeps the time you ate it: Now, 30 min ago, 1 hr ago, or a time you choose.</p><div class="mt12"><button class="btn primary" data-act="kcAddHome">Add food</button></div></div>`;
       const mx = Math.max(1, ...s.parts.map(x => Math.max(x.e, x.p))), sc = v => v / mx * 100;

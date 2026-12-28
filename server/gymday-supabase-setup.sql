@@ -1,10 +1,11 @@
--- GymDay: the whole server for a Supabase project, as of GymDay 1.72 (server v1.22): tables, rules, functions and who may call them.
+-- GymDay: the whole server for a Supabase project, as of GymDay 1.77 (server v1.25): tables, rules, functions and who may call them.
 -- Run it once in the SQL Editor of your own project. It is safe to run again, and it brings a server set up with an older copy of this file up to date.
 -- The app never reads a table directly: row level security is on everywhere, and people can only call the functions listed at the end.
 -- After it: put your own account in gd_admins (it reads the reports), and see README.md for the email texts, the AI function and its secret.
+-- gd_wk_links starts empty: a row (platform android or ios, the address of your own app, shown true) tells friends on an older version where the update is.
 set check_function_bodies = false;
 
--- ======== functions (134)
+-- ======== functions (152)
 -- an older version of a function that answered with another type has to go first
 do $$ declare r record; begin
   for r in select p.oid::regprocedure as f from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and p.proname ~ '^gd[xs]?_' loop execute 'drop function if exists ' || r.f || ' cascade'; end loop;
@@ -745,8 +746,9 @@ CREATE OR REPLACE FUNCTION public.gd_days_people()
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  select coalesce(jsonb_agg(jsonb_build_object('id', q.user_id, 'name', q.name, 'clubs', q.clubs) order by lower(q.name), q.user_id), '[]'::jsonb) from (
-    select b.user_id, coalesce(min(p.name), 'Club mate') as name, jsonb_agg(distinct c.name) as clubs
+  select coalesce(jsonb_agg(jsonb_build_object('id', q.user_id, 'name', q.name, 'clubs', q.clubs, 'wk', q.wk) order by lower(q.name), q.user_id), '[]'::jsonb) from (
+    select b.user_id, coalesce(min(p.name), 'Club mate') as name, jsonb_agg(distinct c.name) as clubs,
+           exists (select 1 from gd_wk_apps k where k.user_id = b.user_id) as wk
       from gd_club_members a
       join gd_club_members b on b.club_id = a.club_id and b.user_id <> a.user_id
       join gd_clubs c on c.id = a.club_id
@@ -859,6 +861,37 @@ delete from gd_plans pl where pl.id = p_plan
 and (pl.user_id = v_uid or exists (select 1 from gd_clubs c where c.id = pl.club_id and c.owner = v_uid));
 if not found then raise exception 'That is not yours to take down'; end if;
 return true;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_feedback_list(p_before bigint DEFAULT NULL::bigint, p_limit integer DEFAULT 30)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_lim integer := least(greatest(coalesce(p_limit, 30), 1), 60); v_items jsonb; v_n integer;
+begin
+  if not gd_is_admin() then raise exception 'Only the person who looks after GymDay can see this'; end if;
+  with pg as (select f.*, row_number() over (order by f.id desc) as rn from gd_feedback f where p_before is null or f.id < p_before order by f.id desc limit v_lim + 1)
+  select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'face', g.face, 'say', g.say, 'app', g.app, 'os', g.os, 'at', g.created_at) order by g.rn) filter (where g.rn <= v_lim), '[]'::jsonb), count(*)
+    into v_items, v_n from pg g;
+  return jsonb_build_object('items', v_items, 'more', v_n > v_lim,
+    'n', (select jsonb_build_object('good', count(*) filter (where face = 3), 'okay', count(*) filter (where face = 2), 'bad', count(*) filter (where face = 1)) from gd_feedback));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_feedback_send(p_face integer, p_say text DEFAULT ''::text, p_app text DEFAULT ''::text, p_os text DEFAULT ''::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid(); v_say text := nullif(btrim(left(btrim(regexp_replace(coalesce(p_say, ''), '[[:cntrl:]]+', ' ', 'g')), 300)), '');
+begin
+  if p_face is null or p_face not between 1 and 3 then raise exception 'Choose one of the three answers'; end if;
+  if (select count(*) from gd_feedback where user_id = v_uid and created_at > now() - interval '1 day') >= 3 then raise exception 'That is enough for one day. Thank you.'; end if;
+  insert into gd_feedback (user_id, face, say, app, os)
+  values (v_uid, p_face, v_say, left(regexp_replace(coalesce(p_app, ''), '[^0-9A-Za-z. ()-]', '', 'g'), 20), case when p_os in ('android', 'iphone', 'web') then p_os else '' end);
+  return jsonb_build_object('ok', true);
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.gd_food_challenge_end(p_id uuid)
@@ -2098,7 +2131,7 @@ CREATE OR REPLACE FUNCTION public.gd_start(p_since timestamp with time zone DEFA
 AS $function$
 declare v_uid uuid := gd_uid();
 begin
-  return jsonb_build_object('v', 1, 'rev', gd_rev(), 'latest', gd_latest(), 'notice', gd_notice_now(), 'profile', gd_profile(),
+  return jsonb_build_object('v', 1, 'rev', gd_rev(), 'latest', gd_latest(), 'notice', coalesce(gd_notice_now(), gdx_workin_notice()), 'profile', gd_profile(),
     'inbox', gd_days_inbox(), 'news', gd_news(p_since), 'blocks', gd_blocks());
 end $function$;
 
@@ -2139,6 +2172,236 @@ delete from gd_shared_days d where d.id = p_id
 and (d.user_id = v_uid or exists (select 1 from gd_clubs c where c.id = d.club_id and c.owner = v_uid));
 if not found then raise exception 'That is not yours to take down'; end if;
 return true;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_wk_go()
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  perform set_config('response.status', '302', true);
+  perform set_config('response.headers', json_build_array(json_build_object('Location', 'gymday://workin'))::text, true);
+  return 'Opening GymDay. If nothing happens: open GymDay yourself. The question is on its first page.';
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_add(p_id uuid, p_item jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid(); r gd_workins%rowtype; v_it jsonb; v_by text; v_n integer;
+begin
+  select * into r from gd_workins where id = p_id and (from_user = v_uid or to_user = v_uid) for update;
+  if not found or r.yes is not true or r.about_at is not null or r.asked_at < now() - interval '12 hours'
+     or not gdx_club_mates(r.from_user, r.to_user) or gdx_blocked(r.from_user, r.to_user) then
+    raise exception 'That is no longer open';
+  end if;
+  if p_item is null or jsonb_typeof(p_item) <> 'object' or pg_column_size(p_item) > 8000 then raise exception 'That exercise could not be read'; end if;
+  begin
+    v_it := gdx_days_clean(jsonb_build_array(jsonb_build_object('name', 'Workout', 'items', jsonb_build_array(p_item))))->0->'items'->0;
+  exception when others then raise exception 'That exercise could not be read';
+  end;
+  if v_it is null then raise exception 'That exercise could not be read'; end if;
+  v_by := case when r.from_user = v_uid then 'f' else 't' end;
+  if exists (select 1 from jsonb_array_elements(r.adds) e where e->>'by' = v_by and e->'item'->>'ex' = v_it->>'ex') then return jsonb_build_object('ok', true, 'n', 0); end if;          -- said already
+  if jsonb_array_length(r.adds) >= 30 then raise exception 'That is a lot of exercises for one workout'; end if;
+  v_n := jsonb_array_length(r.adds) + 1;
+  update gd_workins set adds = adds || jsonb_build_array(jsonb_build_object('n', v_n, 'by', v_by, 'at', now(), 'item', v_it)) where id = p_id;
+  return jsonb_build_object('ok', true, 'n', v_n);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_after(p_to uuid, p_workout text, p_day jsonb, p_at timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid(); v_w text := left(btrim(coalesce(p_workout, '')), 80); v_day jsonb; v_id uuid;
+begin
+  if v_w = '' then raise exception 'That workout could not be read'; end if;
+  if p_at is null or p_at > now() + interval '1 hour' or p_at < now() - interval '30 days' then raise exception 'That workout is too long ago to add someone'; end if;
+  if p_to is null or p_to = v_uid or not gdx_club_mates(v_uid, p_to) or exists (select 1 from gd_blocks b where b.user_id = v_uid and b.blocked = p_to) then
+    raise exception 'You can work in with people from your clubs';
+  end if;
+  v_day := gdx_workin_day(p_day);
+  if not exists (select 1 from gd_workins where from_user = v_uid and workout = v_w and to_user = p_to)
+     and (select count(*) from gd_workins where from_user = v_uid and created_at > now() - interval '1 day') >= 60 then
+    raise exception 'You have asked a lot of people today. Try again tomorrow.';
+  end if;
+  if exists (select 1 from gd_blocks b where b.user_id = p_to and b.blocked = v_uid) then return jsonb_build_object('id', gen_random_uuid(), 'sent', true); end if;
+  insert into gd_workins (from_user, to_user, workout, day, about_at) values (v_uid, p_to, v_w, v_day, p_at)
+  on conflict (from_user, workout, to_user) do update set day = excluded.day, about_at = excluded.about_at, asked_at = now() where gd_workins.yes is null
+  returning id into v_id;
+  if v_id is null then select id into v_id from gd_workins where from_user = v_uid and workout = v_w and to_user = p_to; end if;          -- answered already: as it is
+  return jsonb_build_object('id', v_id, 'sent', true);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_answer(p_id uuid, p_yes boolean, p_workout text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid(); v_w text := nullif(left(btrim(coalesce(p_workout, '')), 80), ''); r gd_workins%rowtype;
+begin
+  select * into r from gd_workins where id = p_id and to_user = v_uid for update;
+  if not found or r.asked_at < now() - (case when r.about_at is null then interval '24 hours' else interval '7 days' end)
+     or not gdx_club_mates(v_uid, r.from_user) or gdx_blocked(v_uid, r.from_user) then
+    raise exception 'That is no longer open';
+  end if;
+  if r.yes is not null and r.yes is distinct from coalesce(p_yes, false) and not coalesce(p_yes, false) then raise exception 'That is no longer open'; end if;          -- a yes is taken back with gd_workin_drop
+  update gd_workins set yes = coalesce(p_yes, false), answered_at = now(), to_workout = case when coalesce(p_yes, false) then coalesce(v_w, to_workout) end where id = p_id;
+  return jsonb_build_object('ok', true, 'yes', coalesce(p_yes, false), 'from', r.from_user, 'day', r.day);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_ask(p_to uuid, p_workout text, p_day jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid(); v_w text := left(btrim(coalesce(p_workout, '')), 80); v_day jsonb; v_id uuid;
+begin
+  if v_w = '' then raise exception 'That workout could not be read'; end if;
+  if p_to is null or p_to = v_uid or not gdx_club_mates(v_uid, p_to) or exists (select 1 from gd_blocks b where b.user_id = v_uid and b.blocked = p_to) then
+    raise exception 'You can work in with people from your clubs';
+  end if;
+  v_day := gdx_workin_day(p_day);
+  if not exists (select 1 from gd_workins where from_user = v_uid and workout = v_w and to_user = p_to)
+     and (select count(*) from gd_workins where from_user = v_uid and created_at > now() - interval '1 day') >= 60 then
+    raise exception 'You have asked a lot of people today. Try again tomorrow.';
+  end if;
+  -- someone who has blocked me is never asked, and I am not told
+  if exists (select 1 from gd_blocks b where b.user_id = p_to and b.blocked = v_uid) then return jsonb_build_object('id', gen_random_uuid(), 'sent', true); end if;
+  insert into gd_workins (from_user, to_user, workout, day) values (v_uid, p_to, v_w, v_day)
+  on conflict (from_user, workout, to_user) do update set day = excluded.day, asked_at = case when gd_workins.yes is null then now() else gd_workins.asked_at end
+  returning id into v_id;
+  return jsonb_build_object('id', v_id, 'sent', true);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_drop(p_id uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid();
+begin
+  delete from gd_workins where id = p_id and (from_user = v_uid or to_user = v_uid);
+  return found;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_feed()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid();
+begin
+  perform gdx_wk_here();
+  return jsonb_build_object('v', 1,
+    'in', (select coalesce(jsonb_agg(x.j order by x.at), '[]'::jsonb) from (
+             select w.asked_at as at, jsonb_build_object('id', w.id, 'from', w.from_user, 'by', coalesce(p.name, 'Someone'),
+                      'avatar_at', case when p.avatar is null then 0 else p.avatar_at end, 'at', w.asked_at, 'day', w.day)
+                    || case when w.about_at is null then '{}'::jsonb else jsonb_build_object('about', w.about_at) end as j
+               from gd_workins w left join gd_profiles p on p.user_id = w.from_user
+              where w.to_user = v_uid and w.yes is null
+                and w.asked_at > now() - (case when w.about_at is null then interval '12 hours' else interval '7 days' end)
+                and gdx_club_mates(w.to_user, w.from_user) and not gdx_blocked(w.to_user, w.from_user)
+              order by w.asked_at desc limit 12) x),
+    'out', (select coalesce(jsonb_agg(x.j order by x.at), '[]'::jsonb) from (
+             select w.asked_at as at, jsonb_build_object('id', w.id, 'to', w.to_user, 'name', coalesce(p.name, 'Club mate'), 'workout', w.workout,
+                      'at', w.asked_at, 'yes', w.yes, 'answered', w.answered_at, 'shows', w.from_shows, 'allowed', w.to_allows)
+                    || case when w.about_at is null then '{}'::jsonb else jsonb_build_object('about', w.about_at) end as j
+               from gd_workins w left join gd_profiles p on p.user_id = w.to_user
+              where w.from_user = v_uid
+                and w.asked_at > now() - (case when w.about_at is null then interval '1 day' else interval '7 days' end)
+              order by w.asked_at desc limit 40) x),
+    'adds', (select coalesce(jsonb_agg(jsonb_build_object('wi', w.id, 'from', o.u, 'by', coalesce(p.name, 'Someone'), 'n', (e->>'n')::integer, 'at', e->'at', 'item', e->'item')
+                                       order by e->>'at', (e->>'n')::integer), '[]'::jsonb)
+               from gd_workins w
+               cross join lateral (select case when w.from_user = v_uid then w.to_user else w.from_user end as u,
+                                          case when w.from_user = v_uid then 't' else 'f' end as side) o
+               cross join lateral jsonb_array_elements(w.adds) e
+               left join gd_profiles p on p.user_id = o.u
+              where (w.from_user = v_uid or w.to_user = v_uid) and w.yes and w.about_at is null and w.asked_at > now() - interval '12 hours'
+                and e->>'by' = o.side and gdx_club_mates(v_uid, o.u) and not gdx_blocked(v_uid, o.u)),
+    'up', (select coalesce(jsonb_object_agg(l.platform, l.url), '{}'::jsonb) from gd_wk_links l where l.shown));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_inbox()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid();
+begin
+  perform gdx_wk_here();
+  return (select coalesce(jsonb_agg(x.j order by x.at), '[]'::jsonb) from (
+    select w.asked_at as at, jsonb_build_object('id', w.id, 'from', w.from_user, 'by', coalesce(p.name, 'Someone'),
+             'avatar_at', case when p.avatar is null then 0 else p.avatar_at end, 'at', w.asked_at, 'day', w.day) as j
+      from gd_workins w left join gd_profiles p on p.user_id = w.from_user
+     where w.to_user = v_uid and w.yes is null and w.about_at is null and w.asked_at > now() - interval '12 hours'
+       and gdx_club_mates(w.to_user, w.from_user) and not gdx_blocked(w.to_user, w.from_user)
+     order by w.asked_at desc limit 10) x);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_nudge(p_to uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid();
+begin
+  if p_to is null or p_to = v_uid or not gdx_club_mates(v_uid, p_to) or exists (select 1 from gd_blocks b where b.user_id = v_uid and b.blocked = p_to) then
+    raise exception 'You can work in with people from your clubs';
+  end if;
+  if exists (select 1 from gd_wk_apps where user_id = p_to) then return jsonb_build_object('ok', true, 'here', true); end if;          -- they can be asked by now
+  -- someone who has blocked me is never told, and I am not told
+  if exists (select 1 from gd_blocks b where b.user_id = p_to and b.blocked = v_uid) then return jsonb_build_object('ok', true, 'here', false); end if;
+  if not exists (select 1 from gd_wk_nudges where from_user = v_uid and to_user = p_to)
+     and (select count(*) from gd_wk_nudges where from_user = v_uid and at > now() - interval '1 day') >= 30 then
+    raise exception 'You have told a lot of people today. Try again tomorrow.';
+  end if;
+  insert into gd_wk_nudges (from_user, to_user) values (v_uid, p_to) on conflict (from_user, to_user) do update set at = now();
+  return jsonb_build_object('ok', true, 'here', false);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_sent()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select coalesce(jsonb_agg(x.j order by x.at), '[]'::jsonb) from (
+    select w.asked_at as at, jsonb_build_object('id', w.id, 'to', w.to_user, 'name', coalesce(p.name, 'Club mate'), 'workout', w.workout,
+             'at', w.asked_at, 'yes', w.yes, 'answered', w.answered_at, 'shows', w.from_shows, 'allowed', w.to_allows) as j
+      from gd_workins w left join gd_profiles p on p.user_id = w.to_user
+     where w.from_user = gd_uid() and w.asked_at > now() - interval '1 day'
+     order by w.asked_at desc limit 40) x
+$function$;
+
+CREATE OR REPLACE FUNCTION public.gd_workin_set(p_id uuid, p_show boolean DEFAULT NULL::boolean, p_name boolean DEFAULT NULL::boolean)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid();
+begin
+  update gd_workins set
+    from_shows  = case when from_user = v_uid and p_show is not null then p_show else from_shows end,
+    to_shows    = case when to_user = v_uid and p_show is not null then p_show else to_shows end,
+    to_allows   = case when to_user = v_uid and p_name is not null then p_name else to_allows end,
+    from_allows = case when from_user = v_uid and p_name is not null then p_name else from_allows end
+   where id = p_id and (from_user = v_uid or to_user = v_uid);
+  return found;
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.gds_ai_use(p_uid uuid, p_units integer DEFAULT 1)
@@ -2598,7 +2861,7 @@ AS $function$
                       from gd_posts x
                      where x.user_id = w.user_id and x.workout_id = w.id and gdx_post_seen(x.id, p_me)
                        and (p_club is null or exists (select 1 from gd_post_clubs pc where pc.post_id = x.id and pc.club_id = p_club))))
-         || gdx_reactions(w.user_id, w.id, p_me)
+         || gdx_reactions(w.user_id, w.id, p_me) || jsonb_build_object('with', gdx_workin_with(w.user_id, w.id, p_me))
     from gd_workouts w join gd_profiles p on p.user_id = w.user_id
    where w.user_id = p_user and w.id = p_workout
 $function$;
@@ -2665,7 +2928,96 @@ o as (select i, (row_number() over (order by i))::integer - 1 as rn from wk)
 select count(*)::integer from o where (select min(i) from wk) <= 1 and i - rn = (select min(i) from wk)
 $function$;
 
--- ======== tables (42)
+CREATE OR REPLACE FUNCTION public.gdx_wk_here()
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := auth.uid();
+begin
+  if v_uid is null or exists (select 1 from gd_wk_apps where user_id = v_uid and seen_at > now() - interval '6 hours') then return; end if;
+  insert into gd_wk_apps (user_id) values (v_uid) on conflict (user_id) do update set seen_at = now();
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_wk_platform()
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v text;
+begin
+  begin v := nullif(current_setting('request.headers', true), '')::jsonb ->> 'user-agent'; exception when others then v := null; end;
+  if v is null then begin v := nullif(current_setting('request.header.user-agent', true), ''); exception when others then v := null; end; end if;
+  if v is null then return null; end if;
+  if v ~ 'Android' and v ~ '; wv\)' then return 'android'; end if;                                                   -- Android's WebView, not a browser
+  if (v ~ 'iPhone|iPad|iPod' or v ~ 'Macintosh') and v ~ 'AppleWebKit' and v !~ 'Safari/' then return 'ios'; end if;   -- the app's own web view, not Safari or Chrome
+  return null;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_workin_day(p jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_name text;
+begin
+  if p is null or jsonb_typeof(p) <> 'object' then raise exception 'That workout could not be read'; end if;
+  if pg_column_size(p) > 60000 then raise exception 'That workout is too long to send'; end if;
+  v_name := left(btrim(regexp_replace(coalesce(p->>'name', ''), '[[:cntrl:]]+', ' ', 'g')), 40);
+  if v_name = '' then v_name := 'Workout'; end if;
+  if jsonb_typeof(p->'items') is distinct from 'array' or jsonb_array_length(p->'items') = 0 then return jsonb_build_object('name', v_name, 'items', '[]'::jsonb); end if;
+  return gdx_days_clean(jsonb_build_array(jsonb_build_object('name', v_name, 'items', p->'items')))->0;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_workin_notice()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := auth.uid(); v_pl text; v_url text; v_from uuid; v_at timestamptz; v_name text;
+begin
+  if v_uid is null or exists (select 1 from gd_wk_apps where user_id = v_uid) then return null; end if;
+  v_pl := gdx_wk_platform();
+  if v_pl is null then return null; end if;
+  select l.url into v_url from gd_wk_links l where l.platform = v_pl and l.shown;
+  if v_url is null then return null; end if;
+  select q.from_user, q.at into v_from, v_at from (
+      select n.from_user, n.at from gd_wk_nudges n where n.to_user = v_uid and n.at > now() - interval '14 days'
+      union all
+      select w.from_user, w.asked_at from gd_workins w where w.to_user = v_uid and w.yes is null and w.asked_at > now() - interval '3 days') q
+   where gdx_club_mates(v_uid, q.from_user) and not gdx_blocked(v_uid, q.from_user)
+   order by q.at desc limit 1;
+  if v_from is null then return null; end if;
+  select p.name into v_name from gd_profiles p where p.user_id = v_from;
+  return jsonb_build_object('level', 'info',
+    'title', left(coalesce(nullif(btrim(coalesce(v_name, '')), ''), 'A club mate'), 50) || ' wants to work in with you',
+    'body', 'Working in is new in GymDay: you get their workout to do with your own weights, and both workouts say who you trained with. Update GymDay to answer. Read more opens the update.',
+    'url', v_url, 'at', v_at);
+exception when others then return null;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_workin_with(p_user uuid, p_workout text, p_me uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select coalesce(jsonb_agg(jsonb_build_object('id', q.u, 'name', coalesce(p.name, 'Someone'), 'me', q.u = p_me, 'wi', q.id) order by q.at, q.u), '[]'::jsonb)
+    from (select w.to_user as u, w.asked_at as at, w.id from gd_workins w
+           where w.from_user = p_user and w.workout = p_workout and w.yes and w.from_shows and w.to_allows
+          union all
+          select w.from_user, w.asked_at, w.id from gd_workins w
+           where w.to_user = p_user and w.to_workout = p_workout and w.yes and w.to_shows and w.from_allows) q
+    left join gd_profiles p on p.user_id = q.u
+   where p_me is not null and gdx_club_mates(p_user, q.u) and not gdx_blocked(p_user, q.u)
+     and (q.u = p_me or p_user = p_me or (gdx_club_mates(p_me, q.u) and not gdx_blocked(p_me, q.u)))
+$function$;
+
+-- ======== tables (47)
 create table if not exists public.gd_admins (
   user_id uuid not null
 );
@@ -2824,6 +3176,16 @@ create table if not exists public.gd_day_shares (
   expires_at timestamp with time zone default (now() + '90 days'::interval)
 );
 alter table public.gd_day_shares add column if not exists id uuid default gen_random_uuid() not null, add column if not exists created_at timestamp with time zone default now() not null, add column if not exists stopped_at timestamp with time zone, add column if not exists expires_at timestamp with time zone default (now() + '90 days'::interval);
+create table if not exists public.gd_feedback (
+  id bigint generated always as identity not null,
+  user_id uuid not null,
+  face smallint not null,
+  say text,
+  app text default ''::text not null,
+  os text default ''::text not null,
+  created_at timestamp with time zone default now() not null
+);
+alter table public.gd_feedback add column if not exists id bigint generated always as identity not null, add column if not exists say text, add column if not exists app text default ''::text not null, add column if not exists os text default ''::text not null, add column if not exists created_at timestamp with time zone default now() not null;
 create table if not exists public.gd_food_challenges (
   id uuid default gen_random_uuid() not null,
   club_id uuid not null,
@@ -3021,6 +3383,43 @@ create table if not exists public.gd_user_data (
   updated_at timestamp with time zone default now() not null
 );
 alter table public.gd_user_data add column if not exists rev bigint default 1 not null, add column if not exists updated_at timestamp with time zone default now() not null;
+create table if not exists public.gd_wk_apps (
+  user_id uuid not null,
+  seen_at timestamp with time zone default now() not null
+);
+alter table public.gd_wk_apps add column if not exists seen_at timestamp with time zone default now() not null;
+create table if not exists public.gd_wk_links (
+  platform text not null,
+  url text not null,
+  shown boolean default false not null,
+  updated_at timestamp with time zone default now() not null
+);
+alter table public.gd_wk_links add column if not exists shown boolean default false not null, add column if not exists updated_at timestamp with time zone default now() not null;
+create table if not exists public.gd_wk_nudges (
+  from_user uuid not null,
+  to_user uuid not null,
+  at timestamp with time zone default now() not null
+);
+alter table public.gd_wk_nudges add column if not exists at timestamp with time zone default now() not null;
+create table if not exists public.gd_workins (
+  id uuid default gen_random_uuid() not null,
+  from_user uuid not null,
+  to_user uuid not null,
+  workout text not null,
+  day jsonb not null,
+  created_at timestamp with time zone default now() not null,
+  asked_at timestamp with time zone default now() not null,
+  answered_at timestamp with time zone,
+  yes boolean,
+  to_workout text,
+  from_shows boolean default true not null,
+  to_allows boolean default true not null,
+  to_shows boolean default true not null,
+  from_allows boolean default true not null,
+  about_at timestamp with time zone,
+  adds jsonb default '[]'::jsonb not null
+);
+alter table public.gd_workins add column if not exists id uuid default gen_random_uuid() not null, add column if not exists created_at timestamp with time zone default now() not null, add column if not exists asked_at timestamp with time zone default now() not null, add column if not exists answered_at timestamp with time zone, add column if not exists yes boolean, add column if not exists to_workout text, add column if not exists from_shows boolean default true not null, add column if not exists to_allows boolean default true not null, add column if not exists to_shows boolean default true not null, add column if not exists from_allows boolean default true not null, add column if not exists about_at timestamp with time zone, add column if not exists adds jsonb default '[]'::jsonb not null;
 create table if not exists public.gd_workouts (
   user_id uuid not null,
   id text not null,
@@ -3078,6 +3477,8 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_day_i
   alter table public.gd_day_inbox add constraint gd_day_inbox_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_day_shares_pkey' and conrelid = 'public.gd_day_shares'::regclass) then
   alter table public.gd_day_shares add constraint gd_day_shares_pkey PRIMARY KEY (id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_feedback_pkey' and conrelid = 'public.gd_feedback'::regclass) then
+  alter table public.gd_feedback add constraint gd_feedback_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_food_challenges_pkey' and conrelid = 'public.gd_food_challenges'::regclass) then
   alter table public.gd_food_challenges add constraint gd_food_challenges_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_food_days_pkey' and conrelid = 'public.gd_food_days'::regclass) then
@@ -3118,6 +3519,14 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_share
   alter table public.gd_shared_days add constraint gd_shared_days_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_user_data_pkey' and conrelid = 'public.gd_user_data'::regclass) then
   alter table public.gd_user_data add constraint gd_user_data_pkey PRIMARY KEY (user_id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_wk_apps_pkey' and conrelid = 'public.gd_wk_apps'::regclass) then
+  alter table public.gd_wk_apps add constraint gd_wk_apps_pkey PRIMARY KEY (user_id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_wk_links_pkey' and conrelid = 'public.gd_wk_links'::regclass) then
+  alter table public.gd_wk_links add constraint gd_wk_links_pkey PRIMARY KEY (platform); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_wk_nudges_pkey' and conrelid = 'public.gd_wk_nudges'::regclass) then
+  alter table public.gd_wk_nudges add constraint gd_wk_nudges_pkey PRIMARY KEY (from_user, to_user); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_workins_pkey' and conrelid = 'public.gd_workins'::regclass) then
+  alter table public.gd_workins add constraint gd_workins_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_workouts_pkey' and conrelid = 'public.gd_workouts'::regclass) then
   alter table public.gd_workouts add constraint gd_workouts_pkey PRIMARY KEY (user_id, id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_clubs_code_key' and conrelid = 'public.gd_clubs'::regclass) then
@@ -3128,6 +3537,8 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_day_s
   alter table public.gd_day_shares add constraint gd_day_shares_code_key UNIQUE (code); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_posts_one' and conrelid = 'public.gd_posts'::regclass) then
   alter table public.gd_posts add constraint gd_posts_one UNIQUE (user_id, workout_id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_workins_one' and conrelid = 'public.gd_workins'::regclass) then
+  alter table public.gd_workins add constraint gd_workins_one UNIQUE (from_user, workout, to_user); end if; end $$;
 alter table public.gd_app drop constraint if exists gd_app_code_check;
 alter table public.gd_app add constraint gd_app_code_check CHECK ((code > 0));
 alter table public.gd_app drop constraint if exists gd_app_id_check;
@@ -3190,6 +3601,14 @@ alter table public.gd_day_shares drop constraint if exists gd_day_shares_code_ch
 alter table public.gd_day_shares add constraint gd_day_shares_code_check CHECK ((code ~ '^[A-Z2-9]{10}$'::text));
 alter table public.gd_day_shares drop constraint if exists gd_day_shares_n_check;
 alter table public.gd_day_shares add constraint gd_day_shares_n_check CHECK (((n >= 1) AND (n <= 30)));
+alter table public.gd_feedback drop constraint if exists gd_feedback_app_check;
+alter table public.gd_feedback add constraint gd_feedback_app_check CHECK ((char_length(app) <= 20));
+alter table public.gd_feedback drop constraint if exists gd_feedback_face_check;
+alter table public.gd_feedback add constraint gd_feedback_face_check CHECK (((face >= 1) AND (face <= 3)));
+alter table public.gd_feedback drop constraint if exists gd_feedback_os_check;
+alter table public.gd_feedback add constraint gd_feedback_os_check CHECK ((os = ANY (ARRAY['android'::text, 'iphone'::text, 'web'::text, ''::text])));
+alter table public.gd_feedback drop constraint if exists gd_feedback_say_check;
+alter table public.gd_feedback add constraint gd_feedback_say_check CHECK ((char_length(say) <= 300));
 alter table public.gd_food_challenges drop constraint if exists gd_food_challenges_days_check;
 alter table public.gd_food_challenges add constraint gd_food_challenges_days_check CHECK (((days >= 1) AND (days <= 60)));
 alter table public.gd_food_challenges drop constraint if exists gd_food_challenges_rule_check;
@@ -3268,6 +3687,18 @@ alter table public.gd_reports drop constraint if exists gd_reports_reason_check;
 alter table public.gd_reports add constraint gd_reports_reason_check CHECK (((char_length(reason) >= 1) AND (char_length(reason) <= 40)));
 alter table public.gd_shared_days drop constraint if exists gd_shared_days_name_check;
 alter table public.gd_shared_days add constraint gd_shared_days_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 40)));
+alter table public.gd_wk_links drop constraint if exists gd_wk_links_platform;
+alter table public.gd_wk_links add constraint gd_wk_links_platform CHECK ((platform = ANY (ARRAY['android'::text, 'ios'::text])));
+alter table public.gd_wk_links drop constraint if exists gd_wk_links_url;
+alter table public.gd_wk_links add constraint gd_wk_links_url CHECK (((url ~* '^https://[^[:space:]]+$'::text) AND (char_length(url) <= 300)));
+alter table public.gd_wk_nudges drop constraint if exists gd_wk_nudges_two;
+alter table public.gd_wk_nudges add constraint gd_wk_nudges_two CHECK ((from_user <> to_user));
+alter table public.gd_workins drop constraint if exists gd_workins_to_workout;
+alter table public.gd_workins add constraint gd_workins_to_workout CHECK (((to_workout IS NULL) OR ((char_length(to_workout) >= 1) AND (char_length(to_workout) <= 80))));
+alter table public.gd_workins drop constraint if exists gd_workins_two;
+alter table public.gd_workins add constraint gd_workins_two CHECK ((from_user <> to_user));
+alter table public.gd_workins drop constraint if exists gd_workins_workout;
+alter table public.gd_workins add constraint gd_workins_workout CHECK (((char_length(workout) >= 1) AND (char_length(workout) <= 80)));
 alter table public.gd_workouts drop constraint if exists gd_workouts_day_name_check;
 alter table public.gd_workouts add constraint gd_workouts_day_name_check CHECK ((char_length(day_name) <= 60));
 alter table public.gd_workouts drop constraint if exists gd_workouts_ex_count_check;
@@ -3336,6 +3767,8 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_day_i
   alter table public.gd_day_inbox add constraint gd_day_inbox_to_user_fkey FOREIGN KEY (to_user) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_day_shares_user_id_fkey' and conrelid = 'public.gd_day_shares'::regclass) then
   alter table public.gd_day_shares add constraint gd_day_shares_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_feedback_user_id_fkey' and conrelid = 'public.gd_feedback'::regclass) then
+  alter table public.gd_feedback add constraint gd_feedback_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_food_challenges_club_id_fkey' and conrelid = 'public.gd_food_challenges'::regclass) then
   alter table public.gd_food_challenges add constraint gd_food_challenges_club_id_fkey FOREIGN KEY (club_id) REFERENCES gd_clubs(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_food_challenges_user_id_fkey' and conrelid = 'public.gd_food_challenges'::regclass) then
@@ -3408,6 +3841,16 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_share
   alter table public.gd_shared_days add constraint gd_shared_days_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_user_data_user_id_fkey' and conrelid = 'public.gd_user_data'::regclass) then
   alter table public.gd_user_data add constraint gd_user_data_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_wk_apps_user_id_fkey' and conrelid = 'public.gd_wk_apps'::regclass) then
+  alter table public.gd_wk_apps add constraint gd_wk_apps_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_wk_nudges_from_user_fkey' and conrelid = 'public.gd_wk_nudges'::regclass) then
+  alter table public.gd_wk_nudges add constraint gd_wk_nudges_from_user_fkey FOREIGN KEY (from_user) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_wk_nudges_to_user_fkey' and conrelid = 'public.gd_wk_nudges'::regclass) then
+  alter table public.gd_wk_nudges add constraint gd_wk_nudges_to_user_fkey FOREIGN KEY (to_user) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_workins_from_user_fkey' and conrelid = 'public.gd_workins'::regclass) then
+  alter table public.gd_workins add constraint gd_workins_from_user_fkey FOREIGN KEY (from_user) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_workins_to_user_fkey' and conrelid = 'public.gd_workins'::regclass) then
+  alter table public.gd_workins add constraint gd_workins_to_user_fkey FOREIGN KEY (to_user) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_workouts_user_id_fkey' and conrelid = 'public.gd_workouts'::regclass) then
   alter table public.gd_workouts add constraint gd_workouts_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 
@@ -3419,6 +3862,7 @@ create index if not exists gd_comments_workout ON public.gd_comments USING btree
 create index if not exists gd_day_inbox_to ON public.gd_day_inbox USING btree (to_user, created_at DESC);
 create index if not exists gd_day_shares_ends ON public.gd_day_shares USING btree (expires_at);
 create index if not exists gd_day_shares_user ON public.gd_day_shares USING btree (user_id, created_at DESC);
+create index if not exists gd_feedback_user_idx ON public.gd_feedback USING btree (user_id, created_at);
 create index if not exists gd_food_challenges_club ON public.gd_food_challenges USING btree (club_id, start_day DESC);
 create index if not exists gd_food_days_day ON public.gd_food_days USING btree (day, user_id);
 create index if not exists gd_join_tries_user ON public.gd_join_tries USING btree (user_id, at);
@@ -3438,6 +3882,9 @@ create index if not exists gd_posts_time ON public.gd_posts USING btree (user_id
 create index if not exists gd_reports_by ON public.gd_reports USING btree (reporter, created_at);
 create index if not exists gd_reports_open ON public.gd_reports USING btree (created_at DESC) WHERE (done_at IS NULL);
 create index if not exists gd_shared_days_club ON public.gd_shared_days USING btree (club_id, created_at DESC);
+create index if not exists gd_wk_nudges_to ON public.gd_wk_nudges USING btree (to_user, at DESC);
+create index if not exists gd_workins_from ON public.gd_workins USING btree (from_user, asked_at DESC);
+create index if not exists gd_workins_to ON public.gd_workins USING btree (to_user, asked_at DESC);
 create index if not exists gd_workouts_time ON public.gd_workouts USING btree (user_id, started_at DESC);
 
 -- ======== triggers
@@ -3485,6 +3932,8 @@ alter table public.gd_day_inbox enable row level security;
 revoke all on table public.gd_day_inbox from public, anon, authenticated;
 alter table public.gd_day_shares enable row level security;
 revoke all on table public.gd_day_shares from public, anon, authenticated;
+alter table public.gd_feedback enable row level security;
+revoke all on table public.gd_feedback from public, anon, authenticated;
 alter table public.gd_food_challenges enable row level security;
 revoke all on table public.gd_food_challenges from public, anon, authenticated;
 alter table public.gd_food_days enable row level security;
@@ -3527,6 +3976,14 @@ alter table public.gd_shared_days enable row level security;
 revoke all on table public.gd_shared_days from public, anon, authenticated;
 alter table public.gd_user_data enable row level security;
 revoke all on table public.gd_user_data from public, anon, authenticated;
+alter table public.gd_wk_apps enable row level security;
+revoke all on table public.gd_wk_apps from public, anon, authenticated;
+alter table public.gd_wk_links enable row level security;
+revoke all on table public.gd_wk_links from public, anon, authenticated;
+alter table public.gd_wk_nudges enable row level security;
+revoke all on table public.gd_wk_nudges from public, anon, authenticated;
+alter table public.gd_workins enable row level security;
+revoke all on table public.gd_workins from public, anon, authenticated;
 alter table public.gd_workouts enable row level security;
 revoke all on table public.gd_workouts from public, anon, authenticated;
 
@@ -3607,6 +4064,10 @@ revoke all on function public.gd_delete_comment(uuid) from public, anon, authent
 grant execute on function public.gd_delete_comment(uuid) to authenticated;
 revoke all on function public.gd_delete_plan(uuid) from public, anon, authenticated;
 grant execute on function public.gd_delete_plan(uuid) to authenticated;
+revoke all on function public.gd_feedback_list(bigint,integer) from public, anon, authenticated;
+grant execute on function public.gd_feedback_list(bigint,integer) to authenticated;
+revoke all on function public.gd_feedback_send(integer,text,text,text) from public, anon, authenticated;
+grant execute on function public.gd_feedback_send(integer,text,text,text) to authenticated;
 revoke all on function public.gd_food_challenge_end(uuid) from public, anon, authenticated;
 grant execute on function public.gd_food_challenge_end(uuid) to authenticated;
 revoke all on function public.gd_food_challenge_new(uuid,text,text,integer,date) from public, anon, authenticated;
@@ -3733,6 +4194,29 @@ revoke all on function public.gd_unshare(text[]) from public, anon, authenticate
 grant execute on function public.gd_unshare(text[]) to authenticated;
 revoke all on function public.gd_unshare_day(uuid) from public, anon, authenticated;
 grant execute on function public.gd_unshare_day(uuid) to authenticated;
+revoke all on function public.gd_wk_go() from public, anon, authenticated;
+grant execute on function public.gd_wk_go() to anon;
+grant execute on function public.gd_wk_go() to authenticated;
+revoke all on function public.gd_workin_add(uuid,jsonb) from public, anon, authenticated;
+grant execute on function public.gd_workin_add(uuid,jsonb) to authenticated;
+revoke all on function public.gd_workin_after(uuid,text,jsonb,timestamp with time zone) from public, anon, authenticated;
+grant execute on function public.gd_workin_after(uuid,text,jsonb,timestamp with time zone) to authenticated;
+revoke all on function public.gd_workin_answer(uuid,boolean,text) from public, anon, authenticated;
+grant execute on function public.gd_workin_answer(uuid,boolean,text) to authenticated;
+revoke all on function public.gd_workin_ask(uuid,text,jsonb) from public, anon, authenticated;
+grant execute on function public.gd_workin_ask(uuid,text,jsonb) to authenticated;
+revoke all on function public.gd_workin_drop(uuid) from public, anon, authenticated;
+grant execute on function public.gd_workin_drop(uuid) to authenticated;
+revoke all on function public.gd_workin_feed() from public, anon, authenticated;
+grant execute on function public.gd_workin_feed() to authenticated;
+revoke all on function public.gd_workin_inbox() from public, anon, authenticated;
+grant execute on function public.gd_workin_inbox() to authenticated;
+revoke all on function public.gd_workin_nudge(uuid) from public, anon, authenticated;
+grant execute on function public.gd_workin_nudge(uuid) to authenticated;
+revoke all on function public.gd_workin_sent() from public, anon, authenticated;
+grant execute on function public.gd_workin_sent() to authenticated;
+revoke all on function public.gd_workin_set(uuid,boolean,boolean) from public, anon, authenticated;
+grant execute on function public.gd_workin_set(uuid,boolean,boolean) to authenticated;
 revoke all on function public.gds_ai_use(uuid,integer) from public, anon, authenticated;
 grant execute on function public.gds_ai_use(uuid,integer) to service_role;
 revoke all on function public.gds_ask_look(uuid) from public, anon, authenticated;
@@ -3772,6 +4256,11 @@ revoke all on function public.gdx_post_seen(uuid,uuid) from public, anon, authen
 revoke all on function public.gdx_rate(text,integer) from public, anon, authenticated;
 revoke all on function public.gdx_reactions(uuid,text,uuid) from public, anon, authenticated;
 revoke all on function public.gdx_streak(uuid,timestamp with time zone) from public, anon, authenticated;
+revoke all on function public.gdx_wk_here() from public, anon, authenticated;
+revoke all on function public.gdx_wk_platform() from public, anon, authenticated;
+revoke all on function public.gdx_workin_day(jsonb) from public, anon, authenticated;
+revoke all on function public.gdx_workin_notice() from public, anon, authenticated;
+revoke all on function public.gdx_workin_with(uuid,text,uuid) from public, anon, authenticated;
 
 -- ======== photos: one private place, each person their own folder; only pictures, up to 5 MB each
 do $$

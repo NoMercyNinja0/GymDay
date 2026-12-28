@@ -384,13 +384,13 @@
   // 1.42 (67): the last weight under the box ("Last: 72.4 kg · Yesterday"), so a new one can be checked against it
   const lastWeighed = () => { const b = (D.body || []).filter(x => x.kg > 0).sort((x, y) => x.t - y.t), l = b[b.length - 1]; return l && window.__calm !== false ? `<p class="xs dim mt8 kc-wlast">Last: ${A.fmtW(l.kg)} ${A.unit()} · ${dayLabel(dayStart(l.t))}</p>` : ''; };
   ACT.kcWeigh = () => A.openSheet(`<h2>Body weight</h2><p class="small muted">Weigh yourself at the same time of day each time, ideally in the morning.</p>
-    <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'kcWIn', label: 'Today’s weight', suffix: A.unit(), attrs: 'inputmode="decimal" autocomplete="off" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="kcWeighSave">Save</button></div>${lastWeighed()}`,
+    <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'kcWIn', label: 'Today’s weight', suffix: A.unit(), attrs: 'inputmode="decimal" autocomplete="off" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="kcWeighSave">Save</button></div>${window.After175 ? window.After175.dayHtml('w') : ''}${lastWeighed()}`,
     sh => { const i = sh.querySelector('#kcWIn'); if (i) setTimeout(() => i.focus(), 200); });
   ACT.kcWeighSave = () => {
     const raw = (($('#kcWIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 20 && v < 400)) { A.fieldErr('kcWIn', !raw ? 'Type your weight first.' : v >= 400 ? `${A.fmtW(v)} is more than anyone weighs. Check the number.` : `That isn't a weight. Type it in ${A.unit()}, like 72.5.`); return; }      // 1.35.2: 72,5 works; a clear word for 0 or 9999
-    const I = window.Insights, b0 = I && I.targetsNow ? I.targetsNow() : null;
-    if (I && I.addWeight) I.addWeight(v, Date.now()); else { (D.body = D.body || []).push({ id: 'b' + S.uid(), t: Date.now(), kg: v }); S.save(true); }
-    A.closeSheet(); toast(I && I.weighNote ? I.weighNote(b0, 'Weight saved') : 'Weight saved'); A.rerender();
+    const I = window.Insights, b0 = I && I.targetsNow ? I.targetsNow() : null, AF = window.After175, t5 = AF ? AF.dayT('w') : Date.now(); if (t5 == null) { AF.dayBad('w'); return; }          // 1.76: for an earlier day
+    if (I && I.addWeight) I.addWeight(v, t5); else { (D.body = D.body || []).push({ id: 'b' + S.uid(), t: t5, kg: v }); S.save(true); }
+    const said = AF ? AF.daySaid(t5, 'Weight saved') : 'Weight saved'; A.closeSheet(); toast(I && I.weighNote ? I.weighNote(b0, said) : said); A.rerender();
   };
   // the week report: the 7 days to the last Sunday (on a Sunday, to today)
   function weekOf(endT0) {
@@ -1063,7 +1063,8 @@
   }
   ACT.kcPhoto = async (el, ev, opt) => {
     const o = opt || {}, pics = o.pics && o.pics.length ? o.pics.slice(0, 4) : await pickMeal(4); if (!pics.length) return;      // v1.27: o.pics = photos shared to GymDay
-    if (!o.old && !o.out && window.Read && window.Read.can()) { window.Read.photo(pics, { meal: o.meal || (el && el.dataset && el.dataset.meal) || '' }); return; }      // 1.47: the one read; o.old: it couldn't, the older read takes over
+    if (!o.old && !o.out && window.Read && window.Read.can()) { const m0 = o.meal || (el && el.dataset && el.dataset.meal) || '', pt = !m0 && window.PhotoTime ? window.PhotoTime.use(pics) : null;          // 1.77: no meal chosen by hand: the photo's own time picks the day and the meal
+      window.Read.photo(pics, { meal: pt ? pt.meal : m0, pt: pt ? pt.at : 0 }); return; }      // 1.47: the one read; o.old: it couldn't, the older read takes over
     const mine = shot = { pics, big: pics[0].big, thumb: pics[0].thumb, items: [{ name: '', kcal: 0 }], busy: true, note: '', ai: false, out: !!o.out, place: o.place || '', meal: o.meal || '' };
     readShot(mine);
   };
@@ -1163,11 +1164,13 @@
   window.onSharedPhotos = async () => {
     let list = [];
     try { list = window.__shared ? window.__shared : JSON.parse((S.isAndroid && window.Android && window.Android.sharedPhotos && window.Android.sharedPhotos()) || '[]'); } catch (e) { list = []; }
-    window.__shared = null;
+    let taken = []; try { taken = window.__sharedAt ? window.__sharedAt : JSON.parse((S.isAndroid && window.Android && window.Android.sharedTimes && window.Android.sharedTimes()) || '[]'); } catch (e) { taken = []; }          // 1.77: when each was taken
+    window.__shared = null; window.__sharedAt = null;
     if (!Array.isArray(list) || !list.length) return false;
     if (!on()) { toast(window.__calm !== false && window.Use ? 'GymDay is set to workouts only. Settings → I use GymDay for → Both brings Food back.' : 'Switch on Calories first (Settings → Food) to log a meal photo'); return false; }
     const F = window.Food, pics = F && F.picsFrom ? await F.picsFrom(list.slice(0, 4), { side: 900, q: 0.8 }) : list.slice(0, 4).map(x => ({ big: x, thumb: x }));
     if (!pics.length) { toast("That picture couldn't be opened"); return false; }
+    if (Array.isArray(taken) && pics.length === Math.min(4, list.length)) pics.forEach((p, i) => { if (+taken[i] > 0) p.at = +taken[i]; });
     A.closeSheet(); cur = foodToday(); if (A.top().name !== 'calories' || A.depth() > 1) A.setRoot('calories');
     setTimeout(() => sharedSheet(pics), 80);      // 1.62 (A12): shown first; the AI reads it only after a tap
     return true;
@@ -1865,6 +1868,7 @@
   });
 
   window.Calories = { rollDay, linesSheet, FOODS, burnOf, shotBtn, dayOf, dayLabel, everyday, rest, weightKg, weightU, wText, addFood, homeCard, burnCard, on, ageNow, prevDay,
+    whenAt: t => { if (!whenOn() || !(t > 0) || t > Date.now() || dayStart(t) !== cur) return false; const d = new Date(t); d.setSeconds(0, 1); when = { k: 'at', t: d.getTime(), set: Date.now(), day: cur }; return true; },          // 1.77: the time a photo was taken, as if it had been chosen
     day: () => cur, toToday: () => { cur = foodToday(); }, setDay: t => { const d = dayStart(t); if (isFinite(d) && d <= foodToday()) cur = d; },          // 1.65: Do it for me logs food on a day it was told
     stampFor, foodToday, lateStamp, whenT, whenRow, whenNow, whenOn, whenReset: () => { when = null; }, whenHook: f => { whenHook = f || null; }, lateNight: t0 => lateNight() && t0 === foodToday(),
     // v1.29 (cook.js): the photo being looked at, kept while another sheet is up, its sheet and its lines

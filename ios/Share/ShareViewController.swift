@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
@@ -42,8 +43,9 @@ final class ShareViewController: UIViewController {
         var n = 0
         let stamp = Int(Date().timeIntervalSince1970 * 1000)
         for p in providers.prefix(4) {
-            guard let img = await load(p), let jpg = Self.smaller(img, 1600).jpegData(compressionQuality: 0.85) else { continue }
-            let u = AppGroup.inbox.appendingPathComponent("\(stamp)-\(n).jpg")
+            guard let data = await load(p), let img = UIImage(data: data), let jpg = Self.smaller(img, 1600).jpegData(compressionQuality: 0.85) else { continue }
+            // 1.77: when it was taken goes along in the file's name ("…-t<ms>.jpg"): made smaller, the picture itself no longer says
+            let u = AppGroup.inbox.appendingPathComponent("\(stamp)-\(n)-t\(Self.takenMs(data)).jpg")
             if (try? jpg.write(to: u, options: .atomic)) != nil { n += 1 }
         }
         await MainActor.run {
@@ -52,12 +54,33 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func load(_ p: NSItemProvider) async -> UIImage? {
-        await withCheckedContinuation { (c: CheckedContinuation<UIImage?, Never>) in
+    private func load(_ p: NSItemProvider) async -> Data? {
+        await withCheckedContinuation { (c: CheckedContinuation<Data?, Never>) in
             p.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                c.resume(returning: data.flatMap { UIImage(data: $0) })
+                c.resume(returning: data)
             }
         }
+    }
+
+    /// 1.77: when a photo was taken, from what the camera wrote into it ("2026:12:27 13:15:02", and "+05:30" on newer phones), as
+    /// milliseconds since 1970; 0 when it says nothing usable. The same rule as Android's SharedPhoto.takenMs.
+    static func takenMs(_ data: Data) -> Int64 {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let when = (exif[kCGImagePropertyExifDateTimeOriginal] as? String) ?? (exif[kCGImagePropertyExifDateTimeDigitized] as? String) else { return 0 }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = TimeZone.current
+        func read(_ text: String, _ format: String) -> Date? {
+            f.dateFormat = format
+            return f.date(from: text)
+        }
+        var d: Date?
+        if let zone = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String { d = read(when + zone, "yyyy:MM:dd HH:mm:ssxxx") }
+        guard let t = d ?? read(when, "yyyy:MM:dd HH:mm:ss"), t.timeIntervalSince1970 > 946_684_800 else { return 0 }
+        return Int64(t.timeIntervalSince1970 * 1000)
     }
 
     /// No side longer than `side` points of pixels, as on Android (SharedPhoto.java), so the photo reads fast and stays small.

@@ -372,6 +372,7 @@ public class MainActivity extends Activity {
         healthPrivacy(intent);
         joinLink(intent);
         daysLink(intent);
+        workinLink(intent);
         startLink(intent);
         goLink(intent);
         shareLink(intent);
@@ -380,6 +381,8 @@ public class MainActivity extends Activity {
     /** v1.27 Share to GymDay: photos shared from the gallery or another app (up to 4), made smaller on a background thread and
      *  kept until the page asks for them (sharedPhotos()); the page then opens them as a meal photo. */
     private String shared = "";
+    /** 1.77: when each of them was taken (ms, 0: not known), in the same order, as a JSON list. */
+    private String sharedAt = "";
 
     private void shareLink(Intent intent) {
         try {
@@ -404,11 +407,14 @@ public class MainActivity extends Activity {
             }
             if (uris.isEmpty()) return;
             new Thread(() -> {
-                JSONArray out = new JSONArray();
+                JSONArray out = new JSONArray(), at = new JSONArray();
                 for (int i = 0; i < uris.size() && out.length() < 4; i++) {
                     if (ownProvider(uris.get(i))) continue;          // 1.62: never one of GymDay's own providers, whatever its name
                     String d = SharedPhoto.dataUrl(getContentResolver(), uris.get(i), 1600, getPackageName());
-                    if (d != null) out.put(d);
+                    if (d != null) {
+                        out.put(d);
+                        at.put(SharedPhoto.takenAt(getContentResolver(), uris.get(i), getPackageName()));          // 1.77
+                    }
                 }
                 runOnUiThread(() -> {
                     if (out.length() == 0) {
@@ -416,6 +422,7 @@ public class MainActivity extends Activity {
                         return;
                     }
                     shared = out.toString();
+                    sharedAt = at.toString();
                     if (web != null) web.evaluateJavascript("window.onSharedPhotos&&window.onSharedPhotos()", null);
                 });
             }).start();
@@ -529,6 +536,17 @@ public class MainActivity extends Activity {
             if (code.length() < 4 || code.length() > 12) return;
             joinCode = code;
             if (web != null) web.evaluateJavascript("window.onJoinLink&&(window.onJoinLink('" + code + "'),window.Android.pendingJoin())", null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 1.77: opened through "Tell Ravi" (gymday://workin): the page goes to Today and looks for the question at once. */
+    private void workinLink(Intent intent) {
+        try {
+            Uri u = intent == null ? null : intent.getData();
+            if (u == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || !"gymday".equals(u.getScheme()) || !"workin".equals(u.getHost())) return;
+            if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;      // reopened from the recent-apps list: not again
+            if (web != null) web.evaluateJavascript("window.onWorkinLink&&window.onWorkinLink()", null);
         } catch (Exception ignored) {
         }
     }
@@ -1276,6 +1294,14 @@ public class MainActivity extends Activity {
         public String sharedPhotos() {
             String s = shared;
             shared = "";
+            return s.isEmpty() ? "[]" : s;
+        }
+
+        /** 1.77: when each of those photos was taken (ms; 0: the photo does not say), in the same order; handed over once. */
+        @JavascriptInterface
+        public String sharedTimes() {
+            String s = sharedAt;
+            sharedAt = "";
             return s.isEmpty() ? "[]" : s;
         }
 

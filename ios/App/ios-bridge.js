@@ -29,6 +29,7 @@
     loadPhoto: function (id) { return photo(String(id)); },
     deletePhoto: function (id) { post('deletePhoto', [String(id)]); },
     sharedPhotos: function () { var s = G.shared || ''; G.shared = ''; if (s) post('sharedTaken'); return s || '[]'; },
+    sharedTimes: function () { var s = G.sharedAt || ''; G.sharedAt = ''; return s || '[]'; },          // 1.77: when each was taken (ms, 0: not known)
     // Apple Health, in Health Connect's place
     hcStatus: function () { return JSON.stringify(G.hc || { sdk: 0, available: false, granted: false }); },
     hcRequest: function () { post('hcRequest'); },

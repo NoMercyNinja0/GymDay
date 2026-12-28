@@ -372,7 +372,7 @@
     html() {
       const list = (D.body || []).slice().sort((a, b) => b.t - a.t);
       let h = `<div class="top"><button class="back" data-act="back">‹</button><div class="grow"><h1>Body weight</h1><div class="sub">${list.length ? plural(list.length, 'entry').replace('entrys', 'entries') : 'Only you see this'}</div></div></div>
-        <div class="card"><div class="row fl-row"><div class="grow">${A.fl({ id: 'bodyIn', label: 'Today’s weight', suffix: A.unit(), attrs: 'inputmode="decimal" autocomplete="off" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="bodyAdd">Add</button></div>
+        <div class="card"><div class="row fl-row"><div class="grow">${A.fl({ id: 'bodyIn', label: 'Today’s weight', suffix: A.unit(), attrs: 'inputmode="decimal" autocomplete="off" enterkeyhint="done"' })}</div><button class="btn primary fl-btn" data-act="bodyAdd">Add</button></div>${window.After175 ? window.After175.dayHtml('b') : ''}
         ${window.Health && window.Health.weightButton ? window.Health.weightButton() : ''}</div>`;
       if (list.length >= 2) {
         const pts = list.slice(0, 60).reverse(), tk = A.ticks3(Math.min(...pts.map(p => p.kg)), Math.max(...pts.map(p => p.kg)), true), lo = tk[0], hi = tk[2], span = hi - lo || 1, W = 320, H = 120;      // 1.33: round numbers on the left
@@ -410,7 +410,7 @@
     if (!after || !before || (after.kcal === before.kcal && after.p === before.p)) return said;
     return `${said} · today’s target is now ${nf(after.kcal)} kcal and ${nf(after.p)} g protein`;
   }
-  ACT.bodyAdd = () => { const raw = (($('#bodyIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 0)) { A.fieldErr('bodyIn', raw ? `That isn't a weight. Type it in ${A.unit()}, like ${A.unit() === 'lb' ? '160' : '72.5'}.` : 'Type your weight first.'); return; } if (v > (A.unit() === 'lb' ? 1100 : 500)) { A.fieldErr('bodyIn', `${A.fmtW(v)} ${A.unit()} is more than anyone weighs. Check the number.`); return; } const b0 = targetsNow(); addWeight(v, Date.now()); A.rerender(); toast(weighNote(b0)); };
+  ACT.bodyAdd = () => { const raw = (($('#bodyIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 0)) { A.fieldErr('bodyIn', raw ? `That isn't a weight. Type it in ${A.unit()}, like ${A.unit() === 'lb' ? '160' : '72.5'}.` : 'Type your weight first.'); return; } if (v > (A.unit() === 'lb' ? 1100 : 500)) { A.fieldErr('bodyIn', `${A.fmtW(v)} ${A.unit()} is more than anyone weighs. Check the number.`); return; } const AF = window.After175, t5 = AF ? AF.dayT('b') : Date.now(); if (t5 == null) { AF.dayBad('b'); return; } const b0 = targetsNow(); addWeight(v, t5); A.rerender(); toast(weighNote(b0, AF ? AF.daySaid(t5, 'Added') : 'Added')); };          // 1.76: for an earlier day
   ACT.bodyDel = el => { const b = (D.body || []).find(x => x.id === el.dataset.id); if (!b) return; D.body = D.body.filter(x => x !== b); S.save(true); A.rerender();
     if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Weigh-in removed', () => { if (!(D.body || []).includes(b)) { (D.body = D.body || []).push(b); D.body.sort((x, y) => x.t - y.t); S.save(true); A.rerender(); } }); else toast('Removed'); };
 
@@ -605,7 +605,7 @@
     for (const s of D.sessions.slice().sort((a, b) => a.start - b.start)) {              // oldest first
       if (only && !only.has(s.id)) continue;
       const d = new Date(s.start), date = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, time = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
-      const gym = Math.round(S.gymMs(s) / 60000); let any = false;
+      const gym = Math.round(S.gymMs(s) / 60000), noT = !!window.After175 && window.After175.fake(s); let any = false;          // 1.76: no set seconds for a workout logged afterwards
       for (const it of (s.items || [])) {
         if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue;
         const timed = ex.track === 'time'; let n = 0;
@@ -613,7 +613,7 @@
           if (!x.done) continue; n++; sets++; any = true;
           rows.push([date, time, s.dayName || 'Workout', ex.name, ex.group || '', n,
             timed ? '' : A.num(x.w), timed ? '' : (A.num(x.r) || ''), timed ? A.num(x.w) : '', timed ? (A.num(x.r) || '') : '',
-            x.ms ? Math.round(x.ms / 1000) : '', gym]);
+            x.ms && !noT ? Math.round(x.ms / 1000) : '', gym]);
         }
       }
       if (any) workouts++;

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b>Status:</b> version 1.74.0 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
+  <b>Status:</b> version 1.77.0 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
 </p>
 
 <p align="center">
@@ -42,11 +42,11 @@
 - 526 exercises, each with a moving 3D body you can turn all the way round, and the muscles it works.
 - One tap logs a set. The next one starts from what you did last time.
 - The workout on the lock screen, with buttons to tick a set or pause.
-- Records, sets a week for each muscle, soreness and recovery, and what you lifted next to real things (an elephant, a lorry, a blue whale).
+- Records for every exercise with all its milestones, sets a week for each muscle, soreness and recovery, and what you lifted next to real things (an elephant, a lorry, a blue whale).
 
 **Food**
 - 30,000 foods: home cooking, regional dishes, Indian packets, and the food tables of India, the US, the UK, Australia and West Africa.
-- Type, say, scan or photograph a meal. The AI reads it, and you check each line before it is saved.
+- Type, say, scan or photograph a meal. The AI reads it, and you check each line before it is saved. It learns the foods you often have, and asks when it can't tell what something is.
 - Calories, protein, carbs, fat, fibre, vitamins and minerals against targets for your age, size and goal.
 
 **Recovery**
@@ -54,6 +54,7 @@
 
 **Clubs**
 - Start a club or join one with a code: workouts with photos, likes and comments, challenges, a weekly board and chat. Each person decides what the club sees. Report and Block are on every message and person.
+- Work in with a friend: they get your workout on their phone, to do with their own weights, and both workouts say who you trained with.
 
 **Ask, or let it do things for you**
 - Ask a question about training, food or your own log. Or say "log 2 idlis for breakfast" and it does it on the screen in front of you, asking before each change.

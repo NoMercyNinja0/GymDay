@@ -105,8 +105,11 @@
   function formHtml(o) {
     const sp = BY.get(o.aid) || BY.get('other'), d = dayInfo(o.day), chip = (act, v, on, label, extra) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}" data-v="${v}"${extra || ''}>${label}</button>`;
     let h = `${o.aid === 'other' ? `<div class="mt8">${A.fl({ id: 'mvName', label: 'What was it?', value: o.name || '', ph: 'For example: kite flying, tug of war', attrs: 'maxlength="40" autocomplete="off"' })}</div>` : ''}
-      <div class="row fl-row mt8"><div class="grow">${A.fl({ id: 'mvAt', label: 'Started at', kind: 'time', value: hhmm(o.t) })}</div>
-        <div class="grow">${A.fl({ id: 'mvMins', label: 'How long', kind: 'num', mode: 'numeric', value: o.mins || '', ph: '60', suffix: 'min', attrs: 'min="1" max="720"' })}</div></div>
+      ${window.__more177 === false ? `<div class="row fl-row mt8"><div class="grow">${A.fl({ id: 'mvAt', label: 'Started at', kind: 'time', value: hhmm(o.t) })}</div>
+        <div class="grow">${A.fl({ id: 'mvMins', label: 'How long', kind: 'num', mode: 'numeric', value: o.mins || '', ph: '60', suffix: 'min', attrs: 'min="1" max="720"' })}</div></div>` : `<div class="mt8">${A.fl({ id: 'mvAt', label: 'Started at', kind: 'time', value: hhmm(o.t) })}</div>
+      <div class="kc-sec mt12" id="mvLong">How long</div>
+      <div class="row fl-row" role="group" aria-labelledby="mvLong"><div class="grow">${A.fl({ id: 'mvH', label: 'Hours', kind: 'num', mode: 'numeric', value: num(o.mins) >= 60 ? Math.floor(num(o.mins) / 60) : '', ph: '0', attrs: 'min="0" max="12" autocomplete="off"' })}</div>
+        <div class="grow">${A.fl({ id: 'mvMins', label: 'Minutes', kind: 'num', mode: 'numeric', value: num(o.mins) > 0 ? String(Math.round(num(o.mins)) % 60) : '', ph: '0', attrs: 'min="0" max="720" autocomplete="off"' })}</div></div>`}
       <div class="chips">${[15, 30, 45, 60, 90, 120].map(m => chip('mvMinsSet', m, +o.mins === m, m < 60 ? `${m} min` : m === 60 ? '1 h' : `${g1(m / 60)} h`)).join('')}</div>
       <div class="kc-sec mt12">The calories</div>
       <div class="seg mv-how">${chip('mvHow', 'est', o.how === 'est', 'Estimate them')}${chip('mvHow', 'typed', o.how === 'typed', 'Type them')}${wOn() || o.how === 'shot' ? chip('mvHow', 'shot', o.how === 'shot', '📷 Watch photo') : ''}</div>`;
@@ -170,7 +173,7 @@
   document.addEventListener('input', e => {
     const t = e.target; if (!mv || !t || !t.id) return;
     if (t.id === 'mvQ') { mv.q = t.value; const l = $('#mvList'); if (l) l.innerHTML = listItems(mv.q, mv.g); document.querySelectorAll('.mv-groups .chip').forEach(c => c.classList.toggle('on', !mv.q && c.dataset.g === mv.g)); }
-    else if (t.id === 'mvMins') { mv.mins = t.value; document.querySelectorAll('[data-act="mvMinsSet"]').forEach(c => c.classList.toggle('on', +c.dataset.v === +t.value)); redrawRes(); }
+    else if (t.id === 'mvMins' || t.id === 'mvH') { const hE = document.getElementById('mvH'), mE = document.getElementById('mvMins'), tot = (hE ? Math.max(0, Math.round(num(hE.value))) * 60 : 0) + (mE ? Math.max(0, num(mE.value)) : 0); mv.mins = tot > 0 ? tot : ''; document.querySelectorAll('[data-act="mvMinsSet"]').forEach(c => c.classList.toggle('on', +c.dataset.v === tot)); redrawRes(); }          // 1.77: hours and minutes
     else if (t.id === 'mvKc') { mv.kc = t.value; redrawRes(); }
     else if (t.id === 'mvName') mv.name = t.value;
     else if (t.id === 'mvAt') { const v = timeOn(mv.day, t.value); if (v != null) { mv.t = v; timeSet(); } }
@@ -178,6 +181,7 @@
   document.addEventListener('change', e => {
     const t = e.target; if (!mv || !t) return;
     if (t.id === 'mvKind') { mv.k = +t.value; redrawForm(); }
+    else if ((t.id === 'mvMins' || t.id === 'mvH') && document.getElementById('mvH')) { const hE = document.getElementById('mvH'), mE = document.getElementById('mvMins'), tot = Math.round(num(mv.mins)); if (tot > 0 && (num(mE.value) > 59 || num(hE.value) % 1 || num(mE.value) % 1)) { hE.value = tot >= 60 ? String(Math.floor(tot / 60)) : ''; mE.value = String(tot % 60); } }          // 1.77: 90 typed as minutes becomes 1 and 30
     else if (t.id === 'mvAt') { const v = timeOn(mv.day, t.value); if (v != null) { mv.t = v; timeSet(); } }
   });
 
@@ -218,7 +222,7 @@
     const x = entryOf(o), d = dayInfo(o.day);
     { const bad = [];
       if (o.aid === 'other' && !x.name) bad.push(['mvName', 'Type what it was.']);
-      if (!(x.mins >= 1 && x.mins <= 720)) bad.push(['mvMins', 'Type how long it was, in minutes.']);
+      if (!(x.mins >= 1 && x.mins <= 720)) bad.push(['mvMins', window.__more177 === false ? 'Type how long it was, in minutes.' : 'Type how long it was.']);
       if (o.how === 'typed' && !(x.kc >= 1 && x.kc <= 5000)) bad.push(['mvKc', x.kc > 0 ? "That calorie number doesn't look right." : 'Type the calories it burnt.']);
       if (bad.length) { A.fieldErrs(bad); return; } }
     if (o.how === 'shot' && !(x.shot && x.shot.kcal > 0)) { toast('Add a screenshot first, or type the calories'); return; }

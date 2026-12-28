@@ -137,7 +137,7 @@
     if (d.n) {
       const showA = p.n > 0;
       h += `<div class="stats" id="wrTrain">${tile(d.n, d.n === 1 ? 'workout' : 'workouts', showA ? arrow(d.n, p.n, 1, String) : '')}${tile(keepUnits(A.fmtDur(d.ms)), 'in the gym', showA ? arrow(d.ms, p.ms, 10 * MIN, A.fmtDur) : '')}</div>
-        <div class="stats">${tile(d.sets, d.sets === 1 ? 'set' : 'sets')}${A.repsOn() && d.vol ? tile(A.fmtBig(d.vol), A.unit() + ' lifted') : ''}</div>`;
+        <div class="stats">${tile(d.sets, d.sets === 1 ? 'set' : 'sets')}${A.repsOn() && d.vol ? tile(A.fmtBig(d.vol), A.unit() + ' lifted') : ''}</div>${window.Lifted177 ? window.Lifted177.span(A.repsOn() ? d.vol : 0, d.ms, isNow ? 'So far this week' : 'That week', 'w' + w0, 'lf8Week', w0, plus(w0, 7)) : ''}`;
     }
     if (d.goal > 0 && (d.n || d.done)) {
       const reached = d.done >= d.goal;

@@ -80,9 +80,25 @@ final class PickedPhoto {
                 if (!b.compress(Bitmap.CompressFormat.JPEG, 92, o)) return null;
             }
             b.recycle();
+            copyTime(c.getContentResolver(), u, f);
             return androidx.core.content.FileProvider.getUriForFile(c, c.getPackageName() + ".files", f);
         } catch (Exception | OutOfMemoryError e) {
             return null;
+        }
+    }
+
+    /** 1.77: when the photo was taken is written into the JPEG made from it, so that the page can still read it (a meal photo is
+     *  logged at the time it was taken). Nothing else of the original's EXIF is carried over. */
+    private static void copyTime(ContentResolver cr, Uri from, File to) {
+        try (InputStream in = cr.openInputStream(from)) {
+            if (in == null) return;
+            String[] t = SharedPhoto.takenText(new android.media.ExifInterface(in));
+            if (t[0] == null) return;
+            android.media.ExifInterface x = new android.media.ExifInterface(to.getAbsolutePath());
+            x.setAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL, t[0]);
+            if (t[1] != null) x.setAttribute("OffsetTimeOriginal", t[1]);
+            x.saveAttributes();
+        } catch (Exception | OutOfMemoryError ignored) {
         }
     }
 

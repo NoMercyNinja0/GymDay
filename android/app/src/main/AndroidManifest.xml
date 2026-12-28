@@ -107,6 +107,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="gymday" android:host="days" />
             </intent-filter>
+            <!-- 1.77: "Tell Ravi" (working in): gymday://workin opens the app, which shows the question by itself -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gymday" android:host="workin" />
+            </intent-filter>
             <!-- v1.27: a photo shared from the gallery or another app opens as a meal photo -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />

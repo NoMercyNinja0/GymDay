@@ -2,6 +2,18 @@
 
 How GymDay grew, from the first build on 14 November 2026. What is new in each version is also in the app, under **Settings → About GymDay → What's new**.
 
+## 1.77 (28 Dec 2026): every milestone, and working in made easier
+
+- **1.77.0:** Records lists every exercise you have logged, and each one has its milestones: the weights (or reps) you passed, each with its day, the next one with what is missing, and the ones still to come. Everything on Lifted so far opens: what it weighs, the workout in which you passed it and the exercises that got you there. Working in: whoever is training now stands first in the list, what one of you adds is offered to the other, a message with a link brings a friend straight to the question, a friend on an older version is asked to update, and a name can be put on a workout afterwards. Planks, hangs and carries are typed in seconds. A meal photo is logged for the time it was taken. A break of half an hour or more with nothing ticked can be taken out of the gym time. A saved workout can be done again, or kept as one of your days. For Android; the iPhone code has it too, not released there yet.
+
+## 1.76 (28 Dec 2026): working in, and workouts logged afterwards
+
+- **1.76.0:** working in: when a workout starts, GymDay asks who you're training with. Someone from one of your clubs gets the same workout on their phone, to do with their own weights (the exercises with sets and reps go, never weights), and both workouts say who they were with; either of the two can take a name off. A workout ticked in a minute or two was logged after training: Finish asks how long it really was, in hours and minutes, with your usual time filled in, and the day and the start can be set too. Gym time is one tap to change on a workout's page. Every workout keeps its real-life thing (a small car, two tigers), on its page and in the list in Progress. A body weight or a measurement can be saved for an earlier day. For Android; the iPhone code has it too, not released there yet.
+
+## 1.75 (28 Dec 2026): photos that know your usual foods
+
+- **1.75.0:** GymDay works out on the phone which foods you often have. When something in a meal photo could be one of them, it asks ("Is it your usual jam?") and counts it with that food's own numbers; when it can't tell what something is, it shows a close-up and asks. Check your meal has one line for each food, with its own picture. A correction can fix earlier meals too. New: your food patterns, sets and whole workouts typed as text ("60 x 8, 8, 6"), three things to try in the first week, and one question about how it is going. Reading a meal photo costs less than half of what it did. For Android; the iPhone code has it too, not released there yet.
+
 ## 1.74 (27 Dec 2026): order screenshots
 
 - **1.74.0:** a screenshot of a food delivery order, or a photo of the bill, gets the restaurant's own calories: from GymDay's list for 11 chains, from the web for any other place. No name in the picture? GymDay asks where the order was from. What a place doesn't publish stays an estimate and says so. The screenshot itself is not kept. Sent to the Android testers; not released for the iPhone yet.
