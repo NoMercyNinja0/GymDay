@@ -41370,9 +41370,8 @@ try {
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== each176.js ==== */
 try {
-/* GymDay 1.76 · every workout keeps its real-life thing (each176.js; its styles are in usual175.css). Asked for on 28 Dec 2026:
-   "in each workout, compare with the real life object … if I do a workout today, it should be like I lifted a car … saved in the
-   workouts and progress". Until now what a workout's weight comes to (a small car, two tigers) was said once, after Finish.
+/* GymDay 1.76 · every workout keeps its real-life thing (each176.js; its styles are in usual175.css).
+   Until now what a workout's weight comes to (a small car, two tigers) was said once, after Finish.
    Now it stays with the workout:
    · on its page, under the numbers: the picture, "You lifted a small car", the exact weight and what the thing weighs. A tap opens
      "Lifted so far", where the sources are;
@@ -41413,12 +41412,9 @@ try {
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== workin176.js ==== */
 try {
-/* GymDay 1.76 · working in (workin176.js; its styles are in usual175.css; the server part is v1.24). Asked for on 28 Dec 2026:
-   "always ask before starting, are you working in with somebody? … show the list of people who are in the club … they have an
-   option of taking in your same workouts, but then with their weights, and they can edit it … when a post is done … that person
-   will be tagged … if one workout is done with them, always ask … are you working in with this person".
+/* GymDay 1.76 · working in (workin176.js; its styles are in usual175.css; the server part is v1.24):
    · A new workout asks once, as it opens: "Working in with someone?", with the people of your clubs. Whoever you trained with last
-     is asked about first: "Working in with Raja again?". Not asked: nobody shares a club with you, you are signed out, the sets are
+     is asked about first: "Working in with Ravi again?". Not asked: nobody shares a club with you, you are signed out, the sets are
      ticked already (a workout typed afterwards), or the switch is off (Settings → More features).
    · The person picked is asked on their phone: your workout's name and its exercises with sets and reps, never weights. They start
      the same workout with their own weights (their last ones, as for any workout) and change it as they like, or add its
@@ -41427,7 +41423,7 @@ try {
    · When they say yes, both workouts say "With <name>": on the running workout, on its page, on its post and in the clubs' list,
      for people who share a club with the person named. Either of the two can take a name off, or take it all back.
    An older server has no working in (gd_workin_inbox is missing): nothing of this is shown. window.__workin176 = false: the same.
-   1.77 (server v1.25; on a server without it everything is as in 1.76), asked for on 28 Dec 2026, 2:03 pm:
+   1.77 (server v1.25; on a server without it everything is as in 1.76):
    · the list puts whoever is training now first, has a search box in a big club and "Not here? Invite them";
    · someone whose app is too old to be asked is greyed ("Needs the newer GymDay") and can be told to update: a message from you,
      and a notice in their own GymDay once an update is out for their kind of phone;
@@ -41924,11 +41920,7 @@ try {
 } catch (e) { setTimeout(function () { throw e; }, 0); }
 /* ==== lifted177.js ==== */
 try {
-/* GymDay 1.77 · real-life things you can tap (lifted177.js; its styles are at the end of usual175.css). Asked for on 28 Dec 2026, 2:03 pm:
-   "when you open Insights … you can see lifted so far and then Rhino, Elephant, T-Rex … it shows the past and still to come. There you
-   should let the user click on, for example, T-Rex, and you show the weight of the T-Rex and what you lifted to become the weight of the
-   T-Rex for the past … everything, even past and still to come, you should be able to click on them and analyze." And two ideas he picked:
-   16 (your shelf) and 17 (a thing for the week and the month, gym time too).
+/* GymDay 1.77 · real-life things you can tap (lifted177.js; its styles are at the end of usual175.css):
    · Lifted so far: every thing is a button. One that is passed says when it was passed, in which workout, how long that took and which
      exercises the weight came from; the next one and the ones still to come say how far it is and about how long at the pace of the
      last four weeks. Each has its weight and its source.
@@ -42072,9 +42064,7 @@ try {
 /* ==== records177.js ==== */
 try {
 /* GymDay 1.77 · Records: every exercise with a weight, and a ladder of round numbers for each (records177.js; its styles are at the
-   end of usual175.css). Asked for on 28 Dec 2026, 2:05 pm: "in the records page, I want you to show all the exercises which the user
-   has already done and inputted their weights. Right now you're showing only a few of them … I wanted to show for the milestones all
-   of the possible weights." His pick: a ladder for each.
+   end of usual175.css):
    · Records lists every exercise that has a weight logged (it stopped at ten, and the milestones were only the five main lifts). A row
      says the heaviest weight, the day it was first lifted, and how far the next milestone is. The main lifts stand first.
    · A tap opens that exercise's milestones: the round numbers it has passed, each with the day it was first lifted and the workout (a
