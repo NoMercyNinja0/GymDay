@@ -236,8 +236,17 @@
 
   // ============================================================ 65: the next milestone on the main lifts
   // The main lifts: the 5 done most in the last 12 weeks (in at least 3 workouts). For a weight, the next round number above
-  // the heaviest set (every 5 kg up to 40 kg, then every 10; every 10 lb up to 100, then every 25); for a bodyweight move,
+  // the heaviest set (Mile178, 1.78: up to 1 tonne, in steps that widen with the weight); for a bodyweight move,
   // the next 5 reps in one set. The pace is the slope of the heaviest set of each workout over the last 12 weeks.
+  // 1.78 (idea 21): the round numbers go up to 1 tonne. [up to, every]: 5 kg up to 40, 10 up to 200, 25 up to 500, 50 up to 1,000 kg.
+  // step(v): the step above v, 0 at the top; next(v): the first round number above v, 0 when there is none
+  const STEPS = { kg: [[40, 5], [200, 10], [500, 25], [1000, 50]], lb: [[100, 10], [450, 25], [1100, 50], [2200, 100]] };
+  const Mile178 = window.Mile178 = {
+    bands: lb => STEPS[lb ? 'lb' : 'kg'], top: lb => (lb ? 2200 : 1000),
+    step: (v, lb) => { const b = STEPS[lb ? 'lb' : 'kg'].find(x => v < x[0] - 1e-9); return b ? b[1] : 0; },
+    next: (v, lb) => { const s = Mile178.step(v, lb); return s ? Math.floor(v / s + 1e-9) * s + s : 0; },
+    say: lb => (lb ? 'every 10 lb up to 100, every 25 up to 450, every 50 up to 1,100, then every 100 up to 2,200 lb (about 1 tonne)' : 'every 5 kg up to 40, every 10 up to 200, every 25 up to 500, then every 50 up to 1,000 kg (1 tonne)')
+  };
   function mainLifts() {
     const cut = Date.now() - 12 * WEEK, n = {};
     D.sessions.filter(s => s.start > cut).forEach(s => s.items.forEach(it => { if (!it.skipped && it.sets.some(x => x.done && x.kind !== 'w')) n[it.ex] = (n[it.ex] || 0) + 1; }));
@@ -255,7 +264,8 @@
   function mileOf(ex) {
     const all = tops(ex, 0); if (!all.length) return null;
     const best = Math.max(...all.map(p => p[1])), reps = ex.track === 'bw', kg = A.unit() !== 'lb';
-    const step = reps ? 5 : kg ? (best < 40 ? 5 : 10) : (best < 100 ? 10 : 25), next = Math.floor(best / step + 1e-9) * step + step, prev = next - step;
+    const step = reps ? 5 : Mile178.step(best, !kg); if (!step) return null;          // 1 tonne: there is no next one
+    const next = Math.floor(best / step + 1e-9) * step + step, prev = next - step;
     // pace: least squares over the last 12 weeks, in units a week
     const pts = tops(ex, Date.now() - 12 * WEEK); let weeks = 0;
     if (pts.length >= 3) {

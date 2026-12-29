@@ -76,13 +76,13 @@ public class RingWidget extends AppWidgetProvider {
         Face.Day t = new Face.Day(c, now);
         int mode = WStyle.mode(c);
         RemoteViews v = new RemoteViews(c.getPackageName(), WStyle.pick(mode, R.layout.wg_ring, R.layout.wg_ring_l, R.layout.wg_ring_d));
-        v.setOnClickPendingIntent(R.id.r_root, PendingIntent.getActivity(c, 61, new Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        v.setOnClickPendingIntent(R.id.r_root, PendingIntent.getActivity(c, 61, new Intent(c, Home.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         k.two(v, mode, R.id.r_pic, R.id.r_picd, "w", d -> Look.weekRing(c, d, 116, t.on, t.mon0, String.valueOf(t.n), t.goal > 0 ? "/" + t.goal : "", "this week", Look.reach(t.n, t.goal)));
         // after today's workout: what is next, not "today" again
         String next = t.nextWords(), foot = t.w.optJSONObject("w") == null && (t.done || t.on[t.mon0]) ? next.isEmpty() ? "Done today" : next : foot(t.w, t.sun0);
         v.setTextViewText(R.id.r_foot, foot);
         v.setViewVisibility(R.id.r_foot, look == SMALL ? View.GONE : View.VISIBLE);
         v.setContentDescription(R.id.r_ring, WeekWidget.weekSaid(t) + ". " + foot);
-        return v;
+        return Tint.dress(c, v, mode, R.id.r_root);
     }
 }

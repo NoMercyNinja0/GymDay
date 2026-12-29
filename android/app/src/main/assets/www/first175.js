@@ -61,20 +61,41 @@
   { const a0 = A.afterRender; A.afterRender = name => { if (a0) a0(name); if (name !== 'days' && fb.st === 'sent') fb.st = ''; }; }
 
   // ---------------------------------------------------------------- the answers, for the person who looks after GymDay
-  let L = null, err = '', more = false, cnt = null, busy = false, at = 0;
-  async function load(next) { if (busy) return; busy = true; try { const r = await C().feedbackList(next && L && L.length ? L[L.length - 1].id : null); L = next && L ? L.concat(r.items || []) : r.items || []; more = !!r.more; cnt = r.n || null; err = ''; } catch (e) { err = (e && e.message) || 'Couldn’t load the answers.'; } busy = false; at = Date.now(); if (A.top().name === 'feedback') A.rerender(); }
+  let L = null, err = '', more = false, cnt = null, busy = false, at = 0, tp = '', mood = 0;
+  // 1.78 (103): sorted by what they are about, on this phone, by the words in them; one answer can be about two things
+  const TOPICS = [['problem', 'A problem', /\b(bugs?|crash\w*|errors?|broken?|breaks?|glitch\w*|issues?|problems?|wrong|missing|lost|fail\w*|won['’]?t|can['’]?t|cannot|(does|did|is)( ?n['’]?t| not)|not (working|opening|loading|saving|showing))\b/i],
+    ['speed', 'Speed and battery', /\b(slow\w*|lag\w*|hang\w*|stuck|fr(ee|o)z\w*|loading|load time|takes? (too |so )?long|fast\w*|quick\w*|smooth\w*|battery|heat\w*|hot)\b/i],
+    ['food', 'Food', /\b(foods?|meals?|calori\w*|kcal|protein|carbs?|diets?|eat\w*|photos?|scan\w*|barcodes?|recipes?|dish\w*|snacks?|breakfast|lunch|dinner|water|nutrition|macros?|idl[iy]s?|dosas?|roti|rice)\b/i],
+    ['workouts', 'Workouts', /\b(workouts?|exercises?|sets?|reps?|weights?|gym|trainer|plans?|routines?|cardio|run\w*|timers?|records?|bench|squats?|deadlifts?|muscles?|programs?|progress)\b/i],
+    ['clubs', 'Clubs', /\b(clubs?|friends?|chats?|comments?|posts?|leaderboards?|challenges?|invit\w*|partners?|work(ing)? in)\b/i],
+    ['look', 'How it looks', /\b(looks?|design\w*|ui|ux|colou?rs?|themes?|dark|light|black|fonts?|text size|icons?|layout|clean|mess\w*|beautiful|ugly|nice|simple|confus\w*|easy|hard to (use|find|read)|find)\b/i],
+    ['voice', 'Voice and Ask', /\b(voice|speak\w*|speech|mic|microphone|listen\w*|hear\w*|ask|assistant)\b/i],
+    ['notif', 'Notifications and widgets', /\b(notif\w*|remind\w*|alerts?|widgets?)\b/i],
+    ['account', 'Account', /\b(sign ?(in|up|out)|log ?(in|out)|passwords?|accounts?|otp|e-?mail|code|sync\w*|backup)\b/i]];
+  const topicsOf = x => { const s = String(x.say || '').trim(); if (!s) return ['none']; const l = TOPICS.filter(t => t[2].test(s)).map(t => t[0]); return l.length ? l : ['other']; }, NAME = Object.assign(Object.fromEntries(TOPICS.map(t => [t[0], t[1]])), { other: 'Something else', none: 'No words' });
+  async function load(next) {
+    if (busy) return; busy = true; const show = () => { if (A.top().name === 'feedback') A.rerender(); };
+    try { const r = await C().feedbackList(next && L && L.length ? L[L.length - 1].id : null); L = next && L ? L.concat(r.items || []) : r.items || []; more = !!r.more; cnt = r.n || null; err = ''; show(); for (let i = 0; more && L.length < 300 && i < 10; i++) { const q = await C().feedbackList(L[L.length - 1].id); if (!(q.items || []).length) { more = false; break; } L = L.concat(q.items); more = !!q.more; } }          // (up to 300, so that the counts mean something)
+    catch (e) { if (!L || !L.length) err = (e && e.message) || 'Couldn’t load the answers.'; } busy = false; at = Date.now(); show();
+  }
+  const answer = x => { const t = +new Date(x.at), tl = topicsOf(x).filter(k => k !== 'none' && k !== 'other' && k !== tp); return `<div class="fb5-a">${face(x.face, 26)}<div class="grow"><b>${FACE[x.face] ? FACE[x.face][0] : ''}</b>${x.say ? `<p>${esc(x.say)}</p>` : ''}<span class="fb5-n">${A.fmtDate(t)}, ${A.fmtClock(t)}${x.app ? ' · ' + esc(x.app) : ''}${x.os ? ' · ' + ({ android: 'Android', iphone: 'iPhone', web: 'website' }[x.os] || '') : ''}${tl.length ? ' · ' + tl.map(k => NAME[k]).join(', ') : ''}</span></div></div>`; };
   VIEWS.feedback = {
     refresh() { load(); },
     html() {
       let h = '<div class="top"><button type="button" class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>Feedback</h1><div class="sub">What people said about GymDay, newest first</div></div></div>';
       if (err) return h + `<div class="card"><p class="small">${esc(err)}</p><button class="btn sm mt12" data-act="fbAgain">Try again</button></div>`; if (!L) return h + `<div class="card">${A.skel(3)}</div>`;
-      if (cnt) h += `<div class="card fb5-c">${[[3, cnt.good], [2, cnt.okay], [1, cnt.bad]].map(([v, n]) => `<div>${face(v, 26)}<b>${n || 0}</b><span>${FACE[v][0]}</span></div>`).join('')}</div>`; if (!L.length) return h + '<div class="card"><p class="small muted">No answers yet. GymDay asks after a few days of use.</p></div>';
-      return h + `<div class="card fb5-l">${L.map(x => { const t = +new Date(x.at); return `<div class="fb5-a">${face(x.face, 26)}<div class="grow"><b>${FACE[x.face] ? FACE[x.face][0] : ''}</b>${x.say ? `<p>${esc(x.say)}</p>` : ''}<span class="fb5-n">${A.fmtDate(t)}, ${A.fmtClock(t)}${x.app ? ' · ' + esc(x.app) : ''}${x.os ? ' · ' + ({ android: 'Android', iphone: 'iPhone', web: 'website' }[x.os] || '') : ''}</span></div></div>`; }).join('')}</div>${more ? '<button class="btn block mt8" data-act="fbMore">Show more</button>' : ''}`;
+      if (cnt) h += `<div class="card fb5-c" role="group" aria-label="Show only">${[[3, cnt.good], [2, cnt.okay], [1, cnt.bad]].map(([v, n]) => `<button type="button" class="${mood === v ? 'on' : ''}" data-act="fbMood" data-v="${v}" aria-pressed="${mood === v}">${face(v, 26)}<b>${n || 0}</b><span>${FACE[v][0]}</span></button>`).join('')}</div>`; if (!L.length) return h + '<div class="card"><p class="small muted">No answers yet. GymDay asks after a few days of use.</p></div>';
+      const by = {}, M0 = L.filter(x => !mood || x.face === mood); M0.forEach(x => topicsOf(x).forEach(k => { by[k] = (by[k] || 0) + 1; })); const keys = TOPICS.map(t => t[0]).filter(k => by[k]).sort((a, b) => by[b] - by[a]).concat(['other', 'none'].filter(k => by[k])); if (tp && !by[tp]) tp = '';
+      if (keys.length > 1) h += `<div class="fb8-t" role="group" aria-label="What it is about"><button type="button" class="chip${tp ? '' : ' on'}" data-act="fbTopic" data-v="" aria-pressed="${!tp}">All ${M0.length}</button>${keys.map(k => `<button type="button" class="chip${tp === k ? ' on' : ''}" data-act="fbTopic" data-v="${k}" aria-pressed="${tp === k}">${NAME[k]} ${by[k]}</button>`).join('')}</div>`;
+      const l = M0.filter(x => !tp || topicsOf(x).includes(tp)); if (tp && !mood && l.length > 2) { const n = v => l.filter(x => x.face === v).length; h += `<p class="small muted fb8-s">${NAME[tp]}: ${n(3)} good, ${n(2)} okay, ${n(1)} not good</p>`; }
+      return h + (l.length ? `<div class="card fb5-l">${l.map(answer).join('')}</div>` : '<div class="card"><p class="small muted">None of these.</p></div>') + (more && !tp && !mood ? '<button class="btn block mt8" data-act="fbMore">Show more</button>' : '');
     },
-    mount() { if (!L && !err && !busy) load(); else if (L && Date.now() - at > 6e4 && L.length <= 30) load(); }
+    mount() { if (!L && !err && !busy) load(); else if (L && Date.now() - at > 6e4 && L.length <= 30) load(); },
+    leave() { tp = ''; mood = 0; }
   };
+  ACT.fbTopic = el => { tp = el.dataset.v || ''; A.rerender(); const b = document.querySelector(`.fb8-t [data-v="${tp}"]`); if (b) b.focus({ preventScroll: true }); }; ACT.fbMood = el => { mood = mood === +el.dataset.v ? 0 : +el.dataset.v; A.rerender(); const b = document.querySelector(`.fb5-c [data-v="${el.dataset.v}"]`); if (b) b.focus({ preventScroll: true }); };
   ACT.fbOpen = () => A.go('feedback'); ACT.fbAgain = () => { err = ''; L = null; A.rerender(); }; ACT.fbMore = () => load(true);
 
-  window.First175 = { on, card: news => tryCard() || (news ? '' : askCard()),          // not beside the line about what is new
+  window.First175 = { topicsOf, on, card: news => tryCard() || (news ? '' : askCard()),          // not beside the line about what is new
      steps, asking, used, since, reset: () => { fb = { v: 0, say: '', st: '' }; off = false; L = null; err = ''; at = 0; mk = ''; } };
 })();

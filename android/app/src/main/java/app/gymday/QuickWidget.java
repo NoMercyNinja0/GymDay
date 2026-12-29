@@ -47,7 +47,7 @@ public class QuickWidget extends AppWidgetProvider {
     }
 
     private static PendingIntent go(Context c, String to, int req) {
-        Intent i = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_GO).putExtra("to", to);
+        Intent i = new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", to);
         return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -55,7 +55,7 @@ public class QuickWidget extends AppWidgetProvider {
         boolean training = WeekWidget.data(c).optJSONObject("w") != null;
         int mode = WStyle.mode(c);
         RemoteViews v = new RemoteViews(c.getPackageName(), WStyle.pick(mode, R.layout.wg_quick, R.layout.wg_quick_l, R.layout.wg_quick_d));
-        Intent start = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", "today").putExtra("tok", MainActivity.widgetToken(c));
+        Intent start = new Intent(c, Home.class).setAction(MainActivity.ACTION_START).putExtra("day", "today").putExtra("tok", MainActivity.widgetToken(c));
         PendingIntent[] to = {PendingIntent.getActivity(c, 63, start, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE), go(c, "food", 64), go(c, "mealphoto", 65), go(c, "weight", 66)};
         int[] ids = {R.id.q_start, R.id.q_food, R.id.q_photo, R.id.q_weight}, words = {R.id.q_startt, R.id.q_foodt, R.id.q_photot, R.id.q_weightt};
         String[] say = {training ? "Open the workout in progress" : "Start today's workout", "Add food", "Meal photo", "Log body weight"};
@@ -65,6 +65,6 @@ public class QuickWidget extends AppWidgetProvider {
             v.setViewVisibility(words[i], low ? View.GONE : View.VISIBLE);
         }
         v.setTextViewText(R.id.q_startt, training ? "Open" : "Start");
-        return v;
+        return Tint.dress(c, v, mode, R.id.q_root);
     }
 }

@@ -81,12 +81,12 @@
     const done = today.length ? (sched && d ? today.find(s => String(s.dayId) === String(d.id)) : today[0]) : null;
     const change = D.days.length > 1 ? link('nextPickOpen', 'Change day', { id: 'nextChange', label: 'Change the next workout' }) : '';
     if (done) {          // after today's workout: what was done, and what is next time (no second Start the same day)
-      return hero(`<span class="n-ok">${ic('check', 16, 2.6)}</span>Done today`, nm(done.dayName || 'Workout'), [`${esc(A.fmtDur(S.gymMs ? S.gymMs(done) : done.end - done.start))} · ${plural(workSets(done), 'set')}`, sched ? tmLine : d ? `Next time: ${nm(d.name)}` : ''], figs((done.items || []).filter(i => !i.skipped), 'The muscles you trained today'), '',
+      return hero(`<span class="n-ok">${ic('check', 16, 2.6)}</span>Done today`, (window.Fun178 ? window.Fun178.dot(done.dayId, 'sp') : '') + nm(done.dayName || 'Workout'), [`${esc(A.fmtDur(S.gymMs ? S.gymMs(done) : done.end - done.start))} · ${window.Cardio178 ? window.Cardio178.did(done, S.work) : plural(workSets(done), 'set')}`, sched ? tmLine : d ? `Next time: ${nm(d.name)}` : ''], figs((done.items || []).filter(i => !i.skipped), 'The muscles you trained today'), '',
         link('openSession', 'See the workout', { data: ` data-id="${esc(done.id)}"` }) + (sched ? '' : change), 'n-did');
     }
     if (!d) return hero('Your plan today', 'Rest day', [tmLine], '', '', D.days.length ? link('nextPickOpen', 'Train anyway', { id: 'nextChange' }) : '', 'n-did');          // a weekly plan with nothing for today
     const stt = S.dayStats(d.id), mins = aboutMin(d), g = groupsOf(d.items);
-    return hero(sched ? 'Your plan today' : 'Today’s workout', nm(d.name), [`${plural(d.items.length, 'exercise')}${mins ? ` · ${mins}\u00a0min` : ''}`, stt.count ? `Last done ${esc(A.fmtDate(stt.last))}` : 'Not done yet', tmLine],
+    return hero(sched ? 'Your plan today' : 'Today’s workout', (window.Fun178 ? window.Fun178.dot(d, 'sp') : '') + nm(d.name), [`${plural(d.items.length, 'exercise')}${mins ? ` · ${mins}\u00a0min` : ''}`, stt.count ? `Last done ${esc(A.fmtDate(stt.last))}` : 'Not done yet', tmLine],
       figs(d.items, g.length ? `Trains ${listOf(g).toLowerCase()}` : 'The muscles this workout trains'),
       d.items.length ? `<button type="button" class="btn primary n-main" data-act="startNext" data-id="${esc(d.id)}" aria-label="Start workout: ${esc(d.name)}">${PLAY}<span>Start workout</span></button>` : `<button type="button" class="btn primary n-main" data-act="openDay" data-id="${esc(d.id)}">${ic('plus', 22, 2.2)}<span>Add exercises</span></button>`,
       change + link('openDay', 'Edit this day', { data: ` data-id="${esc(d.id)}"` }));
@@ -182,11 +182,15 @@
     const news = G && G.newsBanner ? G.newsBanner() : ''; h += news;
     h += window.ShareDays ? window.ShareDays.card() : '';
     h += window.WorkIn176 ? window.WorkIn176.card() : '';          // 1.76
+    h += window.Dayline178 ? window.Dayline178.card() : '';          // 1.78 (97): yesterday in one sentence, on the day's first opening
     h += U && U.card ? U.card() : '';
     // 1.75: one suggestion at a time: three things to try in the first week, later how it is so far; else a trainer
-    const of = window.Trainer171 ? window.Trainer171.offer() : '', fw = window.First175 && !/trBegin/.test(of) ? window.First175.card(!!news) : ''; if (!fw) h += of;
+    // 1.78: before all of them, what is still open of the first questions (setup178.js)
+    const su = (window.Setup178 && window.Setup178.card()) || (window.Better178 && window.Better178.card()) || '', of = su || !window.Trainer171 ? '' : window.Trainer171.offer(), fw = su || (window.First175 && !/trBegin/.test(of) ? window.First175.card(!!news) : ''), qu = su || fw || !window.FunPlay178 ? '' : window.FunPlay178.questCard(); if (!fw && !qu) h += of;          // 1.78 (73): in Fun mode the day's quest comes before the trainer's offer
+    if (su) h += su;
     if (gym && !D.days.length && !D.active) h += noDays();
-    h += fw;
+    if (!su) h += fw || qu;
+    if (!su && !fw && !qu && !of && window.Bring178) h += window.Bring178.card();          // 1.78: workouts from the phone's health app
     const wk = !foodOn() && gym ? weekCard() : '', cards = [];
     const T7 = window.Trainer171;          // 1.71: with a trainer, its words stand on today's workout
     if (gym && (D.days.length || D.active)) cards.push({ k: 'next', h: (T7 && T7.hero(workoutCard)) || workoutCard() });
@@ -209,7 +213,7 @@
   ACT.nWkTab = el => { const v = el.dataset.v === 'lib' ? 'lib' : 'days'; st().wkTab = v; S.save(true); A.setRoot(v === 'lib' ? 'library' : 'workouts'); };
   function dayRow(d, next) {
     const stt = S.dayStats(d.id), g = groupsOf(d.items), on = !!next && String(next.id) === String(d.id);
-    return `<div class="card tap n-day${on ? ' next' : ''}" data-act="openDay" data-id="${esc(d.id)}"><div class="grow"><div class="n-dayt"><span>${esc(d.name)}</span>${on ? '<span class="n-tag">Next</span>' : ''}</div><div class="n-m">${plural(d.items.length, 'exercise')} · ${stt.count ? `last ${esc(A.fmtDate(stt.last)).replace(/^Yesterday/, 'yesterday').replace(/^Today/, 'today')}` : 'not done yet'}</div>${g.length ? `<div class="n-dayg">${g.map(esc).join(' · ')}</div>` : ''}</div>
+    return `<div class="card tap n-day${on ? ' next' : ''}" data-act="openDay" data-id="${esc(d.id)}"><div class="grow"><div class="n-dayt"><span>${window.Fun178 ? window.Fun178.dot(d, 'sp') : ''}${esc(d.name)}</span>${on ? '<span class="n-tag">Next</span>' : ''}</div><div class="n-m">${plural(d.items.length, 'exercise')} · ${stt.count ? `last ${esc(A.fmtDate(stt.last)).replace(/^Yesterday/, 'yesterday').replace(/^Today/, 'today')}` : 'not done yet'}</div>${g.length ? `<div class="n-dayg">${g.map(esc).join(' · ')}</div>` : ''}</div>
       ${d.items.length ? `<button type="button" class="n-go${on ? ' on' : ''}" data-act="${d.prog === 'me' && window.Trainer171 && window.Trainer171.hired() ? 'trStart' : 'startDay'}" data-id="${esc(d.id)}" aria-label="Start ${esc(d.name)}">${ic('play', 24, 1.6)}</button>` : ''}</div>`;
   }
   VIEWS.workouts = {

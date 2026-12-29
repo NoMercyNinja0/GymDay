@@ -46,7 +46,7 @@
   feat('reveal', () => {
     function ink(go, x, y, rad, light) {
       const d = document.createElement('div'); d.className = 'ink162'; d.setAttribute('aria-hidden', 'true');
-      d.style.cssText = `left:${x - rad}px;top:${y - rad}px;width:${rad * 2}px;height:${rad * 2}px;background:${light ? '#F2F6FC' : '#05080F'}`;
+      d.style.cssText = `left:${x - rad}px;top:${y - rad}px;width:${rad * 2}px;height:${rad * 2}px;background:${light ? K178('#F2F6FC') : window.Look && window.Look.canBlack && window.Look.canBlack() && S.meta.black !== false ? '#000' : K178('#05080F')}`;
       document.body.appendChild(d);
       const a = d.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'forwards' });
       let done = false; const next = () => { if (done) return; done = true; go(); d.style.transition = 'opacity .24s'; d.style.opacity = '0'; setTimeout(() => d.remove(), 300); };
@@ -427,19 +427,22 @@
       list.forEach(c => { c.style.transition = 'transform .46s cubic-bezier(.34, 1.56, .64, 1)'; c.style.transform = ''; });
       setTimeout(() => { list.forEach(c => { if (spring === list) { c.style.transition = ''; c.style.transform = ''; } }); if (spring === list) spring = []; }, 560);
     }
+    // 1.78 (115): something on the page is being carried (a day of the week, an exercise, a card, a favourite): the page itself holds still
+    const carried = () => document.body.classList.contains('kc-dragging') || document.body.classList.contains('sx-dragging') || !!document.body.dataset.hold || !!document.querySelector('.ws-dragging, .day-row.dragging, .ar-lift, .fv-lift');
+    let gEl = null; const unhear = () => { if (gEl) { gEl.removeEventListener('touchend', end); gEl.removeEventListener('touchcancel', end); gEl = null; } };          // (the end of a touch whose element was drawn away meanwhile only reaches that element: the page stayed shifted)
     function reset() { spring.forEach(c => { c.style.transition = ''; c.style.transform = ''; }); spring = []; }
     document.addEventListener('touchstart', e => {
-      if (g && g.px) back(g.t); g = null;
+      if (g && g.px) back(g.t); g = null; unhear();
       if (calm() || e.touches.length !== 1) return;
       const t = e.target; if (!t.closest || t.closest(NO)) return;
-      if (document.body.classList.contains('kc-dragging') || document.body.classList.contains('sx-dragging') || document.body.dataset.hold) return;
+      if (carried()) return;
       const panel = sheetPanel(); if (panel && !panel.contains(t)) return;
-      reset(); g = { panel, y0: e.touches[0].clientY, x0: e.touches[0].clientX, ref: e.touches[0].clientY, mode: 0, px: 0, t: null, dead: false };
+      reset(); g = { panel, y0: e.touches[0].clientY, x0: e.touches[0].clientX, ref: e.touches[0].clientY, mode: 0, px: 0, t: null, dead: false }; gEl = t; gEl.addEventListener('touchend', end); gEl.addEventListener('touchcancel', end);
     }, { passive: true });
     document.addEventListener('touchmove', e => {
       if (!g || g.dead) return;
       if (window.Motion && window.Motion.dragging && window.Motion.dragging()) { g.dead = true; return; }          // 1.71.2: the finger is moving a menu: nothing to measure or stretch
-      if (e.touches.length !== 1) { if (g.px) back(g.t); g.dead = true; return; }
+      if (e.touches.length !== 1 || carried()) { if (g.px) back(g.t); g.px = 0; g.dead = true; return; }
       const y = e.touches[0].clientY, dy = y - g.y0, dx = e.touches[0].clientX - g.x0;
       if (!g.mode) { if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return; if (Math.abs(dx) > Math.abs(dy)) { g.dead = true; return; } g.mode = 1; }
       const sc = g.panel ? { pos: g.panel.scrollTop, max: g.panel.scrollHeight - g.panel.clientHeight } : { pos: window.scrollY, max: document.documentElement.scrollHeight - innerHeight };
@@ -452,7 +455,7 @@
       if (atTop && (g.panel || canRefresh())) { return; }          // a pull down at the top refreshes a page, and drags a sheet closed
       band((atBottom ? -1 : 1) * rub(over));
     }, { passive: true });
-    const end = () => { const k = g; g = null; if (k && k.px) back(k.t); };
+    function end() { unhear(); const k = g; g = null; if (k && k.px) back(k.t); }
     document.addEventListener('touchend', end); document.addEventListener('touchcancel', end);
   });
 

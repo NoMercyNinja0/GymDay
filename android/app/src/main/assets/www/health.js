@@ -71,7 +71,7 @@
       <button class="btn primary block mt12" data-act="hcOn">Connect</button>
       ${st.asked && !st.granted ? `<button class="btn ghost block mt8" data-act="hcOpen">Allow it in Health Connect instead</button>` : ''}${autoRow(st)}${writeRow(st)}</div>`;
   }
-  const autoRow = st => (window.HealthAuto && window.HealthAuto.row ? window.HealthAuto.row(st) : '');      // 1.24: automatic from the watch
+  const autoRow = st => (window.Bring178 ? window.Bring178.row({ plain: 1 }).replace('class="row', 'style="padding:6px 0;border-top:1px solid var(--line)" class="row mt12') : '') + (window.HealthAuto && window.HealthAuto.row ? window.HealthAuto.row(st) : '');      // 1.24: automatic from the watch
   function turnedOn() {
     D.settings.health = true; S.save(true); toast('Connected to Health Connect');
     D.sessions.filter(s => !s.hc && Date.now() - (s.end || s.start) < 3 * 86400000).slice(0, 5).forEach(s => attach(s.id));   // the last few days too
@@ -105,15 +105,16 @@
     const start = s.start, end = Math.max(s.end || 0, start + Math.max(60000, S.gymMs(s)));
     if (!(start > 0) || S.gymMs(s) < 60000) return null;
     const parts = [];
-    let sets = 0;
+    let sets = 0, cd = 0;
     for (const it of (s.items || [])) {
       if (it.skipped) continue;
       const n = (it.sets || []).filter(x => S.work(x)).length, ex = S.getEx(it.ex); if (!n || !ex) continue;
+      const C8 = window.Cardio178; if (C8 && C8.isCd(it)) { cd++; parts.push(`${ex.name} ${C8.sum(it.sets.filter(x => x.done), ex).replace(/\u00a0/g, ' ')}`); continue; }          // 1.78: a run, with how far
       sets += n; parts.push(`${ex.name} (${n})`);
     }
-    if (!sets) return null;
-    const notes = `${parts.length} exercise${parts.length === 1 ? '' : 's'}, ${sets} set${sets === 1 ? '' : 's'}: ${parts.join(', ')}. Logged with GymDay.`;
-    return { id: s.id, start, end, title: s.dayName || 'Workout', notes };
+    if (!sets && !cd) return null;
+    const notes = `${parts.length} exercise${parts.length === 1 ? '' : 's'}${sets ? `, ${sets} set${sets === 1 ? '' : 's'}` : ''}: ${parts.join(', ')}. Logged with GymDay.`;
+    return Object.assign({ id: s.id, start, end, title: s.dayName || 'Workout', notes }, cd && !sets && window.Cardio178.typeFor ? { type: window.Cardio178.typeFor(s) } : {});          // 1.78: a run goes there as a run, not as strength training
   }
   let pushing = false, pushT = 0;
   async function push() {
@@ -192,8 +193,21 @@
     try { N.hcWeight(key); } catch (e) { delete waiting[key]; toast('Could not read from Health Connect'); }
   }
   ACT.hcWeight = () => { toast('Asking Health Connect…'); pullWeight(); };
-  window.onHealthWeightPerm = ok => { if (ok) pullWeight(); else toast('Not allowed. GymDay needs "Weight" switched on in Health Connect.'); };
+  // 1.78 (52): the newest weight the phone has (and on an iPhone the height), to fill in the first questions: nothing is saved here.
+  // → { kg, t, cm } (what is there), or { none: true }, or { no: true } when the person didn't allow it, or { err: true }
+  const canBody = () => !!(N && (N.hcBody || N.hcWeight) && status().available); let bodyAsk = null;
+  function bodyNow(asked) {
+    return new Promise(res => {
+      const key = 'n' + S.uid(), end = v => { if (!waiting[key]) return; delete waiting[key]; res(v); };
+      waiting[key] = r => {
+        if (r.need) { if (asked) { res({ no: true }); return; } bodyAsk = ok => { bodyAsk = null; if (ok) bodyNow(true).then(res); else res({ no: true }); }; try { if (N.hcBody && N.hcBodyAsk) N.hcBodyAsk(); else N.hcWeightAsk(); } catch (e) { bodyAsk = null; res({ err: true }); } return; }
+        if (!r.ok) { res({ err: true }); return; } const w = (r.items || []).filter(x => x && x.kg > 20 && x.kg < 400).sort((a, b) => b.t - a.t)[0], cm = r.cm >= 90 && r.cm <= 250 ? Math.round(r.cm) : 0; res(w || cm ? { kg: w ? w.kg : 0, t: w ? w.t : 0, cm } : { none: true });
+      };
+      setTimeout(() => end({ err: true }), 15000); try { if (N.hcBody) N.hcBody(key); else N.hcWeight(key); } catch (e) { end({ err: true }); }
+    });
+  }
+  window.onHealthWeightPerm = ok => { if (bodyAsk) { bodyAsk(ok); return; } if (ok) pullWeight(); else toast('Not allowed. GymDay needs "Weight" switched on in Health Connect.'); };
 
   if (writeOn()) setTimeout(push, 4000);
-  window.Health = { attach, opened, detailHtml, settingsCard, weightButton, entryOf, push, writeOn, native: () => N, status, ask, on, turnedOn };
+  window.Health = { canBody, bodyNow, attach, opened, detailHtml, settingsCard, weightButton, entryOf, push, writeOn, native: () => N, status, ask, on, turnedOn };
 })();

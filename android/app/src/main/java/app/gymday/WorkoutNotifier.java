@@ -46,7 +46,7 @@ final class WorkoutNotifier {
     }
 
     private static PendingIntent open(Context c) {
-        Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent i = new Intent(c, Home.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -130,7 +130,7 @@ final class WorkoutNotifier {
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory("workout")
-                .setColor(colorized ? 0xFF0E1726 : 0xFF3D9BFF)       // tinted: the app's dark navy as the card's background
+                .setColor(Tint.of(colorized ? 0xFF0E1726 : 0xFF3D9BFF))       // tinted: the app's dark navy as the card's background
                 .setContentIntent(open(c));
         if (colorized) b.setColorized(true);
         // 1.63: the page's line with the next set and its weight ("sub") goes on the sub text, which is the
@@ -251,7 +251,7 @@ final class WorkoutNotifier {
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
-                .setColor(0xFF3D9BFF)
+                .setColor(Tint.of(0xFF3D9BFF))
                 .setAutoCancel(true)
                 .setContentIntent(open(c))
                 .build();
@@ -270,7 +270,7 @@ final class WorkoutNotifier {
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
-                .setColor(0xFF3D9BFF)
+                .setColor(Tint.of(0xFF3D9BFF))
                 .setAutoCancel(true)
                 .setContentIntent(open(c));
         try {
@@ -292,7 +292,7 @@ final class WorkoutNotifier {
         String text = "Time for the gym. Tap to open GymDay.";
         Notification.Builder b = new Notification.Builder(c, CH_REMIND)
                 .setSmallIcon(R.drawable.ic_stat_gym)
-                .setColor(0xFF3D9BFF)
+                .setColor(Tint.of(0xFF3D9BFF))
                 .setContentTitle(name + " today")
                 .setContentText(text)
                 .setAutoCancel(true)
@@ -303,7 +303,7 @@ final class WorkoutNotifier {
             if (due != null && due[0].equals(name)) {
                 JSONObject days = t.x.optJSONObject("days"), one = days == null ? null : days.optJSONObject(due[1]);
                 int n = one == null ? 0 : one.optInt("n", 0), m = one == null ? 0 : one.optInt("m", 0);
-                Intent go = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", due[1]).putExtra("tok", MainActivity.widgetToken(c)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                Intent go = new Intent(c, Home.class).setAction(MainActivity.ACTION_START).putExtra("day", due[1]).putExtra("tok", MainActivity.widgetToken(c)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 b.addAction(Notes.action(c, "Start", PendingIntent.getActivity(c, 81, go, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)));
                 java.util.List<String[]> l = new java.util.ArrayList<>();
                 if (n > 0) l.add(new String[]{String.valueOf(n), n == 1 ? "exercise" : "exercises"});

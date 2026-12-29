@@ -45,7 +45,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>GymDay uses the camera for meal photos, packet labels, barcodes, your exercise setup photos and the photos you post to your clubs.</string>
+	<string>GymDay uses the camera for meal photos, packet labels, barcodes, the weight on a plate or a machine, your exercise setup photos and the photos you post to your clubs.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>GymDay lets you pick meal photos, labels, screenshots and photos to post to your clubs from your photos.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
@@ -55,7 +55,7 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>GymDay uses the iPhone’s speech recognition for Hindi and Tamil, or when you choose it instead of GymDay’s voice model.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>GymDay reads your heart rate, heart rate variability, blood oxygen, breathing rate, sleep, steps, calories, body weight and workouts from Apple Health, to show them with your workouts, your nights and your readiness. Only when you turn this on.</string>
+	<string>GymDay reads your heart rate, heart rate variability, blood oxygen, breathing rate, sleep, steps, calories, distances, height, body weight and workouts from Apple Health, to show them with your workouts, your nights and your readiness, and to work out your daily numbers. Only when you turn this on.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>GymDay can save each finished workout to Apple Health, only when you turn this on in Settings.</string>
 	<key>NSFaceIDUsageDescription</key>

@@ -59,7 +59,7 @@ public class FoodWidget extends AppWidgetProvider {
     }
 
     private static PendingIntent go(Context c, String to, int req) {
-        Intent i = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_GO).putExtra("to", to);
+        Intent i = new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", to);
         return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -122,7 +122,7 @@ public class FoodWidget extends AppWidgetProvider {
         v.setViewVisibility(R.id.f_k, low || (added == null && u == null) ? View.GONE : View.VISIBLE);
         if (low) v.setViewPadding(R.id.f_chips, 0, 0, 0, 0);
         else if (added == null && u == null) v.setViewPadding(R.id.f_chips, 0, Math.round(8 * Look.density(c)), 0, 0);
-        return v;
+        return Tint.dress(c, v, mode, R.id.f_root);
     }
 
     private static void chip(RemoteViews v, String words, int icon, PendingIntent tap, String say) {

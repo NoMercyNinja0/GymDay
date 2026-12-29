@@ -32,9 +32,15 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     // MARK: what the page has at once, before its scripts run (window.__GD)
 
     func startState() -> [String: Any] {
-        return ["data": Files.shared.loadData(), "meta": Files.shared.loadMeta(), "pend": pending, "shared": shared, "sharedAt": sharedAt,
+        return ["data": Files.shared.loadData(), "log": Files.shared.loadLog(), "meta": Files.shared.loadMeta(), "pend": pending, "shared": shared, "sharedAt": sharedAt,
                 "hc": health.statusObject(), "notif": notifOK, "font": Self.fontScale(), "voice": Self.voiceOK(), "lock": Self.canLock(),
-                "live": LiveWorkout.state(), "ears": Ears.shared.info(), "h24": Self.is24h(), "wlogs": WLog.waiting()]
+                "live": LiveWorkout.state(), "ears": Ears.shared.info(), "h24": Self.is24h(), "wlogs": WLog.waiting(), "icon": Self.iconNow()]
+    }
+
+    /// 1.78 (81): which of the eight signs is on the Home Screen ("electric" is the usual one).
+    static func iconNow() -> String {
+        guard let n = UIApplication.shared.alternateIconName, n.hasPrefix("AppIcon-") else { return "electric" }
+        return String(n.dropFirst(8))
     }
 
     /// 1.66: hands the page what was logged from a widget or a reminder (it adds each tap once, however often it is told).
@@ -103,7 +109,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 
         switch m {
         // storage
-        case "save": Files.shared.saveData(s(0))
+        case "save": if !Files.shared.saveData(s(0)) { call("onSaveFail") }
+        case "logAppend": if !Files.shared.appendLog(s(0)) { call("onLogFail") }          // 1.78: one line of changes (store.js)
+        case "logClear": Files.shared.clearLog()
         case "metaSave": Files.shared.saveMeta(s(0))
         case "savePhoto": Files.shared.savePhoto(id: s(0), dataUrl: s(1))
         case "deletePhoto": Files.shared.deletePhoto(id: s(0))
@@ -113,12 +121,15 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "hcRequest": health.request(.basic)
         case "hcAutoAsk": health.request(.auto)
         case "hcWeightAsk": health.request(.weight)
+        case "hcBodyAsk": health.request(.body)          // 1.78
         case "hcSessionsAsk": health.request(.workouts)
+        case "hcBringAsk": health.request(.bring)          // 1.78
         case "hcWriteAsk": health.request(.write)
         case "hcOpen": health.open()
         case "hcRead": health.read(key: s(0), from: d(1), to: d(2))
         case "hcDay": health.day(key: s(0), from: d(1), to: d(2))
         case "hcWeight": health.weight(key: s(0))
+        case "hcBody": health.body(key: s(0))
         case "hcSessions": health.sessions(key: s(0), from: d(1), to: d(2))
         case "hcWrite": health.write(key: s(0), json: s(1))
         case "hcRemove": health.remove(key: s(0), idsJson: s(1))
@@ -133,6 +144,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "openSettings": phone.openSettings()
         case "notifTest": Reminders.shared.test()          // 1.73: "Show me one now"
         case "stillAt": Reminders.shared.still(at: d(0))
+        case "tellNow": Reminders.shared.tell(json: s(0))          // 1.78 (118)
+        case "waitReads": Reminders.shared.waitReads(json: s(0))
+        case "pushOn": Push.shared.on(json: s(0))          // 1.78 (18)
+        case "pushOff": Push.shared.off()
         case "remindersSet": Reminders.shared.gym(json: s(0))
         case "suppRemindSet": Reminders.shared.supps(json: s(0))
         case "proteinNudgeSet": Reminders.shared.protein(json: s(0))
@@ -163,8 +178,25 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 LiveWorkout.shared.redraw()
             }
 
+        // 1.78 (81): the colour chosen in Fun mode, for the widgets, the Lock Screen card and the pictures of reminders (Tint.swift)
+        case "funLook":
+            let w = Tint.words((J.parse(s(0)) as? [String: Any]) ?? [:])
+            if (AppGroup.defaults.string(forKey: Tint.key) ?? "") != w {
+                AppGroup.defaults.set(w, forKey: Tint.key)
+                WidgetCenter.shared.reloadAllTimelines()
+                LiveWorkout.shared.redraw()
+            }
+        // 1.78 (81): GymDay's sign on the Home Screen in one of eight colours; iOS says itself that it was changed. nil is the usual one
+        case "appIcon":
+            let name = s(0) == "electric" ? nil : "AppIcon-" + s(0)
+            guard UIApplication.shared.supportsAlternateIcons, UIApplication.shared.alternateIconName != name else { break }
+            UIApplication.shared.setAlternateIconName(name) { [weak self] _ in
+                DispatchQueue.main.async { self?.set("icon", Self.iconNow()); self?.call("__iconIs", Self.iconNow()) }
+            }
+
         // the phone
         case "themeBars": host?.setTheme(light: b(0))
+        case "blackBars": host?.setBlack(b(0))          // 1.78
         case "share": phone.shareText(s(0))
         case "shareFile": phone.shareFile(name: s(0), mime: s(1), text: s(2))
         case "shareImage": phone.shareImage(dataUrl: s(0), text: s(1))
@@ -186,6 +218,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "earsCancel": Ears.shared.cancelDownload()
         case "earsRemove": Ears.shared.remove()
         case "scanBarcode": phone.scanBarcode(key: s(0))
+        case "readText":                                                       // 1.78 (88, 93): the words on a picture; the answer is JSON
+            let id = s(0)
+            TextRead.read(s(1)) { [weak self] json in self?.host?.run("window.onText&&window.onText(\(WebViewController.js(id)),\(json))") }
         default: break
         }
     }

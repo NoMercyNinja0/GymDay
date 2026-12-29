@@ -53,7 +53,8 @@ The food versions (rice by variety, rotis by flour and so on) are worked out by 
 ## Libraries the apps download when they are built
 
 - **Moonshine Voice** (https://github.com/moonshine-ai): speech to text on the phone, with its English Small Streaming model (downloaded in the app only if you choose it). MIT Licence, © Moonshine AI. It uses **ONNX Runtime**, MIT Licence, © Microsoft Corporation.
-- **AndroidX** (Health Connect, CameraX, WebKit), Apache Licence 2.0, and **Google ML Kit** barcode scanning, under the ML Kit terms.
+- **AndroidX** (Health Connect, CameraX, WebKit), Apache Licence 2.0, and **Google ML Kit** barcode scanning and text recognition, under the ML Kit terms.
+- **Firebase Cloud Messaging** (Apache Licence 2.0, © Google) for notifications from clubs. It is started only when the server is set up for them; there is no Firebase Analytics in the app.
 
 ## Videos
 

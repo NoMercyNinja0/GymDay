@@ -143,7 +143,7 @@ public class HealthWriteTest {
         assertEquals(MainActivity.ACTION_GO, l.get(1).action);
         assertEquals("weight", l.get(1).extraValue);
         assertEquals("food", l.get(2).extraValue);
-        for (Sc s : l) assertEquals("app.gymday.MainActivity", s.target);
+        for (Sc s : l) assertEquals("app.gymday.Home", s.target);
         ActivityInfo ai = c.getPackageManager().getActivityInfo(new android.content.ComponentName(c, MainActivity.class), PackageManager.GET_META_DATA);
         assertEquals(R.xml.shortcuts, ai.metaData.getInt("android.app.shortcuts"));
         assertEquals("Start today's workout", c.getString(R.string.sc_start_long));

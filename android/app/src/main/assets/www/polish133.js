@@ -94,9 +94,10 @@
   // sitting over the bottom of the list, it would otherwise take the touch meant for the row under it
   let tbY = 0, tbUp = false;
   function tbCheck() {
-    if (!tb) return;
-    const y = window.scrollY; if (y < tbY - 4) tbUp = true; else if (y > tbY + 4) tbUp = false; tbY = y;
-    const long = document.documentElement.scrollHeight > innerHeight * 2.2, far = y > innerHeight * 1.2;
+    if (tb) window.Fast.after(() => { const y = window.scrollY, far = y > innerHeight * 1.2; return [y, far, far && document.documentElement.scrollHeight > innerHeight * 2.2]; }, tbSet);          // (1.78, 26)
+  }
+  function tbSet([y, far, long]) {
+    if (y < tbY - 4) tbUp = true; else if (y > tbY + 4) tbUp = false; tbY = y;
     const show = long && far && tbUp && !document.body.classList.contains('no-nav') && !document.body.classList.contains('typing') && !document.body.classList.contains('kc-dragging');
     if (tb.hidden === show) tb.hidden = !show;
   }
@@ -127,7 +128,7 @@
   // ---------------------------------------------------------------- (23) the keyboard never hides the box; (28) Save stays in reach
   const vv = window.visualViewport;
   function fit() { if (vv) document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px'); }
-  if (vv) { vv.addEventListener('resize', () => { fit(); keepSeen(); }); fit(); }
+  if (vv) { vv.addEventListener('resize', () => { fit(); keepSeen(); }); window.Fast.soon(fit); }          // (1.78, 26: asking for the height makes the browser lay the page out: after the first picture)
   // a box that brings up the keyboard (a switch or a tick box does not, and scrolling back to one would undo the person's own scrolling)
   const typing = a => a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || (a.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|reset|color|file|hidden|image)$/.test(a.type));
   function keepSeen() {
@@ -167,7 +168,7 @@
     let back = 0; fields(p).forEach(i => { if (d.vals[i.id] != null && d.vals[i.id] !== i.value) { i.value = d.vals[i.id]; back++; i.dispatchEvent(new Event('input', { bubbles: true })); } });
     if (back) { const n = document.createElement('p'); n.className = 'xs draft133'; n.innerHTML = 'What you typed last time is back. <button class="linkish" type="button">Clear it</button>';
       n.querySelector('button').addEventListener('click', () => { fields(p).forEach(i => { if (base[i.id] != null) { i.value = base[i.id]; i.dispatchEvent(new Event('input', { bubbles: true })); } }); delete DR()[sig]; S.saveMeta(); n.remove(); });
-      const h = p.querySelector('h2'); if (h) h.insertAdjacentElement('afterend', n); else p.prepend(n); }
+      const h = p.querySelector('h2'), at = h && (h.closest('.ask-h') || h); if (at) at.insertAdjacentElement('afterend', n); else p.prepend(n); }          // (1.78: under Ask's whole heading, not squeezed into its right corner)
   }
   let dT = 0;
   const keepNow = c => {

@@ -530,6 +530,9 @@
   A.afterRender = name => {
     if (name !== 'days' || M.toured) return;
     M.toured = true; S.saveMeta();
+    // 1.78 (51): somebody new answers the first questions instead (setup178.js; a sign-in or "Use this phone only" opens them, a copy without a server does it here).
+    // Someone who signs in to their account on a new phone was asked all of it again while the log was still on its way: nothing is asked there any more
+    if (window.Setup178) { if (!S.hasData() && !(window.Cloud && window.Cloud.signedIn && window.Cloud.signedIn())) setTimeout(() => { if (A.top().name === 'days' && A.depth() === 1) window.Setup178.begin(); }, 0); return; }
     if (!S.hasData()) setTimeout(() => { if ($('#sheet').classList.contains('hidden') && A.top().name === 'days') ACT.tourOpen(); }, 400);
   };
 
@@ -539,12 +542,12 @@
     const F = (px, w) => `${w || 700} ${px}px Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
     const fit = (text, px, w, max) => { let t = String(text); g.font = F(px, w); while (px > 40 && g.measureText(t).width > max) { px -= 4; g.font = F(px, w); } while (t.length > 4 && g.measureText(t).width > max) t = t.slice(0, -2).trimEnd() + '…'; return t; };
     const box = (x, y, w, h, r, fill) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fillStyle = fill; g.fill(); };
-    const bg = g.createLinearGradient(0, 0, Wd, Hd); bg.addColorStop(0, '#0B111C'); bg.addColorStop(1, '#05080F'); g.fillStyle = bg; g.fillRect(0, 0, Wd, Hd);
-    const top = g.createLinearGradient(0, 0, Wd, 0); top.addColorStop(0, '#3D8BFF'); top.addColorStop(1, '#22E3FF'); g.fillStyle = top; g.fillRect(0, 0, Wd, 16);
+    const bg = g.createLinearGradient(0, 0, Wd, Hd); bg.addColorStop(0, K178('#0B111C')); bg.addColorStop(1, K178('#05080F')); g.fillStyle = bg; g.fillRect(0, 0, Wd, Hd);
+    const top = g.createLinearGradient(0, 0, Wd, 0); top.addColorStop(0, K178('#3D8BFF')); top.addColorStop(1, K178('#22E3FF')); g.fillStyle = top; g.fillRect(0, 0, Wd, 16);
     g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-    g.font = F(56, 800); g.fillStyle = '#FFFFFF'; g.fillText('Gym', 72, 132); const bw = g.measureText('Gym').width; g.fillStyle = '#22E3FF'; g.fillText('Day', 72 + bw, 132);
+    g.font = F(56, 800); g.fillStyle = '#FFFFFF'; g.fillText('Gym', 72, 132); const bw = g.measureText('Gym').width; g.fillStyle = K178('#22E3FF'); g.fillText('Day', 72 + bw, 132);
     g.fillStyle = '#FFFFFF'; g.fillText(fit(s.dayName || 'Workout', 92, 800, Wd - 144), 72, 290);
-    g.fillStyle = '#8C9BB6'; g.font = F(40, 500); g.fillText(`${new Date(s.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · ${A.fmtClock(s.start)}`, 72, 356);
+    g.fillStyle = K178('#8C9BB6'); g.font = F(40, 500); g.fillText(`${new Date(s.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · ${A.fmtClock(s.start)}`, 72, 356);
     // numbers
     let sets = 0, vol = 0; const lines = [];
     for (const it of (s.items || [])) {
@@ -555,19 +558,19 @@
     const tiles = [[A.fmtDur(S.gymMs(s)), 'gym time'], [String(lines.length), lines.length === 1 ? 'exercise' : 'exercises'], [String(sets), sets === 1 ? 'set' : 'sets']];
     if (vol > 0) tiles.push([A.fmtBig(vol) + ' ' + A.unit(), 'lifted']);
     const tw = (Wd - 144 - 24 * (tiles.length - 1)) / tiles.length;
-    tiles.forEach((t, i) => { const x = 72 + i * (tw + 24); box(x, 410, tw, 190, 28, '#121A29'); g.textAlign = 'center'; g.fillStyle = '#FFFFFF'; g.fillText(fit(t[0], 58, 800, tw - 28), x + tw / 2, 508); g.fillStyle = '#8C9BB6'; g.font = F(32, 500); g.fillText(t[1], x + tw / 2, 560); });
+    tiles.forEach((t, i) => { const x = 72 + i * (tw + 24); box(x, 410, tw, 190, 28, K178('#121A29')); g.textAlign = 'center'; g.fillStyle = '#FFFFFF'; g.fillText(fit(t[0], 58, 800, tw - 28), x + tw / 2, 508); g.fillStyle = K178('#8C9BB6'); g.font = F(32, 500); g.fillText(t[1], x + tw / 2, 560); });
     g.textAlign = 'left'; let y = 668;
     const prs = (s.prs || []).length;
-    if (prs) { box(72, y - 8, Wd - 144, 96, 24, '#0C2038'); g.fillStyle = '#22E3FF'; g.font = F(44, 800); g.fillText(`🏆  ${prs} new record${prs > 1 ? 's' : ''}`, 104, y + 56); y += 132; }
-    if (s.hc && (s.hc.avg || s.hc.kcal)) { g.fillStyle = '#8C9BB6'; g.font = F(36, 500); g.fillText([s.hc.avg ? `♥ ${Math.round(s.hc.avg)} bpm on average` : '', s.hc.kcal ? `${Math.round(s.hc.kcal)} kcal` : ''].filter(Boolean).join('   ·   '), 72, y + 30); y += 84; }
+    if (prs) { box(72, y - 8, Wd - 144, 96, 24, K178('#0C2038')); g.fillStyle = K178('#22E3FF'); g.font = F(44, 800); g.fillText(`🏆  ${prs} new record${prs > 1 ? 's' : ''}`, 104, y + 56); y += 132; }
+    if (s.hc && (s.hc.avg || s.hc.kcal)) { g.fillStyle = K178('#8C9BB6'); g.font = F(36, 500); g.fillText([s.hc.avg ? `♥ ${Math.round(s.hc.avg)} bpm on average` : '', s.hc.kcal ? `${Math.round(s.hc.kcal)} kcal` : ''].filter(Boolean).join('   ·   '), 72, y + 30); y += 84; }
     const room = Math.max(1, Math.floor((Hd - 120 - y) / 78)), show = lines.slice(0, lines.length > room ? room - 1 : room);
     show.forEach(l => {
-      g.textAlign = 'right'; g.fillStyle = '#8C9BB6'; const r = fit(l[1], 34, 500, 420); g.fillText(r, Wd - 72, y + 44); const rw = g.measureText(r).width;
+      g.textAlign = 'right'; g.fillStyle = K178('#8C9BB6'); const r = fit(l[1], 34, 500, 420); g.fillText(r, Wd - 72, y + 44); const rw = g.measureText(r).width;
       g.textAlign = 'left'; g.fillStyle = '#FFFFFF'; g.fillText(fit(l[0], 40, 700, Wd - 144 - rw - 32), 72, y + 44);
-      g.fillStyle = '#1C2940'; g.fillRect(72, y + 66, Wd - 144, 2); y += 78;
+      g.fillStyle = K178('#1C2940'); g.fillRect(72, y + 66, Wd - 144, 2); y += 78;
     });
-    if (lines.length > show.length) { g.fillStyle = '#8C9BB6'; g.font = F(34, 500); g.fillText(`+ ${lines.length - show.length} more`, 72, y + 44); }
-    g.textAlign = 'center'; g.fillStyle = '#5B6984'; g.font = F(30, 500); g.fillText('Logged with GymDay', Wd / 2, Hd - 48);
+    if (lines.length > show.length) { g.fillStyle = K178('#8C9BB6'); g.font = F(34, 500); g.fillText(`+ ${lines.length - show.length} more`, 72, y + 44); }
+    g.textAlign = 'center'; g.fillStyle = K178('#5B6984'); g.font = F(30, 500); g.fillText('Logged with GymDay', Wd / 2, Hd - 48);
     return c;
   }
   let cardUrl = '';

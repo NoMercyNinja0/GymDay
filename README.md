@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b>Status:</b> version 1.77.0 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
+  <b>Status:</b> version 1.78.0 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
 </p>
 
 <p align="center">
@@ -41,12 +41,14 @@
 **Workouts**
 - 526 exercises, each with a moving 3D body you can turn all the way round, and the muscles it works.
 - One tap logs a set. The next one starts from what you did last time.
+- Runs, rides and swims without sets: time, distance and heart rate, tracked with a clock, typed, or brought in from Apple Health or Health Connect by themselves.
 - The workout on the lock screen, with buttons to tick a set or pause.
 - Records for every exercise with all its milestones, sets a week for each muscle, soreness and recovery, and what you lifted next to real things (an elephant, a lorry, a blue whale).
 
 **Food**
 - 30,000 foods: home cooking, regional dishes, Indian packets, and the food tables of India, the US, the UK, Australia and West Africa.
 - Type, say, scan or photograph a meal. The AI reads it, and you check each line before it is saved. It learns the foods you often have, and asks when it can't tell what something is.
+- A packet's label is read by the phone itself, without internet. A meal photo taken without internet waits, and is read once you're online.
 - Calories, protein, carbs, fat, fibre, vitamins and minerals against targets for your age, size and goal.
 
 **Recovery**
@@ -58,6 +60,9 @@
 
 **Ask, or let it do things for you**
 - Ask a question about training, food or your own log. Or say "log 2 idlis for breakfast" and it does it on the screen in front of you, asking before each change.
+
+**Fun mode, if you want it**
+- Any colour you like for the whole app, bigger moments for a record, a companion, a small quest a day, and your month as a story. Every page stays where it is.
 
 **Numbers you can check**
 - Every health number names its source, with a link: the World Health Organization, the US CDC and NIH, India's ICMR-NIN, and published studies.
@@ -72,18 +77,19 @@ GymDay is one web app (plain HTML, CSS and JavaScript, no framework) that runs i
 | Part | Folder | Made with |
 |---|---|---|
 | The app itself | `android/app/src/main/assets/www` | HTML, CSS, JavaScript; three.js for the 3D body |
-| Android app | `android/` | Java, WebView, Health Connect, widgets, Quick Settings tiles, a live workout notification, barcodes with ML Kit |
-| iPhone app | `ios/` | Swift, WKWebView, Apple Health, widgets, Live Activity, Control Center, Share extension |
+| Android app | `android/` | Java, WebView, Health Connect, widgets, Quick Settings tiles, a live workout notification, barcodes and labels with ML Kit |
+| iPhone app | `ios/` | Swift, WKWebView, Apple Health, widgets, Live Activity, Control Center, Share extension, labels with Vision |
 | Voice | both | Moonshine's English model, on the phone: the sound never leaves it |
 | Server (optional) | `server/` | Supabase (Postgres with row-level security) and one Edge Function in TypeScript |
 | AI | `server/functions/gd-meal-photo` | Anthropic's Claude API, called only from the server |
 
 Everything is saved on the phone first. With an account, a copy is kept on the server and clubs work.
 
-Two things that made the biggest difference:
+Three things that made the biggest difference:
 
 - **The exercises are drawn, not filmed.** The app used to carry a video for each one. Now the phone draws one 3D body from small files of movements: the app went from 399 MB to 53 MB, and every exercise can be turned.
 - **Speed is measured.** The main pages are timed on a processor slowed down four times, with a log of 416 workouts and 1,840 foods. The slowest opens in 0.16 seconds.
+- **Only what changed is written.** A ticked set adds one line to a journal beside the log, with its length and a checksum, instead of writing the whole log again; with an account, only the changed records are sent, and the server checks that both sides end up the same.
 
 Every push is checked on GitHub: the Android app is built and its unit tests run, the server's tests run on a real Postgres in memory, the page's scripts are checked, and the iPhone app is built for the simulator.
 
@@ -92,22 +98,23 @@ Every push is checked on GitHub: the Android app is built and its unit tests run
 ```
 android/   Android app (Gradle). The web app lives in app/src/main/assets/www, the exercise pictures in media/
 ios/       iPhone app: Swift code, widgets, Share extension and the Xcode project
-server/    The Supabase setup, the Edge Function and their tests
-tools/     bundle.py (joins the scripts the way the Android build does) and shape.js (a check)
+server/    The Supabase setup, the Edge Functions and their tests
+tools/     shape.js (a check)
 docs/      Pictures for this README
 ```
 
 ## Build the Android app
 
-You need JDK 17 and the Android SDK with Android 16 (API 36). Android Studio has both. The app runs on Android 8.0 and newer.
+You need JDK 17, the Android SDK with Android 16 (API 36) (Android Studio has both), Python 3, and Node with its package acorn. The app runs on Android 8.0 and newer.
 
 ```bash
+npm install --no-save acorn    # once, in the top folder: it makes the page smaller
 cd android
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest    # the Android tests (Robolectric)
 ```
 
-Before every build, the `bundleWww` Gradle task joins the page's 125 scripts into one file, `gymday.js`, so the phone loads one script instead of many.
+Before every build, the `bundleWww` Gradle task runs `android/tools/bundle.py`: it joins the page's 164 scripts into one file, `gymday.js`, and its 42 style sheets into `gymday.css`, without their comments, so the phone loads two files instead of many. (Without Node or acorn they are only joined.)
 
 The exercise pictures are in an asset pack (`media/`), which a debug APK doesn't hold. For one APK with everything in it, run `./gradlew packageReleaseUniversalApk`.
 
@@ -118,9 +125,9 @@ The exercise pictures are in an asset pack (`media/`), which a debug APK doesn't
 You need a Mac with Xcode. The app runs on iOS 18 and newer.
 
 ```bash
-cd android && ./gradlew :app:bundleWww && cd ..   # makes android/app/build/www-bundle/www
-python3 ios/tools/make_www.py                      # copies it to ios/www, with Android words changed to iPhone ones
-bash ios/tools/get_moonshine.sh                    # downloads the speech library (about 70 MB) and checks it
+npm install --no-save acorn         # once: it makes the page smaller
+python3 ios/tools/make_www.py       # makes ios/www from the Android app's page, with Android words changed to iPhone ones
+bash ios/tools/get_moonshine.sh     # downloads the speech library (about 70 MB) and checks it
 open ios/GymDay.xcodeproj
 ```
 
@@ -134,7 +141,7 @@ More in [ios/README.md](ios/README.md).
 
 ## Run your own server (optional)
 
-GymDay works fully on the phone without a server. Accounts, clubs and the AI need a [Supabase](https://supabase.com) project. The steps are in [server/README.md](server/README.md): one SQL file, one Edge Function and one secret. Then fill in your project's URL and its **publishable** key in `android/app/src/main/assets/www/config.js`, or in the app under **Settings → Connect the GymDay server**. Never put the secret key in the app.
+GymDay works fully on the phone without a server. Accounts, clubs and the AI need a [Supabase](https://supabase.com) project. The steps are in [server/README.md](server/README.md): one SQL file, one Edge Function and one secret (a second function sends notifications, if you want them). Then fill in your project's URL and its **publishable** key in `android/app/src/main/assets/www/config.js`, or in the app under **Settings → Connect the GymDay server**. Never put the secret key in the app.
 
 ## Version history
 

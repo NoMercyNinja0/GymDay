@@ -65,6 +65,12 @@
     ['💬', 'Ask', 'ask a question assistant ai chat how is my going what can i do for what should i whole log how many how often when did i total count look up lookup', () => ACT.askOpen && ACT.askOpen(), () => !!(window.Ask && window.Ask.ON())],
     ['🕒', 'Eating pattern', 'meal times when i eat first meal last meal snacks timing spread across the day pattern', () => A.go('eatPattern'), () => calOn() && !!A.VIEWS.eatPattern && !!(window.Food && window.Food.TON && window.Food.TON())],
     ['🔔', 'Notifications', 'notification morning afternoon evening meal reminder reminders remind me brief wrap up alerts time bell turn on fresh words wording different each day', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Native && window.Native.notifPage && window.Native.notifPage())],
+    ['ℹ️', 'Help make GymDay better', 'problem reports bug error crash send share corrections meal reads privacy', () => A.go('setPage', { p: 'about' }), () => !!(window.Better178 && window.Better178.about())],          // 1.78 (105, 114)
+    ['🎉', 'Fun mode', 'colour color theme picker wheel palette sunset lava mint ocean grape gold sounds companion mascot quest levels stickers lively kids', () => A.go('fun', {}), () => !!window.Fun178],
+    ['🎨', 'A colour for each workout day', 'color dot calendar day label', () => A.go('funDays', {}), () => !!window.Fun178 && window.Fun178.on() && window.Store.data.days.length > 0],
+    ['🌱', 'Your level and your plant', 'points level grow rank xp', () => A.go('level8', {}), () => !!window.Fun178 && window.Fun178.on()],
+    ['📱', 'App icon', 'change icon home screen colour color', () => A.go('fun', {}), () => !!window.Fun178 && window.Store.isAndroid],
+    ['👥', 'Notifications from clubs', 'push message chat comment plan work in silent mute quiet club tell me', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Push178 && window.Push178.card())],          // 1.78 (18)
     ['◎', 'Today', 'home dashboard rings summary start page', root('days')],
     ['🍽', 'Food', 'calories eaten meals breakfast lunch dinner snacks log diet', () => ACT.openCalories(), calOn],
     ['📚', 'Library', 'exercises list all movements', root('library')],
@@ -83,6 +89,7 @@
     ['🍽', 'Add food', 'log eat meal search food calories', quick('food'), calOn],
     ['📷', 'Meal photo', 'camera picture snap plate photo of food', quick('photo'), calOn],
     ['▥', 'Scan a barcode', 'packet packaged label scanner', quick('scan'), calOn],
+    ['📷', 'Read a packet’s label', 'nutrition facts table numbers photo camera offline without internet quick add', foodTab(() => ACT.kcOwn()), () => calOn() && !!window.Read178 && window.Read178.can()],          // 1.78 (93)
     ['🍴', 'Eating out', 'restaurant menu cafe takeaway swiggy zomato dish', quick('out'), () => calOn() && window.__calm === false],
     ['✍', 'Type or say a meal', 'type say speak meal ai read words what i ate restaurant canteen hotel', quick('type'), () => calOn() && window.__calm !== false],
     ['🥗', 'Healthy check', 'healthy unhealthy junk marks green amber red avoid list summary sugar processed limit', foodTab(() => ACT.hlOpen && ACT.hlOpen()), () => calOn() && !!window.Healthy && window.Healthy.on()],
@@ -109,6 +116,7 @@
     ['⌚', 'Sleep from your watch', 'sleep watch import bring in last night health connect apple health screenshot oneplus samsung noise boat fire-boltt', () => ACT.sleepWatch && ACT.sleepWatch(), () => !!ACT.sleepWatch && wOn()],
     ['🗓', 'Today’s page', 'day page summary the day in short insights today workout sleep food charts', () => window.Daily && window.Daily.openDay(Date.now()), () => !!window.Daily],
     ['🗓', 'This month', 'recap summary month compare last month against versus share picture card', page('history', 'recap')],
+    ['📅', 'Day by day', 'day by day every day in one sentence yesterday summed up diary journal what did i do that day history of days log short line', () => ACT.dlOpen && ACT.dlOpen(), () => !!window.Dayline178],          // 1.78 (97)
     ['📋', 'Week recap', 'week in review recap last week summary new bests skipped muscles one thing for next week share to a club arrows against the week before', () => { A.setRoot('history'); if (ACT.weekRecapOpen) ACT.weekRecapOpen(); }, () => !!window.WeekRecap && !!ACT.weekRecapOpen],
     ['🗓', 'Try a week', 'plan the week lay out days monday sunday swap days how rested sets a week simulate schedule before saving', () => { A.setRoot('history'); if (ACT.weekSimOpen) ACT.weekSimOpen(); }, () => !!window.WeekSim && !!ACT.weekSimOpen],
     ['📅', 'Year in review', 'year heatmap heat map calendar total every day trained food logged', page('history', 'year')],
@@ -166,7 +174,7 @@
   if (N6) {
     const hi = DEST.find(d => d[1] === 'History'); if (hi) { hi[1] = 'Progress'; hi[2] += ' history'; }
     DEST.splice(DEST.findIndex(d => d[1] === 'Library'), 0, ['🗓', 'Workouts', 'my days list split routine start edit train gym', root('workouts')]); GYM_DEST.add('Workouts');
-    const byIcon = { chat: 'Ask|Send feedback', clock: 'Eating pattern|Forgot to log? Ask my watch', bell: 'Notifications|Evening wrap-up', today: 'Today|Arrange your Today page', food: 'Food|Add food|Eating out|What should I eat now?', dumbbell: 'Workouts|Strength level', book: 'Library',
+    const byIcon = { chat: 'Ask|Send feedback', clock: 'Eating pattern|Forgot to log? Ask my watch', bell: 'Notifications|Notifications from clubs|Evening wrap-up', today: 'Today|Arrange your Today page', food: 'Food|Add food|Eating out|What should I eat now?', dumbbell: 'Workouts|Strength level', book: 'Library',
       users: 'Clubs', chart: 'Progress|Protein per meal|Your food patterns', gear: 'Settings|More features', play: 'Start a workout', plus: 'New day', camera: 'Meal photo|What can I make?|Import a program', barcode: 'Scan a barcode', edit: 'Type or say a meal|Type a workout', leaf: 'Healthy check|Vitamins & minerals',
       note: 'What GymDay remembers|Recipe from a photo or text|One-page report (PDF)', heart: 'Favourite foods', walk: 'Add an activity', flame: 'Calories burnt|Weekly goal', target: 'Daily target|Goal weight|Your weekly sets per body part|Next milestones', user: 'About me|Account', pill: 'Supplements',
       scale: 'Body weight', ruler: 'Measurements', moon: 'Sleep & heart|Sleep from your watch', bolt: 'Recovery|Readiness', body: 'Muscles|Soreness for each part|Harder bodyweight moves', trophy: 'Records|Food challenges in my clubs', swap: 'Balance|Which pack is better?', spark: 'Insights|Patterns',
@@ -179,7 +187,8 @@
   // ---------------- every settings row, read off the settings pages themselves so it never goes stale ----------------
   // 1.37 (19): other words people use for a few of them
   const SET_ALIAS = { 'Weight unit': 'kg lb units kilos pounds', Theme: 'dark light mode night colours colors', 'Text size': 'font bigger smaller large letters', 'Gym reminders': 'remind notification alarm alert',
-    'Each set records': 'reps track reps weight only', 'Weekly goal': 'workouts a week target streak', 'Favourite foods': 'favorite favorites star starred saved' };          // 1.47.1 (12): the US spelling
+    'Each set records': 'reps track reps weight only', 'Weekly goal': 'workouts a week target streak', 'Favourite foods': 'favorite favorites star starred saved', 'Keep the screen on': 'stay awake sleep lock dim goes off timeout battery',
+    'Pure black': 'dark blue black oled amoled battery background colour color', 'Height unit': 'cm centimetres feet inches ft tall', 'Your details': 'about me profile age birth month born height weight sex gender goal diet' };          // 1.47.1 (12): the US spelling
   const rowTitle = el => { const g = el.cloneNode(true); g.querySelectorAll('.xs, select, input, button, .chev').forEach(x => x.remove()); return g.textContent.replace(/\s+/g, ' ').trim(); };
   const KIND = { row: '.row > .grow, .field > .lbl, .field > label', btn: 'button.btn', h3: '.card > h3' };
   function settingsIndex() {

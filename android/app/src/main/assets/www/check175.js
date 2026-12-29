@@ -10,7 +10,7 @@
   // the photo, or all of them side by side; a tap shows it whole, with a ring around each food
   function photo(R) {
     const n = R.pics.length, rings = R.items.some(it => it.bx);
-    return `<div class="s75-ph${n > 1 ? ' s75-phn' : ''}">${R.pics.map((p, i) => `<button class="s75-pb" data-act="usSee" data-p="${i}" aria-label="${rings ? 'See the foods on the photo' : 'See the photo'}${n > 1 ? ` ${i + 1}` : ''}"><img class="mr-shot" src="${p.big || p.thumb}" alt="${n > 1 ? `Your meal, photo ${i + 1}` : 'Your meal'}"></button>`).join('')}</div>`;
+    return `<div class="s75-ph${n > 1 ? ' s75-phn' : ''}">${R.pics.map((p, i) => `<button class="s75-pb" data-act="usSee" data-p="${i}" aria-label="${rings ? 'See the foods on the photo' : 'See the photo'}${n > 1 ? ` ${i + 1}` : ''}"><img class="mr-shot" src="${p.big || p.thumb}" alt="${n > 1 ? `Your meal, photo ${i + 1}` : 'Your meal'}"></button>`).join('')}${window.Shots178 ? window.Shots178.pill(R) : ''}</div>${window.Shots178 ? window.Shots178.ask(R) : ''}`;          // 1.78 (22): + Photo
   }
   // "Breakfast · now"
   function timeText(R) {

@@ -1,8 +1,9 @@
 /* GymDay 1.72 · the words about what is new: Help, the page descriptions and Search (help172.js). Each goes with its own part: switched off, it is not written about. */
 (function () {
   'use strict';
-  const A = window.App, H = window.Help, N = window.N166; if (!A || !H || !H.HELP || !N || !N.on()) return;
-  const clean = q => String(q).replace(/^[“"]/, ''), topic = id => H.HELP.find(x => x[0] === id), miss = [];
+  const A = window.App, H = window.Help, N = window.N166; if (!A || !H || !H.later || !N || !N.on()) return; const miss = []; window.Help172 = { miss };
+  H.later(() => {          // 1.78: when Help is first needed (help.js)
+  const clean = q => String(q).replace(/^[“"]/, ''), topic = id => H.HELP.find(x => x[0] === id);
   // after: how the question starts that this one follows ('' = first in its topic)
   const add = (id, after, q, a) => { const s = topic(id); if (!s) { miss.push(id); return; } const i = after ? s[3].findIndex(x => clean(x[0]).startsWith(after)) : -1; if (after && i < 0) miss.push('after ' + after); s[3].splice(i + 1, 0, [q, a]); };
   const swap = (id, start, re, to) => { const s = topic(id), q = s && s[3].find(x => clean(x[0]).startsWith(start)); if (!q || !re.test(q[1])) { miss.push('swap ' + start); return; } q[1] = q[1].replace(re, to); };
@@ -38,8 +39,9 @@
     swap('food', 'Restaurant and canteen food', /The separate Eating out screen, restaurant menus and order screenshots are gone\./, 'For a Swiggy or Zomato order, a screenshot does it: see Order screenshots.');
     add('food', 'Restaurant and canteen food', 'Order screenshots (1.74)', 'Add a screenshot of a Swiggy or Zomato order, or a photo of the bill, as a meal photo. GymDay reads what was ordered and from where. For McDonald’s, KFC, Burger King, Domino’s, Pizza Hut, Subway, Starbucks and a few more it already has their numbers; any other place is looked up on the web, which takes up to half a minute. No name in the picture? GymDay asks where it was from. Each food says “own numbers” or “estimate”: small places usually publish no calories, so there it stays an estimate. Wrong place? Tap Change. The screenshot itself is not kept, because it can show your address. It needs an account and a signal.');
   }
+  });
+
   // the pages, for "About this page"
   window.About171 = Object.assign(window.About171 || {}, window.Real172 ? { eaten: ['🍚', 'Eaten so far', 'The weight of everything you logged, next to a real thing, with what you ate in the last 30 days in counts. The next one comes with time. How it is counted, and who says what each thing weighs, is at the bottom.', 'progress'] } : {},
     window.Share172 ? { member: ['👥', 'A club mate', 'What this person did: every workout they share, with the sets and weights, and their records. Report and Block are at the bottom.', 'clubs'] } : {});
-  window.Help172 = { miss };
 })();

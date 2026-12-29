@@ -37,7 +37,7 @@ final class Live36 {
     /** 1.66: the new look's light along the bar: blue (0) to cyan (1). */
     static int along(float k) {
         int r = Math.round(0x4C + (0x22 - 0x4C) * k), g = Math.round(0x93 + (0xE3 - 0x93) * k);
-        return 0xFF000000 | r << 16 | g << 8 | 0xFF;
+        return Tint.of(0xFF000000 | r << 16 | g << 8 | 0xFF);
     }
 
     /** Whether this phone's Android finds the notification fit for the capsule (its rule differs between Android 16 releases). */

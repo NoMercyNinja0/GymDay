@@ -51,7 +51,7 @@
       add('LAST WORKOUTS (newest first):');
       for (const s of ses.slice(0, 6)) {
         const mins = s.end > s.start ? Math.round((s.end - s.start - (s.paused || 0)) / 60000) : 0;
-        const its = (s.items || []).filter(it => !it.skipped && workSets(it).length).slice(0, 9).map(it => { const ex = S.getEx(it.ex), ws = workSets(it), t = topSet(it); return ex ? `${ex.name} ${ws.length} set${ws.length === 1 ? '' : 's'}, top ${setText(t, ex)}` : ''; }).filter(Boolean);
+        const its = (s.items || []).filter(it => !it.skipped && workSets(it).length).slice(0, 9).map(it => { const ex = S.getEx(it.ex), ws = workSets(it), t = topSet(it); return ex ? (window.Cardio178 && window.Cardio178.isCd(it) ? `${ex.name} ${window.Cardio178.sum(ws, ex).replace(/\u00a0/g, ' ')}` : `${ex.name} ${ws.length} set${ws.length === 1 ? '' : 's'}, top ${setText(t, ex)}`) : ''; }).filter(Boolean);
         add(`- ${dm(s.start)}${s === D.active ? ' (in progress)' : ''} · ${s.dayName || 'Workout'}${mins ? ` · ${mins} min` : ''}: ${its.join('; ') || 'nothing ticked'}`);
       }
       // the lifts over time: the most trained, first and latest top set and the best
@@ -142,15 +142,23 @@
     h += `<div class="ask-a"><p class="ask-t">${esc(a.answer)}</p>${a.points.length ? `<ul class="ask-pts">${a.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}${a.next ? `<p class="ask-next"><b>Next:</b> ${esc(a.next)}</p>` : ''}${t.looked && t.looked.length ? `<div class="ask-looked">${t.looked.map(l => `<div class="xs dim">Looked up: ${esc(l)}</div>`).join('')}</div>` : ''}
       ${t.cards.map((c, ci) => cardHtml(c, i, ci)).join('')}
       ${last && a.chips.length ? `<div class="ask-chips" role="group" aria-label="Follow-up questions">${a.chips.map(c => `<button class="chip" data-act="askQ" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
-      ${window.Src170 && window.Src170.on() ? `<p class="ask-src">General information, not medical advice. <button type="button" class="n-link" data-act="srcAll">Health sources</button></p>` : ''}${window.Safety && window.Safety.aiLink ? window.Safety.aiLink('Ask', t.q + ' → ' + a.answer) : ''}</div>`;
+      ${t.own ? own(a, i) + '</div>' : `${window.Src170 && window.Src170.on() ? `<p class="ask-src">General information, not medical advice. <button type="button" class="n-link" data-act="srcAll">Health sources</button></p>` : ''}${window.Safety && window.Safety.aiLink ? window.Safety.aiLink('Ask', t.q + ' → ' + a.answer) : ''}</div>`}`;
     return h;
+  }
+  // 1.78: under an answer worked out on the phone. One with a daily target in it also says what the target rests on, as every other such number does
+  function own(a, i) {
+    const ai = signed() ? `<button type="button" class="n-link" data-act="askAi" data-t="${i}">Ask the AI instead</button>` : '', from = 'From your log, worked out on your phone.';
+    return a.src && window.Src170 && window.Src170.on() ? `<p class="ask-src">${from}</p><div class="ask-src ask-src2">${ai}<button type="button" class="n-link" data-act="srcOpen" data-k="${esc(a.src)}">Health sources</button></div>` : `<p class="ask-src">${from}${ai ? ' ' + ai : ''}</p>`;
   }
   // 1.65: Do it for me (agent.js) is the switch's other side: its own empty screen, its first-time question and what it did
   const DO = () => window.__v165 !== false && !!window.Agent && window.Agent.ON();
   const isDo = () => !!chat && chat.mode === 'do' && DO();
   const okSigned = () => (isDo() ? window.Agent.signed() : signed());
+  const OWN = () => !isDo() && !!window.AskLog178;          // 1.78 (98): questions about the person's own log are answered on the phone (asklog178.js)
   function bodyHtml() {
     if (isDo()) return window.Agent.bodyHtml(chat.doPend != null);
+    if (!signed() && OWN()) return chat.turns.length ? chat.turns.map((t, i) => turnHtml(t, i, i === chat.turns.length - 1)).join('')          // 1.78 (98): the person's own log answers without an account
+      : `<div class="ask-empty do2 ask1"><div class="do-hero"><div class="ask-big">${ICON}</div><h3>Ask about your own log</h3><p class="small muted">Your workouts, records and food are answered on your phone. For other questions, sign in on Settings → Account.</p></div><button class="ask-s do-ex" data-act="askQ" data-q="When did I last work out?"><span class="do-ex-k">Try</span><span class="grow">“When did I last work out?”</span><span class="ask-go" aria-hidden="true">↗</span></button></div>`;
     if (!signed()) return `<div class="ask-empty"><div class="ask-big">${ICON}</div><h3>Sign in to ask</h3><p class="small muted">Ask uses the AI service of your GymDay account. Sign in on Settings → Account, then ask here.</p><button class="btn primary mt12" data-act="setGo" data-p="account">Open Account</button></div>`;
     if (chat.pend != null && chat.lookAsk && agreed()) return `<div class="ask-agree" id="askAgree"><h3>One more thing GymDay sends</h3><p class="small mt8">For some questions, like “how many leg days did I do in November?”, GymDay works the answer out on your phone from your whole log and sends the <b>result</b> to GymDay's server, which asks <b>Claude, an AI made by Anthropic</b>.</p>
       <ul class="small mt8 ai-ask-l"><li>What goes is the result of a lookup: counts, totals, averages, dates, the names of your exercises, days and foods, and up to 20 entries from your log (for example the sets of one exercise, or your weigh-ins, sleep or steps, some of which may come from Health Connect or Apple Health). Never your whole log. No name, e-mail or photos.</li><li>It is used only to answer you. GymDay's server doesn't keep it, and the chat is cleared when you close it.</li></ul>
@@ -170,6 +178,7 @@
     return chat.turns.map((t, i) => turnHtml(t, i, i === chat.turns.length - 1)).join('');
   }
   const noteText = () => {
+    if (!okSigned() && OWN()) return 'Your own log: no account needed';
     const n = left(), lim = freeDay() ? 'no daily limit on your account' : n <= 0 ? 'no questions left today' : n + (n === 1 ? ' question' : ' questions') + ' left today';
     if (isDo() && window.__v1651 !== false) return lim.charAt(0).toUpperCase() + lim.slice(1);          // 1.65.1: the page above already says it asks before every change
     return `${isDo() ? 'Asks you before every change' : 'Cleared when you close'} · ${lim}`;
@@ -185,7 +194,7 @@
   }
   function paint(end) {
     const b = $('#askBody'); if (!b || !chat) return; b.innerHTML = bodyHtml(); const n = $('#askNote'); if (n) n.textContent = noteText(); modeUi();
-    const ft = document.querySelector('#askSheet .ask-foot'); if (ft && window.__v155 !== false) ft.hidden = !okSigned() || (window.__src170 !== false && !!b.querySelector('.ask-agree'));          // 1.55: nothing to type into until signed in
+    const ft = document.querySelector('#askSheet .ask-foot'); if (ft && window.__v155 !== false) ft.hidden = (!okSigned() && !OWN()) || (window.__src170 !== false && !!b.querySelector('.ask-agree'));          // 1.55: nothing to type into until signed in
     const s = $('#askSend'); if (s) s.disabled = !!chat.busy;
     if (end) { const p = document.querySelector('#sheet .panel'); if (p) p.scrollTop = p.scrollHeight; }
   }
@@ -197,7 +206,7 @@
       : `<div class="row ask-h"><span class="ask-logo">${ICON}</span>${DO() ? swHtml() : '<h2 class="grow" style="margin:0">Ask</h2>'}<button class="ib" data-act="askClose" aria-label="Close">✕</button></div>`;
     A.openSheet(`<div class="ask" id="askSheet">${head}
       <div class="ask-body" id="askBody" aria-live="polite">${bodyHtml()}</div>
-      <div class="ask-foot"${!okSigned() && window.__v155 !== false ? ' hidden' : ''}><p class="xs muted ask-note" id="askNote">${noteText()}</p>
+      <div class="ask-foot"${!okSigned() && !OWN() && window.__v155 !== false ? ' hidden' : ''}><p class="xs muted ask-note" id="askNote">${noteText()}</p>
         <div class="ask-box"><textarea class="input grow" id="askIn" rows="1" maxlength="400" placeholder="${boxText()}" aria-label="${boxText()}" enterkeyhint="send" data-voice="ask"></textarea>${V && V.can() ? V.micFor('askIn') : ''}<button class="ask-send" id="askSend" data-act="askSend" aria-label="${isDo() ? 'Send what to do' : 'Send the question'}">${N6 ? N6.ic('send', 22, 2.2) : '➤'}</button></div></div></div>`,
       s => { s.querySelector('.panel').classList.add('kc-tall', 'ask-panel'); s.querySelector('#askSheet').classList.toggle('ask-do', isDo()); const i = s.querySelector('#askIn'); i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ACT.askSend(); } }); },
       () => { chat = null; });
@@ -213,9 +222,13 @@
     if (e && e.aiNo) return { t: 'AI is switched off', m: 'Turn on AI reads in Settings → Food to ask.' };
     return { t: "Couldn't answer just now", m: String((e && e.message) || 'Try again in a moment.').slice(0, 160), retry: true };
   };
-  function send(q) {
+  function send(q, ai) {
     q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     if (!chat || chat.busy || q.length < 2) return;
+    // 1.78 (98): the phone knows it: answered at once, nothing is sent and no question is used up. ai: "Ask the AI instead"
+    const own = OWN() && !ai ? window.AskLog178.answer(q) : null;
+    if (own) { chat.pend = null; chat.turns.push({ q, a: own, err: null, cards: [], own: 1 }); paint(true); if (window.Anim166) window.Anim166.answer(); return; }
+    if (!okSigned() && OWN()) { chat.turns.push({ q, a: null, err: { t: 'Sign in for this one', m: 'Questions about your own workouts, records and food are answered on your phone. Others use the AI of your GymDay account.', go: true }, cards: [] }); paint(true); return; }
     if (!okSigned()) { paint(); return; }
     if (isDo()) {
       if (!window.Agent.agreed()) { chat.doPend = q; paint(); return; }
@@ -226,7 +239,7 @@
     if (!agreed()) { chat.pend = q; chat.lookAsk = false; paint(); return; }
     if (lookAsk()) { chat.pend = q; chat.lookAsk = true; paint(); return; }          // 1.63: "One more thing GymDay sends"
     if (left() <= 0) { chat.turns.push({ q, a: null, err: { t: 'Back tomorrow', m: 'All 30 questions used today.' }, cards: [] }); paint(true); return; }
-    const hist = chat.turns.filter(t => t.a).flatMap(t => [{ r: 'u', t: t.q }, { r: 'a', t: [t.a.answer].concat(t.a.points, t.a.next ? [t.a.next] : []).join(' ').slice(0, 400) }]).slice(-6);
+    const hist = chat.turns.filter(t => t.a && (!t.own || canLook())).flatMap(t => [{ r: 'u', t: t.q }, { r: 'a', t: [t.a.answer].concat(t.a.points, t.a.next ? [t.a.next] : []).join(' ').slice(0, 400) }]).slice(-6);
     const turn = { q, a: null, err: null, cards: [] }; chat.turns.push(turn); chat.busy = true; chat.pend = null; paint(true);
     const mine = chat; let ctx = ''; try { ctx = summary(Date.now(), q); } catch (e) { ctx = ''; }
     // 1.63 (spec 10): with the person's OK the first call says `can`; the server may answer { look: [...] } instead of an answer. The phone
@@ -262,10 +275,11 @@
   ACT.askClose = () => A.closeSheet();
   ACT.askSend = () => {
     const i = $('#askIn'); if (!i) return; const q = i.value; if (q.trim().length < 2) { i.focus(); return; }
-    if (!okSigned()) { toast('Sign in first: Settings → Account'); paint(); return; }          // 1.55: what was typed stays
-    i.value = ''; send(q);
+    if (!okSigned() && !OWN()) { toast('Sign in first: Settings → Account'); paint(); return; }          // 1.55: what was typed stays
+    i.value = ''; if (A.draftDone) A.draftDone(); send(q);          // (1.78: a question that was sent is done: it came back in the box the next time Ask was opened)
   };
   ACT.askQ = el => send(el.dataset.q);
+  ACT.askAi = el => { if (!chat || chat.busy) return; const i = +el.dataset.t, t = chat.turns[i]; if (!t || !t.own) return; chat.turns.splice(i, 1); send(t.q, true); };          // 1.78 (98)
   ACT.askRetry = () => { if (!chat || chat.busy) return; const t = chat.turns.pop(); if (t) send(t.q); };
   ACT.askYes = () => { if (!chat) return; S.setPerm('askOk', Date.now()); if (V163() && window.AskLook) S.setPerm('askLook', Date.now()); S.save(); const q = chat.pend; chat.pend = null; if (q) send(q); else paint(); };          // 1.63: "Before you ask" now names the lookups, so Allow covers them
   // 1.63 (spec 10): the lookups' own choice: from "One more thing GymDay sends" in the chat, and from Settings → More features
@@ -294,7 +308,7 @@
     if (!f) { f = document.createElement('button'); f.id = 'askFab'; f.className = 'ask-fab'; f.type = 'button'; f.setAttribute('aria-label', 'Ask a question'); f.dataset.act = 'askOpen'; f.innerHTML = ICON; document.body.appendChild(f); }
     document.body.classList.toggle('v152', window.__v152 !== false);          // 1.52: room under the last card for the button (style.css)
     const top = A.top ? A.top().name : '';
-    f.classList.toggle('hidden', /^(session|welcome|tour|lock|signin|code|name|hire|trSetup|postNew)$/.test(top) || (top === 'trPlan' && !!A.VIEWS.trPlan.noNav) || !!document.getElementById('askBar') || !!document.querySelector('#nAsk:not(.hidden)'));          // 1.62: and not over the sign-in screens
+    f.classList.toggle('hidden', /^(session|welcome|tour|lock|signin|code|name|hire|trSetup|postNew|setup|details)$/.test(top) || (top === 'trPlan' && !!A.VIEWS.trPlan.noNav) || !!document.getElementById('askBar') || !!document.querySelector('#nAsk:not(.hidden)'));          // 1.62: and not over the sign-in screens
     if (window.__v155 !== false) { clearTimeout(settleT); settleT = setTimeout(settle, 120); }
   }
   let fabT = 0; const later = () => { clearTimeout(fabT); fabT = setTimeout(fab, 60); };

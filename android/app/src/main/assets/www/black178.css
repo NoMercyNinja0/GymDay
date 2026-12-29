@@ -1,0 +1,10 @@
+/* GymDay 1.78 · pure black (idea 48): the dark theme, unless Settings → Look → Pure black is off (look.js sets html[data-black]). The page is really black:
+   on an OLED screen a black pixel is off and uses no power. Cards, bars and buttons stand one step above it, each a little darker than in the usual
+   dark theme; words, blue, green, amber and red stay as they are (on darker ground they read a little better). */
+html[data-black] { --bg: #000; --bg2: #0A0F19; --bg3: #151E2F; --line: #1C273B; --glass: rgba(10, 15, 25, .78); --g-solid: #0A0F19; }
+html.n166[data-black] {
+  --n-page: #000; --n-card: #0A0F19; --n-raised: #151E2F; --n-sel: #1D2B47; --n-line: #1C273B; --n-track: #1E2A41; --n-livebg: #0A1C32; --n-topglow: none;
+}
+html[data-black] body { background: #000; }
+/* before the first picture (first166.js): black from the first moment */
+html[data-black]:not([data-theme]) #hello166, html[data-black]:not([data-theme]) { background: #000; }

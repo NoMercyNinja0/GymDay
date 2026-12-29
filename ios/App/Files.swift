@@ -20,10 +20,52 @@ final class Files {
     private var dataFile: URL { dir.appendingPathComponent("gymday-data.json") }
     private var metaFile: URL { dir.appendingPathComponent("gymday-meta.json") }
 
-    func loadData() -> String { (try? String(contentsOf: dataFile, encoding: .utf8)) ?? "" }
+    /// 1.78: what changed since the last whole write of the log, one line a save (store.js).
+    private var logFile: URL { dir.appendingPathComponent("gymday-log.txt") }
+    private let disk = DispatchQueue(label: "app.gymday.disk", qos: .utility)
+    private var unread = false
+
+    func loadData() -> String {
+        if let s = try? String(contentsOf: dataFile, encoding: .utf8) { return s }
+        unread = FileManager.default.fileExists(atPath: dataFile.path)          // 1.78: it is there but can't be read (the phone wasn't unlocked yet): put aside before anything is written over it
+        return ""
+    }
+
+    /// "?" when it is there but not readable: the page then writes the whole log again (a line it can't understand says so).
+    func loadLog() -> String {
+        guard FileManager.default.fileExists(atPath: logFile.path) else { return "" }
+        guard let d = try? Data(contentsOf: logFile) else { return "?" }
+        return String(decoding: d, as: UTF8.self)          // (a line cut off in the middle of a letter is still text; its length gives it away)
+    }
+
+    /// One more line of changes, written at once; the wait until it is really on the disk happens beside the page.
+    func appendLog(_ line: String) -> Bool {
+        let d = Data(line.utf8)
+        do {
+            if !FileManager.default.fileExists(atPath: logFile.path) { try Data().write(to: logFile) }
+            let h = try FileHandle(forWritingTo: logFile)
+            try h.seekToEnd()
+            try h.write(contentsOf: d)
+            disk.async { try? h.synchronize(); try? h.close() }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func clearLog() { try? FileManager.default.removeItem(at: logFile) }
     func loadMeta() -> String { (try? String(contentsOf: metaFile, encoding: .utf8)) ?? "" }
 
-    @discardableResult func saveData(_ json: String) -> Bool { write(json, to: dataFile) }
+    @discardableResult func saveData(_ json: String) -> Bool {
+        if unread {
+            unread = false
+            let old = dir.appendingPathComponent("gymday-data.unread.json")
+            if !FileManager.default.fileExists(atPath: old.path) { try? FileManager.default.moveItem(at: dataFile, to: old) }
+        }
+        let ok = write(json, to: dataFile)
+        if ok { clearLog() }          // 1.78: all of it is in the new file (and its lines name the old one, should the phone stop right here)
+        return ok
+    }
     @discardableResult func saveMeta(_ json: String) -> Bool {
         let ok = write(json, to: metaFile)
         if ok { Self.keepOut(metaFile) }          // each write makes a new file, so the mark goes on again every time

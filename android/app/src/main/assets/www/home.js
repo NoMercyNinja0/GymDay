@@ -81,18 +81,18 @@
     const list = sh.querySelector('#arList'); if (!list) return;
     let dg = null;
     list.addEventListener('pointerdown', e => {
-      const g = e.target.closest('.ar-grip'); if (!g) return;
-      e.preventDefault(); dg = { row: g.closest('.ar-row') }; dg.row.classList.add('ar-lift');
+      const g = e.target.closest('.ar-grip'); if (!g || (dg && dg.row.isConnected)) return;          // 1.78 (115): one card at a time, and only its own finger moves it
+      e.preventDefault(); dg = { row: g.closest('.ar-row'), id: e.pointerId }; dg.row.classList.add('ar-lift');
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);          // (1.78, 115: a finger that lifts beside the list ends it too)
       try { g.setPointerCapture(e.pointerId); } catch (x) { }
     });
-    list.addEventListener('pointermove', e => {
-      if (!dg) return;
+    const move = e => {
+      if (!dg || e.pointerId !== dg.id) return;
       const over = [...list.querySelectorAll('.ar-row')].find(r => { if (r === dg.row) return false; const b = r.getBoundingClientRect(); return e.clientY >= b.top && e.clientY <= b.bottom; });
       if (!over) return;
       const b = over.getBoundingClientRect(); list.insertBefore(dg.row, e.clientY > b.top + b.height / 2 ? over.nextSibling : over);
-    });
-    const end = () => { if (!dg) return; dg.row.classList.remove('ar-lift'); dg = null; save([...list.querySelectorAll('.ar-row')].map(r => r.dataset.k)); };
-    list.addEventListener('pointerup', end); list.addEventListener('pointercancel', end);
+    };
+    const end = e => { if (!dg || (e && e.pointerId !== dg.id)) return; document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end); if (!list.isConnected) { dg = null; return; } dg.row.classList.remove('ar-lift'); dg = null; save([...list.querySelectorAll('.ar-row')].map(r => r.dataset.k)); };
   }
   ACT.homeArrange = () => {
     A.openSheet(`<h2>Arrange your Today page</h2><p class="small muted">Drag ≡ (or use ↑ ↓) to change the order. Switch a card off to take it off Today; what it does stays on. Some cards only show when they have something to say.</p>

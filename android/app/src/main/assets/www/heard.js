@@ -34,7 +34,7 @@
     }
     return m;
   }
-  const FOOD = list(`
+  const FOOD = window.Fast.lazy(() => list(`
     italy | idly | idlee | idlie => idli
     italys | idlies | idlys | idols => idlis
     !idle => idli
@@ -150,8 +150,8 @@
     gms | gm => g
     kgs => kg
     mls => ml
-  `);
-  const GYM = list(`
+  `));
+  const GYM = window.Fast.lazy(() => list(`
     dumbell | dumble | dumb bell | dum bell | dumbel => dumbbell
     dumbells | dumbles | dumb bells | dum bells | dumbels => dumbbells
     barbel | bar bell => barbell
@@ -181,7 +181,7 @@
     lateral rays | lateral raze => lateral raise
     chest fry => chest fly
     kgs => kg
-  `);
+  `));
   // a number heard as another word, where a count belongs; and "hall plate" for half a plate
   const NUM = { to: 'two', too: 'two', tu: 'two', for: 'four', fore: 'four', won: 'one', van: 'one', tree: 'three', free: 'three', sex: 'six', hall: 'half' };
   const UNIT = new Set('g gram grams kg kilo kilos ml litre litres liter cup cups glass glasses bowl bowls plate plates katori katoris piece pieces slice slices spoon spoons tablespoon tablespoons teaspoon teaspoons tbsp tsp scoop scoops serving servings packet packets handful handfuls big small medium large boiled fried full half'.split(' '));
@@ -200,7 +200,7 @@
     return Sp.known(ctx);
   }
   const COMMON = () => (window.Speech && window.Speech.COMMON) || new Set();
-  const dictsFor = ctx => (ctx === 'food' ? [FOOD] : ctx === 'gym' ? [GYM] : ctx === 'ask' ? [FOOD, GYM] : []);
+  const dictsFor = ctx => (ctx === 'food' ? [FOOD()] : ctx === 'gym' ? [GYM()] : ctx === 'ask' ? [FOOD(), GYM()] : []);
   const knownWord = (w, K) => !!w && (w.length < 3 || /\d/.test(w) || COMMON().has(w) || (K && K.has(w)) || (w.endsWith('s') && ((K && K.has(w.slice(0, -1))) || COMMON().has(w.slice(0, -1)))));
   const domainWord = (w, K) => !!K && !!w && w.length >= 3 && (K.has(w) || (w.endsWith('s') && K.has(w.slice(0, -1))));
 
@@ -309,7 +309,7 @@
       const br = /^[gif]/.test(String(x.id || '')) && /\(([^)]{3,40})\)/.exec(String(x.name || ''));          // (GymDay's own, IFCT and INDB names)
       if (br) for (const a of br[1].split(/[,;/]/)) { const f = fold(a).replace(/\s+/g, ' ').trim(); if (f && !BR.test(f)) add(f, 1, true); }
     }
-    for (const v of FOOD.values()) add(v.to, 3);
+    for (const v of FOOD().values()) add(v.to, 3);
     if (FN && FN.dishes) for (const k in FN.dishes) { add(k, 3); for (const a of FN.dishes[k] || []) add(a, 2); }
     if (St && St.LIST) for (const r of St.LIST) { add(r[1], 4); for (const a of r[4] || []) add(a, 4); }
     if (data) { for (const e of (data.food || []).slice(-300)) if (e && e.src !== 'left') add(e.name, 6); for (const e of data.myFoods || []) add(e && e.name, 6); }
@@ -492,5 +492,5 @@
     });
     return out;
   }
-  window.Heard = { fix, join, fold, sound, FOOD, GYM, _align: align, _ps: ps, _pdist: pdist, _near: (t, thr) => nearName(t, thr == null ? 0.3 : thr), _phrases: () => phrases() };
+  window.Heard = { fix, join, fold, sound, get FOOD() { return FOOD(); }, get GYM() { return GYM(); }, _align: align, _ps: ps, _pdist: pdist, _near: (t, thr) => nearName(t, thr == null ? 0.3 : thr), _phrases: () => phrases() };
 })();

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.78 (idea 19): GymDay's own pictures, layouts and texts stay when unused ones of the libraries are left out -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@layout/wg_*,@drawable/wg_*,@drawable/ic_*,@drawable/sc_*,@mipmap/ic_launcher*,@xml/*,@font/look_*,@raw/look_*,@string/widget_*,@string/sc_*,@string/tile_*,@color/wg_*,@color/ic_*" />

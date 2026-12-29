@@ -280,7 +280,7 @@
   function build() {
     pad = document.createElement('div'); pad.id = 'npad'; pad.className = 'hidden';
     const k = (v, cls, lbl) => `<button class="nk ${cls || ''}" data-k="${v}">${lbl || v}</button>`;
-    pad.innerHTML = `<div class="np-top"><span class="np-what"></span><div class="np-chips" role="group" aria-label="Recent numbers" hidden></div><span class="np-val"></span><button class="nk np-x" data-k="close" aria-label="Close">Done</button></div>
+    pad.innerHTML = `<div class="np-top"><span class="np-what"></span><div class="np-chips" role="group" aria-label="Recent numbers" hidden></div><span class="np-val"></span><button class="nk np-x" data-k="close" aria-label="Close">Done</button></div><div class="np-cam" hidden></div>
       <div class="np-grid">
         ${k(7)}${k(8)}${k(9)}${k('dn', 'fn', '−')}
         ${k(4)}${k(5)}${k(6)}${k('up', 'fn', '+')}
@@ -290,17 +290,23 @@
     document.body.appendChild(pad);
     // the keys never take the focus away from the box being filled in
     pad.addEventListener('pointerdown', e => { e.preventDefault(); });
-    pad.addEventListener('click', e => { const c = e.target.closest('[data-v]'); if (c && cur) { buzz(4); put(c.dataset.v); fresh = true; paint(); return; } const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); });
+    pad.addEventListener('click', e => { if (e.target.closest('[data-cam]') && cur) { buzz(4); return cam(); } const c = e.target.closest('[data-v]'); if (c && cur) { buzz(4); put(c.dataset.v); fresh = true; paint(); return; } const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); });
   }
   const rowOf = el => el.closest('.set-row'), saveOf = row => row && row.querySelector('[data-act="setClose"]');          // 1.69: a ticked set that is being changed: the bright key saves it, as the button on its card does (it did nothing before)
   function show(el) {
-    if (!pad) build();
+    if (!pad) build(); if (cur !== el) { camOff(); found = null; }
     cur = el; buf = el.value || ''; fresh = true;
     el.setAttribute('inputmode', 'none');
     pad.classList.remove('hidden'); document.body.classList.add('npad-open'); paint();
     setTimeout(() => { if (cur === el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30);
   }
-  function hide() { if (pad) pad.classList.add('hidden'); document.body.classList.remove('npad-open'); cur = null; }
+  // 1.78 (88): the weight read with the camera: its picture in place of the keys, the numbers in it to tap
+  let found = null; const camCan = () => !!(cur && cur.dataset.f === 'w' && !cur.dataset.sec && window.Read178 && window.Read178.can()), camOff = () => { if (window.Read178 && window.Read178.busy()) window.Read178.stop(); };
+  function cam() {
+    const el = cur, R = window.Read178; if (!R || !el) return; if (R.busy()) return R.stop();
+    R.camera({ host: pad.querySelector('.np-cam'), begin: () => { pad.classList.add('cam'); }, put: v => { if (cur !== el || !document.body.contains(el)) return; buzz(4); put(String(v)); fresh = true; paint(); }, found: l => { if (cur !== el || !document.body.contains(el)) return; found = l; paint(); }, end: () => { pad.classList.remove('cam'); if (cur) paint(); } });
+  }
+  function hide() { camOff(); found = null; if (pad) pad.classList.add('hidden'); document.body.classList.remove('npad-open'); cur = null; }
   function paint() {
     if (!cur) return;
     const row = rowOf(cur), n = row ? [...row.parentNode.querySelectorAll('.set-row')].indexOf(row) + 1 : 0;
@@ -326,8 +332,9 @@
     const box = pad.querySelector('.np-chips'); if (!box) return;
     const cs = A.curSession(), it = cs && cs.items[+cur.dataset.si], f = cur.dataset.f;
     const l = it && (f === 'w' || f === 'r') ? recent(it.ex, f, cur.value) : [];
-    box.innerHTML = l.map(n => `<button class="np-chip" data-v="${n}" aria-label="${A.fmtW(n)}${f === 'w' ? (cur.dataset.sec ? ' seconds' : ' ' + A.unit()) : ' reps'}">${A.fmtW(n)}</button>`).join('');
-    box.hidden = !l.length; pad.classList.toggle('has-chips', !!l.length);          // in the top line, in place of its label: the pad is no taller
+    const cb = camCan() ? `<button class="np-chip np-camb" data-cam="1" aria-label="Read the weight with the camera">${window.N166 && window.N166.icons && window.N166.icons.camera ? window.N166.ic('camera', 20, 2) : '📷'}</button>` : '', fb = cb && found ? found.map(x => `<button class="np-chip c8-n" data-v="${x.v}" aria-label="${A.fmtW(x.v)} ${x.u}${x.from ? ', written as ' + x.from : ''}">${A.fmtW(x.v)}${x.from ? ` <small>${x.from}</small>` : ''}</button>`).join('') : ''; pad.classList.toggle('one-chip', !!cb && !l.length && !fb);
+    box.innerHTML = cb + fb + l.filter(n => !(fb && found.some(x => x.v === n))).map(n => `<button class="np-chip" data-v="${n}" aria-label="${A.fmtW(n)}${f === 'w' ? (cur.dataset.sec ? ' seconds' : ' ' + A.unit()) : ' reps'}">${A.fmtW(n)}</button>`).join('');
+    box.hidden = !l.length && !cb; pad.classList.toggle('has-chips', !!l.length || !!fb);          // in the top line, in place of its label: the pad is no taller
   }
   function put(v) {
     buf = v; const n = v === '' || v === '.' ? '' : String(parseFloat(v));

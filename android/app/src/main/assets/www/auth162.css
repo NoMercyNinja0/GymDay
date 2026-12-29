@@ -156,6 +156,7 @@ html[data-theme="light"] .otp-ring { color: var(--accent); }
 .fl > textarea.input.grow-box { min-height: 58px; }
 .fl > select.input { appearance: none; -webkit-appearance: none; padding-right: 38px;
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 28px, calc(100% - 15px) 28px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+html[data-theme="light"] .fl > select.input { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); }          /* 1.78: in the light theme another picture was drawn into these 5 px: the arrow was a dot */
 .row > .grow > .fl { margin-bottom: 12px; }
 /* the Terms sheet */
 .terms { margin-top: 4px; }

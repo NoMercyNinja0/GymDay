@@ -7,7 +7,7 @@ html[data-first="light"]:not([data-theme]) #hello166, html[data-first="light"]:n
 .hl-g { display: block; overflow: visible; } .hl-bar { transform-origin: 80px 80px; } .hl-bar .b { fill: #3D9BFF; transform-origin: 80px 80px; } .hl-bar .p { fill: #3D9BFF; } .hl-bar .q { fill: #22E3FF; }
 .hl-ring { fill: none; stroke: #22D3FF; stroke-width: 12; stroke-linecap: round; stroke-dasharray: 100 101; stroke-dashoffset: 100; opacity: 0; transform: rotate(-90deg); transform-origin: 80px 80px; }
 @media (prefers-reduced-motion: no-preference) {
-  .hl-bar .b { animation: hl-b .26s cubic-bezier(.16, 1, .3, 1) both; } .hl-bar .p { animation: hl-p .34s cubic-bezier(.34, 1.4, .64, 1) var(--t) both; }
+  .hl-bar .b { animation: hl-b .17s cubic-bezier(.16, 1, .3, 1) both; } .hl-bar .p { animation: hl-p .22s cubic-bezier(.34, 1.4, .64, 1) var(--t) both; }          /* 1.78: the same, a third quicker */
 }
 @keyframes hl-b { from { transform: scaleX(0); opacity: 0; } } @keyframes hl-p { from { transform: translateX(var(--x)); opacity: 0; } }
 

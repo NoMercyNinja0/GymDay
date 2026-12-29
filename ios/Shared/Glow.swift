@@ -5,12 +5,20 @@ import CoreText
 /// 1.66: the look of everything GymDay draws outside its page: dark blue glass (or white, when GymDay is light)
 /// with the light of the hour, big calm numbers in Outfit, rings and bars from blue to cyan, and the page's own body figure. The same
 /// colours and shapes as Android's (tools/gen_look.py and Look.java there).
-func hue(_ v: UInt32, _ a: Double = 1) -> Color {
+/// 1.78 (81): the blues in the colour chosen in Fun mode (Tint.swift); said(…) is a colour that means something and stays.
+func hue(_ v: UInt32, _ a: Double = 1) -> Color { said(Tint.of(v), a) }
+
+func said(_ v: UInt32, _ a: Double = 1) -> Color {
     Color(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255, opacity: a)
 }
 
 struct Glow {
     let dark: Bool
+
+    init(dark: Bool) {
+        self.dark = dark
+        Tint.load(AppGroup.defaults.string(forKey: Tint.key) ?? "")
+    }
 
     var ink: Color { dark ? .white : hue(0x0B1B3A) }
     var sub: Color { dark ? hue(0xB4C3DE) : hue(0x51617F) }
@@ -26,8 +34,8 @@ struct Glow {
     var tired: Color { dark ? hue(0xFFC58A) : hue(0xA8480A) }
     var day7: Color { dark ? hue(0x9DB0D0) : hue(0x51617F) }
     var protDot: Color { dark ? hue(0x7CE58F) : hue(0x23A35E) }
-    static let btnInk = hue(0x03101E)
-    static let button = LinearGradient(colors: [hue(0x4C93FF), hue(0x22E3FF)], startPoint: .leading, endPoint: .trailing)
+    static var btnInk: Color { hue(0x03101E) }
+    static var button: LinearGradient { LinearGradient(colors: [hue(0x4C93FF), hue(0x22E3FF)], startPoint: .leading, endPoint: .trailing) }
 
     /// The small line at the top has the colour of the hour or the subject.
     func kicker(_ glow: String) -> Color {
@@ -348,12 +356,14 @@ enum BodyPic {
 
     static func levels(_ lit: [String: Int], dark: Bool) -> Paint {
         { p in
+            let c: (UInt32, UInt32)
             switch lit[p] ?? 0 {
-            case 1: return dark ? (0x2F64D6, 0x2450B4) : (0xA8C8FF, 0x93B9FA)
-            case 2: return dark ? (0x4AA0FF, 0x2670EE) : (0x5EA2FF, 0x3F86F6)
-            case 3...: return dark ? (0x3BE9FF, 0x0FA6F2) : (0x1E8BFF, 0x0B55E0)
+            case 1: c = dark ? (0x2F64D6, 0x2450B4) : (0xA8C8FF, 0x93B9FA)
+            case 2: c = dark ? (0x4AA0FF, 0x2670EE) : (0x5EA2FF, 0x3F86F6)
+            case 3...: c = dark ? (0x3BE9FF, 0x0FA6F2) : (0x1E8BFF, 0x0B55E0)
             default: return nil
             }
+            return (Tint.of(c.0), Tint.of(c.1))          // 1.78 (81)
         }
     }
 
@@ -442,11 +452,11 @@ enum BodyPic {
                 c.restoreGState()
             }
         }
-        fill(f.sil, rgb(dark ? (deep ? 0x3D4D74 : 0x7787AB) : 0xD3DCEB))
-        fill(f.head, rgb(dark ? (deep ? 0x455680 : 0x8292B4) : 0xDAE2EF))
-        fill(f.hair, rgb(dark ? (deep ? 0x1D2A4B : 0x33446E) : 0x7C8BAB))
+        fill(f.sil, rgb(Tint.of(dark ? (deep ? 0x3D4D74 : 0x7787AB) : 0xD3DCEB)))
+        fill(f.head, rgb(Tint.of(dark ? (deep ? 0x455680 : 0x8292B4) : 0xDAE2EF)))
+        fill(f.hair, rgb(Tint.of(dark ? (deep ? 0x1D2A4B : 0x33446E) : 0x7C8BAB)))
         for (id, p) in f.parts {
-            guard let col = paint(id) else { fill(p, rgb(dark ? (deep ? 0x31426B : 0x5F719B) : 0xB6C4DC)); continue }
+            guard let col = paint(id) else { fill(p, rgb(Tint.of(dark ? (deep ? 0x31426B : 0x5F719B) : 0xB6C4DC))); continue }
             let b = p.boundingBoxOfPath
             guard let gr = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [rgb(col.0), rgb(col.1)] as CFArray, locations: [0, 1]) else { continue }
             both {

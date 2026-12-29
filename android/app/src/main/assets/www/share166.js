@@ -9,7 +9,7 @@
   const D = S.data, ACT = A.ACT, esc = A.esc, toast = window.toast, num = v => { const n = +v; return isFinite(n) ? n : 0; };
   const plural = (n, w) => `${A.fmtBig ? A.fmtBig(n) : n} ${w}${n === 1 ? '' : 's'}`, MON = i => A.MONTHS_LONG[i], pad = n => String(n).padStart(2, '0');
   const K = 3.6, W = 300, H = 375, NUM = 'GDNum, Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif', TXT = 'Roboto, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
-  const INK = '#FFFFFF', SUB = '#B4C3DE', DATE = '#A9C4E8', WARM = '#FFDCA6';
+  const INK = '#FFFFFF', WARM = '#FFDCA6'; let SUB, DATE, LIT;
 
   // ---------------- the letters and the body's light, loaded once ----------------
   const pics = {}; let kit = null;
@@ -38,7 +38,7 @@
     for (let i = 0; i <= 8; i++) { const t = i / 8, k = (1 - t) * (1 - t) * (1 + 2 * t); r.addColorStop(t * e, `rgba(${rgb},${(a * k).toFixed(3)})`); } r.addColorStop(1, `rgba(${rgb},0)`);
     g.fillStyle = r; g.fillRect(-rx, -rx, rx * 2, rx * 2); g.restore();
   }
-  function glass(g, h) { g.fillStyle = lin(g, W * .36, 0, W * .64, h, [[0, '#182B4E'], [.58, '#0D182B'], [1, '#0A111F']]); g.fillRect(0, 0, W, h); }
+  function glass(g, h) { g.fillStyle = lin(g, W * .36, 0, W * .64, h, [[0, K178('#182B4E')], [.58, K178('#0D182B')], [1, K178('#0A111F')]]); g.fillRect(0, 0, W, h); }
   function box(g, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   const wide = (g, t, size, w, f) => { font(g, size, w, f); return g.measureText(t).width; };
   // words cut to a width, with … at the end
@@ -60,11 +60,11 @@
   function mark(g, x, y, w) {
     const k = w / 70, r = (a, b, c, d, rr, col) => { g.fillStyle = col; if (rr) { box(g, a, b, c, d, rr); g.fill(); } else g.fillRect(a, b, c, d); };
     g.save(); g.translate(x, y); g.scale(k, k); g.translate(-19, -42);
-    r(38, 51, 32, 6, 0, '#3D9BFF'); r(28, 42, 12, 24, 2.4, '#3D9BFF'); r(68, 42, 12, 24, 2.4, '#3D9BFF'); r(19, 46, 10, 16, 2.4, '#22E3FF'); r(79, 46, 10, 16, 2.4, '#22E3FF'); g.restore();
+    r(38, 51, 32, 6, 0, K178('#3D9BFF')); r(28, 42, 12, 24, 2.4, K178('#3D9BFF')); r(68, 42, 12, 24, 2.4, K178('#3D9BFF')); r(19, 46, 10, 16, 2.4, K178('#22E3FF')); r(79, 46, 10, 16, 2.4, K178('#22E3FF')); g.restore();
   }
   const ICON = { trophy: 'M8 4.5h8v5.2a4 4 0 0 1-8 0zM8 6H5.2c0 2.6 1 4.2 3 4.4M16 6h2.8c0 2.6-1 4.2-3 4.4M12 13.8v3M8.8 19.5h6.4M9.8 19.5c0-1.7 1-2.7 2.2-2.7s2.2 1 2.2 2.7' };
   function icon(g, name, x, y, s, col, w) { g.save(); g.translate(x, y); g.scale(s / 24, s / 24); g.strokeStyle = col; g.lineWidth = w || 2; g.stroke(new Path2D(ICON[name])); g.restore(); }
-  function sign(g, y) { const w = wide(g, 'GymDay', 13, 600); say(g, 'GymDay', W - 21 - w, y, 13, 600, TXT, '#D5E3FA'); mark(g, W - 21 - w - 31, y - 8.5, 24); return W - 21 - w - 31; }
+  function sign(g, y) { const w = wide(g, 'GymDay', 13, 600); say(g, 'GymDay', W - 21 - w, y, 13, 600, TXT, K178('#D5E3FA')); mark(g, W - 21 - w - 31, y - 8.5, 24); return W - 21 - w - 31; }
   // the record at the foot, in its warm pill; short when its words don't fit beside GymDay's name
   function pill(g, h, max, ways) {
     const t = ways.find(x => wide(g, x, 13, 600) + 42 <= max) || cut(g, ways[ways.length - 1], 13, 600, TXT, max - 42), w = wide(g, t, 13, 600) + 42;
@@ -73,7 +73,7 @@
   }
 
   // ---------------- the body ----------------
-  const LIT = [null, ['#2F64D6', '#2450B4'], ['#4AA0FF', '#2670EE'], ['#3BE9FF', '#0FA6F2']];
+  const inks = () => { SUB = K178('#B4C3DE'); DATE = K178('#A9C4E8'); LIT = [null, ['#2F64D6', '#2450B4'], ['#4AA0FF', '#2670EE'], ['#3BE9FF', '#0FA6F2']].map(x => x && x.map(K178)); }; inks(); window.Colour178.on(inks);          // 1.78 (63): turned with the rest
   const AREA = { upper: ['upperChest', 'midChest', 'lowerChest', 'frontDelt', 'sideDelt', 'serratus'], upperB: ['latsUpper', 'latsLower', 'rhomboids', 'midTraps', 'lowerTraps', 'teres', 'rearDelt', 'rotatorCuff', 'upperTraps'],
     arms: ['bicepsLong', 'bicepsShort', 'brachialis', 'brachiorad', 'foreFlex'], armsB: ['tricepsLong', 'tricepsLat', 'tricepsMed', 'foreExt'],
     legs: ['rectusFem', 'vastusLat', 'vastusMed', 'adductors', 'hipFlexors'], legsB: ['gluteMain', 'gluteSide', 'hamsOuter', 'hamsInner', 'abductors'], calves: ['gastroMed', 'gastroLat', 'soleus'], core: ['absUpper', 'absLower', 'obliques'] };
@@ -94,11 +94,11 @@
     q.scale(K, K); q.scale(k, k); q.translate(-vx, -vy);
     const both = (p, f) => { f(p); q.save(); q.translate(200, 0); q.scale(-1, 1); f(p); q.restore(); }, fill = p => q.fill(p), parts = V.parts.concat(V.also || []);
     // the glow round what was trained, then the figure over it
-    q.save(); q.shadowBlur = 26 * k * K / 4; for (const [id, , d] of parts) { const l = lit[id] | 0; if (l < 2) continue; q.shadowColor = l >= 3 ? 'rgba(59,233,255,.8)' : 'rgba(74,160,255,.6)'; q.fillStyle = LIT[l][1]; both(new Path2D(d), fill); } q.restore();
-    q.fillStyle = '#3D4D74'; both(new Path2D(V.sil), fill); if (V.head) { q.fillStyle = '#455680'; both(new Path2D(V.head), fill); } if (V.hair) { q.fillStyle = '#1D2A4B'; both(new Path2D(V.hair), fill); }
+    q.save(); q.shadowBlur = 26 * k * K / 4; for (const [id, , d] of parts) { const l = lit[id] | 0; if (l < 2) continue; q.shadowColor = l >= 3 ? K178('rgba(59,233,255,.8)') : K178('rgba(74,160,255,.6)'); q.fillStyle = LIT[l][1]; both(new Path2D(d), fill); } q.restore();
+    q.fillStyle = K178('#3D4D74'); both(new Path2D(V.sil), fill); if (V.head) { q.fillStyle = K178('#455680'); both(new Path2D(V.head), fill); } if (V.hair) { q.fillStyle = K178('#1D2A4B'); both(new Path2D(V.hair), fill); }
     for (const [id, , d] of parts) {
       const l = Math.max(0, Math.min(3, lit[id] | 0)), p = new Path2D(d);
-      if (!l) q.fillStyle = '#31426B';
+      if (!l) q.fillStyle = K178('#31426B');
       else { const n = (d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number); let a = 1e9, b = 1e9, e = -1e9, f = -1e9; for (let i = 0; i + 1 < n.length; i += 2) { a = Math.min(a, n[i]); e = Math.max(e, n[i]); b = Math.min(b, n[i + 1]); f = Math.max(f, n[i + 1]); }
         const r = q.createRadialGradient(a + (e - a) * .46, b + (f - b) * .38, 0, a + (e - a) * .46, b + (f - b) * .38, Math.max(e - a, f - b) * .66 || 1); r.addColorStop(0, LIT[l][0]); r.addColorStop(1, LIT[l][1]); q.fillStyle = r; }
       both(p, fill);
@@ -175,7 +175,7 @@
     const { c, g } = sheet(H), L = window.Lifted171, x = L.of(s), f = facts(s); glass(g, H); light(g, W * .5, H * .50, 300, 280, '34,150,255', .52); light(g, 0, H * 1.08, 260, 200, '128,92,255', .34); light(g, W, H * -.05, 240, 190, '70,150,255', .30);
     say(g, `${dateOf(s.start)}`, 22, 33, 13, 500, TXT, DATE); const ti = lines(g, `I lifted ${x.short ? 'almost ' : ''}${L.things(x)}`, 32, 256, 2); let y = 44; ti.l.forEach(l => { y += ti.s * 1.05; say(g, l, 21.5, y - ti.s * .13, ti.s, 600, NUM, INK); });
     // one row or two of it; of more than twelve one picture with its number
-    const R = L.rowsOf(x.n), lots = x.n > 12, top = y + 6, room = H - 92 - top, gap = R[0] > 4 ? 6 : 8, z = Math.min(lots ? 132 : 186, (room - (R.length - 1) * gap) / R.length, (256 - (R[0] - 1) * gap) / R[0]), num = lots ? `×${x.n}` : '', nz = 46, side = lots ? wide(g, num, nz, 600, NUM) + 12 : 0, blue = lin(g, 0, 0, 32, 32, [[0, '#22E3FF'], [1, '#4C86FF']]);
+    const R = L.rowsOf(x.n), lots = x.n > 12, top = y + 6, room = H - 92 - top, gap = R[0] > 4 ? 6 : 8, z = Math.min(lots ? 132 : 186, (room - (R.length - 1) * gap) / R.length, (256 - (R[0] - 1) * gap) / R[0]), num = lots ? `×${x.n}` : '', nz = 46, side = lots ? wide(g, num, nz, 600, NUM) + 12 : 0, blue = lin(g, 0, 0, 32, 32, [[0, K178('#22E3FF')], [1, K178('#4C86FF')]]);
     R.forEach((m, r) => { const wd = m * z + (m - 1) * gap + side, X0 = W / 2 - wd / 2, Y = top + (room - (R.length * z + (R.length - 1) * gap)) / 2 + r * (z + gap); for (let i = 0; i < m; i++) { g.save(); g.translate(X0 + i * (z + gap), Y); g.scale(z / 32, z / 32); L.paint(g, x.k, blue); g.restore(); } if (lots) say(g, num, X0 + z + 12, Y + z / 2 + nz * .36, nz, 600, NUM, INK); });
     say(g, `${A.fmtBig(Math.round(L.sum(s).v))} ${A.unit()}`, 21.5, H - 44, 27, 500, NUM, INK); say(g, cut(g, `${s.dayName || 'Workout'}, ${plural(f.sets, 'set')}`, 13, 500, TXT, 200), 22, H - 24, 13, 500, TXT, SUB); mark(g, W - 22 - 28, H - 31, 28);
     return c;
@@ -187,7 +187,7 @@
     say(g, `Since ${dateOf(a.first)}`, 22, 33, 13, 500, TXT, DATE); const ti = lines(g, `I’ve eaten ${R.kgT(a.kg)} so far`, 32, 256, 2); let y = 44; ti.l.forEach(l => { y += ti.s * 1.05; say(g, l, 21.5, y - ti.s * .13, ti.s, 600, NUM, INK); });
     // what was eaten in the last 30 days: as many as fit on one line
     const all = R.counts(30).slice(0, 4).map(x => x.t), some = []; for (const t of all) if (some.length < 3 && wide(g, some.concat(t).join(', '), 13, 500) <= 218) some.push(t); const sub = some.length ? some.join(', ') : `Food logged on ${plural(a.days, 'day')}`;
-    const say1 = R.says(a), w1 = lines(g, say1, 21, 256, 1), w = w1.l[0] === say1 ? w1 : lines(g, say1, 19, 256, 2), foot = H - 42 - (w.l.length - 1) * w.s * 1.12, top = y + 4, room = foot - w.s - 6 - top, z = Math.min(168, room); g.save(); g.translate(W / 2 - z / 2, top + (room - z) / 2); g.scale(z / 32, z / 32); L.paint(g, k, lin(g, 0, 0, 32, 32, [[0, '#22E3FF'], [1, '#4C86FF']])); g.restore();
+    const say1 = R.says(a), w1 = lines(g, say1, 21, 256, 1), w = w1.l[0] === say1 ? w1 : lines(g, say1, 19, 256, 2), foot = H - 42 - (w.l.length - 1) * w.s * 1.12, top = y + 4, room = foot - w.s - 6 - top, z = Math.min(168, room); g.save(); g.translate(W / 2 - z / 2, top + (room - z) / 2); g.scale(z / 32, z / 32); L.paint(g, k, lin(g, 0, 0, 32, 32, [[0, K178('#22E3FF')], [1, K178('#4C86FF')]])); g.restore();
     w.l.forEach((l, i) => say(g, l, 21.5, foot + i * w.s * 1.12, w.s, 600, NUM, INK)); say(g, cut(g, sub, 13, 500, TXT, 222), 22, H - 22, 13, 500, TXT, SUB); mark(g, W - 22 - 28, H - 31, 28);
     return c;
   }
@@ -195,19 +195,19 @@
   // ---------------- my own photo with the workout on it (1.71): the photo fills the card, the numbers stand at its foot ----------------
   function onPhoto(s, im) {
     const { c, g } = sheet(H), f = facts(s), iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, k = Math.max(W / iw, H / ih); g.imageSmoothingQuality = 'high'; g.drawImage(im, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k);
-    g.fillStyle = lin(g, 0, 0, 0, 96, [[0, 'rgba(4,8,18,.66)'], [1, 'rgba(4,8,18,0)']]); g.fillRect(0, 0, W, 96); g.fillStyle = lin(g, 0, H - 214, 0, H, [[0, 'rgba(4,8,18,0)'], [.5, 'rgba(4,8,18,.66)'], [1, 'rgba(4,8,18,.93)']]); g.fillRect(0, H - 214, W, 214);
-    say(g, dateOf(s.start), 22, 33, 13, 500, TXT, '#E3ECFB'); sign(g, 33); const ti = lines(g, s.dayName || 'Workout', 29, 256, 2), n = f.rows.length; let y = H - 64;
+    g.fillStyle = lin(g, 0, 0, 0, 96, [[0, K178('rgba(4,8,18,.66)')], [1, K178('rgba(4,8,18,0)')]]); g.fillRect(0, 0, W, 96); g.fillStyle = lin(g, 0, H - 214, 0, H, [[0, K178('rgba(4,8,18,0)')], [.5, K178('rgba(4,8,18,.66)')], [1, K178('rgba(4,8,18,.93)')]]); g.fillRect(0, H - 214, W, 214);
+    say(g, dateOf(s.start), 22, 33, 13, 500, TXT, K178('#E3ECFB')); sign(g, 33); const ti = lines(g, s.dayName || 'Workout', 29, 256, 2), n = f.rows.length; let y = H - 64;
     ti.l.slice().reverse().forEach(l => { say(g, l, 21.5, y, ti.s, 600, NUM, INK); y -= ti.s * 1.06; }); if (f.rec) { const t = records(f).find(x => wide(g, x, 13, 600) <= 226) || 'New record'; icon(g, 'trophy', 21, y - 13, 16, '#FFC56B', 2); say(g, t, 43, y, 13, 600, TXT, WARM); }
     // the numbers in one row, the same size and the same space between them
     let z = 24, x = 22; const one = ([a, b]) => wide(g, a, z, 500, NUM) + (b ? wide(g, b, 12.5, 500) + 4 : 0), all = () => f.rows.reduce((t, r) => t + one(r), 0); while (z > 15 && all() + (n - 1) * 14 > 256) z -= 1; const gap = n > 1 ? Math.min(24, (256 - all()) / (n - 1)) : 0;
-    f.rows.forEach(r => { const [a, b] = r; say(g, a, x, H - 27, z, 500, NUM, INK); if (b) say(g, b, x + wide(g, a, z, 500, NUM) + 4, H - 27, 12.5, 500, TXT, '#C9D6EC'); x += one(r) + gap; });
+    f.rows.forEach(r => { const [a, b] = r; say(g, a, x, H - 27, z, 500, NUM, INK); if (b) say(g, b, x + wide(g, a, z, 500, NUM) + 4, H - 27, 12.5, 500, TXT, K178('#C9D6EC')); x += one(r) + gap; });
     return c;
   }
 
   // ---------------- a month ----------------
   function month(f, withKg, way) {
     const { c, g } = sheet(H), lifts = way === 'lifts' && f.ups.length; glass(g, H); light(g, W * .5, H * 1.12, 320, 220, '255,150,70', .42); light(g, W, H * -.06, 260, 200, '70,150,255', .34);
-    say(g, MON(f.m), 21.5, 46, 27, 600, NUM, INK); const mw = wide(g, MON(f.m), 27, 600, NUM); say(g, String(f.y), 21.5 + mw + 8, 46, 27, 500, NUM, 'rgba(180,195,222,.62)');
+    say(g, MON(f.m), 21.5, 46, 27, 600, NUM, INK); const mw = wide(g, MON(f.m), 27, 600, NUM); say(g, String(f.y), 21.5 + mw + 8, 46, 27, 500, NUM, K178('rgba(180,195,222,.62)'));
     say(g, `${plural(f.n, 'workout')}${f.cur ? ' so far' : ''}, ${A.fmtDur(f.ms)}`, 22, 68, 13.5, 500, TXT, SUB);
     // the foot: up to three numbers
     const st = []; if (A.repsOn() && f.vol > 0) st.push([A.fmtBig(f.vol), `${A.unit()} lifted`, SUB]); if (f.streak > 1) st.push([String(f.streak), 'weeks in a row', '#FFD0A0']);
@@ -226,11 +226,11 @@
     const first = new Date(f.y, f.m, 1), lead = (first.getDay() + 6) % 7, days = new Date(f.y, f.m + 1, 0).getDate(), rows = Math.ceil((lead + days) / 7), on = new Set(), today = new Date();
     D.sessions.forEach(s => { const d = new Date(s.start); if (d.getFullYear() === f.y && d.getMonth() === f.m) on.add(d.getDate()); });
     const y0 = 104, y1 = H - 82, gp = 8, cw = (256 - gp * 6) / 7, ch = Math.min(27, (y1 - y0 - gp * (rows - 1)) / rows), off = (y1 - y0 - ch * rows - gp * (rows - 1)) / 2;
-    'MTWTFSS'.split('').forEach((l, i) => { font(g, 10.5, 600); g.textAlign = 'center'; g.fillStyle = 'rgba(180,195,222,.75)'; g.fillText(l, 22 + i * (cw + gp) + cw / 2, y0 - 9 + off / 2); g.textAlign = 'left'; });
+    'MTWTFSS'.split('').forEach((l, i) => { font(g, 10.5, 600); g.textAlign = 'center'; g.fillStyle = K178('rgba(180,195,222,.75)'); g.fillText(l, 22 + i * (cw + gp) + cw / 2, y0 - 9 + off / 2); g.textAlign = 'left'; });
     for (let d = 1; d <= days; d++) {
       const i = lead + d - 1, X = 22 + (i % 7) * (cw + gp), Y = y0 + off + Math.floor(i / 7) * (ch + gp), later = f.cur && d > today.getDate(); box(g, X, Y, cw, ch, 10);
-      if (!on.has(d)) { g.fillStyle = later ? 'rgba(255,255,255,.045)' : 'rgba(255,255,255,.10)'; g.fill(); if (f.cur && d === today.getDate()) { box(g, X + .6, Y + .6, cw - 1.2, ch - 1.2, 9.4); g.strokeStyle = 'rgba(127,230,255,.55)'; g.lineWidth = 1.2; g.stroke(); } continue; }
-      g.save(); g.shadowColor = 'rgba(34,200,255,.65)'; g.shadowBlur = 12 * K / 1.6; g.fillStyle = lin(g, X, Y, X + cw, Y + ch, [[0, '#4C93FF'], [1, '#22E3FF']]); g.fill(); g.restore();
+      if (!on.has(d)) { g.fillStyle = later ? 'rgba(255,255,255,.045)' : 'rgba(255,255,255,.10)'; g.fill(); if (f.cur && d === today.getDate()) { box(g, X + .6, Y + .6, cw - 1.2, ch - 1.2, 9.4); g.strokeStyle = K178('rgba(127,230,255,.55)'); g.lineWidth = 1.2; g.stroke(); } continue; }
+      g.save(); g.shadowColor = K178('rgba(34,200,255,.65)'); g.shadowBlur = 12 * K / 1.6; g.fillStyle = lin(g, X, Y, X + cw, Y + ch, [[0, K178('#4C93FF')], [1, K178('#22E3FF')]]); g.fill(); g.restore();
     }
     return c;
   }
@@ -244,8 +244,8 @@
     const ms = (t.months || []).map(m => m.n || 0), most = Math.max(1, ...ms), bw = (250 - 11 * 7) / 12, by = 214, bh = 58;
     for (let i = 0; i < 12; i++) {
       const x = 25 + i * (bw + 7), n = ms[i] || 0, z = n ? Math.max(9, bh * n / most) : 4; box(g, x, by - z, bw, z, Math.min(6, z / 2)); g.save();
-      if (n) { const top = i === t.bestM; g.shadowColor = top ? 'rgba(34,210,255,.75)' : 'rgba(60,130,255,.35)'; g.shadowBlur = (top ? 16 : 8) * K / 2; g.fillStyle = lin(g, 0, by - z, 0, by, top ? [[0, '#3BE9FF'], [1, '#3D8BFF']] : [[0, '#4C86F0'], [1, '#2F5CC4']]); } else g.fillStyle = 'rgba(255,255,255,.12)'; g.fill(); g.restore();
-      font(g, 10.5, 600); g.textAlign = 'center'; g.fillStyle = i === t.bestM ? INK : 'rgba(180,195,222,.8)'; g.fillText(MON(i)[0], x + bw / 2, by + 15); g.textAlign = 'left';
+      if (n) { const top = i === t.bestM; g.shadowColor = top ? K178('rgba(34,210,255,.75)') : K178('rgba(60,130,255,.35)'); g.shadowBlur = (top ? 16 : 8) * K / 2; g.fillStyle = lin(g, 0, by - z, 0, by, top ? [[0, K178('#3BE9FF')], [1, K178('#3D8BFF')]] : [[0, K178('#4C86F0')], [1, K178('#2F5CC4')]]); } else g.fillStyle = 'rgba(255,255,255,.12)'; g.fill(); g.restore();
+      font(g, 10.5, 600); g.textAlign = 'center'; g.fillStyle = i === t.bestM ? INK : K178('rgba(180,195,222,.8)'); g.fillText(MON(i)[0], x + bw / 2, by + 15); g.textAlign = 'left';
     }
     const L = [], u = A.unit(), kg = u === 'lb' ? t.vol * .45359237 : t.vol, el = kg / (window.Lifted171 ? 4000 : 6000);
     if (t.streak > 1) L.push([`${t.streak} weeks in a row`, 'without missing one']);

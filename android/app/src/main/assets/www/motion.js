@@ -17,7 +17,7 @@
     const kind = name === lastName ? '' : depth > lastDepth ? 'f' : depth < lastDepth ? 'b' : 't';
     lastName = name; lastDepth = depth;
     if (!kind || !v || calm() || (window.Anim166 && window.Anim166.moving())) return;          // 1.66: a page that grows out of its card does not slide in too
-    v.classList.remove('vin-f', 'vin-b', 'vin-t'); void v.offsetWidth; v.classList.add('vin-' + kind);
+    const had = v.classList.contains('vin-f') || v.classList.contains('vin-b') || v.classList.contains('vin-t'); v.classList.remove('vin-f', 'vin-b', 'vin-t'); if (had) void v.offsetWidth; v.classList.add('vin-' + kind);          // (1.78, 26: only a slide that still runs has to be started over)
     clearTimeout(clearT); clearT = setTimeout(() => v.classList.remove('vin-f', 'vin-b', 'vin-t'), 520);
   };
 
@@ -40,7 +40,7 @@
     const panel = sheet.querySelector('.panel'); if (!panel || off || e.touches.length !== 1) return;
     const t = e.target;
     if (!panel.contains(t) || panel.scrollTop > 0) return;
-    if (t.closest('input, textarea, select, .chat-list, .cm-list, .bz.zoomed, [data-nodrag]')) return;      // 1.35: a zoomed body map drags the body
+    if (t.closest('input, textarea, select, .chat-list, .cm-list, .bz.zoomed, [data-nodrag], .ar-grip, .fv-grip')) return;          // (1.78, 115: a finger on ≡ carries that row; the menu went down with it and closed)      // 1.35: a zoomed body map drags the body
     for (let n = t; n && n !== panel; n = n.parentElement) if (n.scrollTop > 0) return;          // 1.71.2: a list inside the menu that is scrolled down (What's new): a pull scrolls it back, it does not close the menu
     drag = { panel, y: e.touches[0].clientY, x: e.touches[0].clientX, dy: 0, from: 0, on: false, h: 0, last: [[e.timeStamp, e.touches[0].clientY]] };
   }, { passive: true });
@@ -54,6 +54,7 @@
   sheet.addEventListener('touchmove', e => {
     if (!drag) return;
     if (e.touches.length > 1) { const d = drag; drag = null; if (d.on) backUp(d); return; }
+    if (!drag.on && drag.panel.querySelector('.ar-lift, .fv-lift')) { drag = null; return; }          // 1.78 (115): a row that was pressed and held is being carried
     const y = e.touches[0].clientY, dy = y - drag.y, dx = e.touches[0].clientX - drag.x;
     if (!drag.on) {
       if (dy < -6 || Math.abs(dx) > Math.abs(dy) + 6) { drag = null; return; }      // scrolling up or sideways: not ours
@@ -128,7 +129,7 @@
   function celebrate() {
     if (calm()) return;
     const box = document.createElement('div'); box.className = 'confetti';
-    const cols = ['#22E3FF', '#3D9BFF', '#34E3A0', '#FFFFFF', '#7CB8FF'];
+    const cols = [K178('#22E3FF'), K178('#3D9BFF'), '#34E3A0', '#FFFFFF', K178('#7CB8FF')];
     for (let i = 0; i < 26; i++) {
       const p = document.createElement('i');
       p.style.left = (8 + Math.random() * 84) + '%'; p.style.background = cols[i % cols.length];
@@ -172,10 +173,10 @@
   const fill = q => { const ic = q.querySelector('.nav-ic'); npIc.innerHTML = ic ? ic.innerHTML : ''; npT.textContent = tabName(q); };          // the pill's own copy of a tab's icon and name (shown only while a finger slides)
   // the pill slides and widens to the new tab; the other tabs glide to their new places (they move because the open one is wider),
   // and the new tab's name fades in
-  function placePill(b, instant, x0, w0, x1, w1) {
-    const list = btns(), moves = [], anim = !instant && !calm() && !!pill.animate && x0 != null;
-    if (anim) list.forEach(q => { const was = lastX.get(q), now = q.offsetLeft; if (was != null && Math.abs(was - now) > 1) moves.push([q, was - now]); });
-    lastX = new Map(list.map(q => [q, q.offsetLeft]));
+  function placePill({ b, instant, x0, w0, x1, w1, at }) {
+    const moves = [], anim = !instant && !calm() && !!pill.animate && x0 != null;
+    if (anim) at.forEach(([q, now]) => { const was = lastX.get(q); if (was != null && Math.abs(was - now) > 1) moves.push([q, was - now]); });
+    lastX = new Map(at);
     pill.style.transition = 'none'; pill.style.opacity = '1'; pill.style.width = w1 + 'px'; pill.style.transform = `translateX(${x1}px)`;
     if (!anim || (Math.abs(x1 - x0) < 1 && Math.abs(w1 - w0) < 1 && !moves.length)) return;
     try {
@@ -186,12 +187,9 @@
       if (t && Math.abs(x1 - x0) > 1) t.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 110, easing: 'ease-out', fill: 'backwards' });
     } catch (e) { }
   }
-  function place(b, instant) {
-    if (!b) { pill.style.opacity = '0'; return; }
-    const w1 = b.offsetWidth, x1 = b.offsetLeft, m = /translateX\((-?[\d.]+)px\)/.exec(pill.style.transform || ''), x0 = m ? parseFloat(m[1]) : null, w0 = parseFloat(pill.style.width) || w1;
-    placePill(b, instant, x0, w0, x1, w1);
-  }
-  const placeOn = instant => place($('#nav .nav-btn.on'), instant);
+  // first where everything is, then the pill and the tabs are moved (1.78, 26: with the other helpers that look at a new page)
+  const measure = (b, instant) => { if (!b) return null; const w1 = b.offsetWidth, x1 = b.offsetLeft, m = /translateX\((-?[\d.]+)px\)/.exec(pill.style.transform || ''); return { b, instant, x0: m ? parseFloat(m[1]) : null, w0: parseFloat(pill.style.width) || w1, x1, w1, at: btns().map(q => [q, q.offsetLeft]) }; };
+  const placeOn = instant => window.Fast.after(() => measure($('#nav .nav-btn.on'), instant), m => { if (m) placePill(m); else pill.style.opacity = '0'; });
   let first = true;
   const after1 = A.afterRender;
   A.afterRender = name => { if (after1) after1(name); if (!nav.classList.contains('dragging')) placeOn(first); first = false; };      // while a finger slides the pill, the finger places it
@@ -403,19 +401,25 @@
   // ---------------- pull down to refresh (on screens that say how: VIEWS[name].refresh) ----------------
   let pd = null; const ptr = document.createElement('div'); ptr.id = 'ptr'; ptr.innerHTML = '<i></i>'; document.body.appendChild(ptr);
   const canRefresh = () => { const v = A.VIEWS[A.top().name]; return v && typeof v.refresh === 'function' && $('#sheet').classList.contains('hidden') && !document.body.classList.contains('sel-mode'); };          // (not while ticking several)
-  document.addEventListener('touchstart', e => { pd = null; if (e.touches.length === 1 && window.scrollY <= 0 && canRefresh() && !e.target.closest('.chat-list, input, textarea, #nav, .bz.zoomed')) pd = { y: e.touches[0].clientY, x: e.touches[0].clientX, d: 0, on: false }; }, { passive: true });
-  document.addEventListener('touchmove', e => {
+  const unpull = () => { const on = pd && pd.on; pd = null; if (on) { ptr.classList.remove('ready'); ptr.style.opacity = '0'; ptr.style.transform = ''; } };          // 1.78 (115): a pull the phone takes away (its own shade, a call), or that a second finger joins, takes its ring with it: it stayed on the page before
+  document.addEventListener('touchcancel', unpull);
+  // (a page drawn again under the finger, by a sync: the finger's events then go only to the element it first touched, so they are heard there too)
+  let pEl = null; const unhear = () => { if (pEl) { pEl.removeEventListener('touchmove', pull); pEl.removeEventListener('touchend', pullEnd); pEl.removeEventListener('touchcancel', unpull); pEl = null; } };
+  document.addEventListener('touchstart', e => { unpull(); unhear(); if (e.touches.length === 1 && window.scrollY <= 0 && canRefresh() && !e.target.closest('.chat-list, input, textarea, #nav, .bz.zoomed')) { pd = { y: e.touches[0].clientY, x: e.touches[0].clientX, d: 0, on: false }; pEl = e.target; pEl.addEventListener('touchmove', pull, { passive: true }); pEl.addEventListener('touchend', pullEnd); pEl.addEventListener('touchcancel', unpull); } }, { passive: true });
+  document.addEventListener('touchmove', pull, { passive: true });
+  function pull(e) {
     if (!pd) return;
     if (document.body.classList.contains('kc-dragging')) { pd = null; ptr.classList.remove('ready'); ptr.style.opacity = '0'; ptr.style.transform = ''; return; }      // a food being dragged to another meal
     const dy = e.touches[0].clientY - pd.y, dx = e.touches[0].clientX - pd.x;
     if (!pd.on) { if (dy < 0 || Math.abs(dx) > Math.abs(dy)) { pd = null; return; } if (dy < 14) return; pd.on = true; }
     pd.d = Math.min(110, dy * 0.5); ptr.style.transform = `translate(-50%, ${pd.d}px)`; ptr.style.opacity = String(Math.min(1, pd.d / 60)); ptr.classList.toggle('ready', pd.d >= 64);
-  }, { passive: true });
-  document.addEventListener('touchend', () => {
-    if (!pd) return; const d = pd; pd = null; if (!d.on) return;
+  }
+  document.addEventListener('touchend', pullEnd);
+  function pullEnd() {
+    unhear(); if (!pd) return; const d = pd; pd = null; if (!d.on) return;
     if (d.d >= 64 && canRefresh()) { ptr.classList.add('spin'); buzz(10); try { A.VIEWS[A.top().name].refresh(A.top().params || {}); } catch (e) { } setTimeout(() => { ptr.classList.remove('spin', 'ready'); ptr.style.opacity = '0'; ptr.style.transform = ''; }, 700); }
     else { ptr.classList.remove('ready'); ptr.style.opacity = '0'; ptr.style.transform = ''; }
-  });
+  }
 
   // ---------------- numbers count up when a screen opens ----------------
   let lastView = '';
@@ -425,22 +429,23 @@
     if (name === lastView || calm()) { lastView = name; return; } lastView = name;
     $$('#view .stat .v, #view .mrow .n, #view .countup').forEach(el => {
       const m = /^(\d{1,6})(\.\d)?$/.exec(el.textContent.trim()); if (!m || el.children.length) return;
-      const to = parseFloat(m[0]), dec = m[2] ? 1 : 0, t0 = performance.now(), full = el.textContent; if (to < 2) return;
-      const step = now => { const k = Math.max(0, Math.min(1, (now - t0) / 520)), e = 1 - Math.pow(1 - k, 3);          /* 1.72: the first picture's own time can lie before the start: it showed a number below zero for a moment */ if (!document.body.contains(el)) return; el.textContent = k >= 1 ? full : (to * e).toFixed(dec); if (k < 1) requestAnimationFrame(step); };
+      const to = parseFloat(m[0]), dec = m[2] ? 1 : 0, t0 = performance.now(), full = el.textContent; if (to < 2) return; el.dataset.full = full;          // (1.78: what it will say; a11y.js names the button by it, not by the number on its way)
+      const step = now => { const k = Math.max(0, Math.min(1, (now - t0) / 520)), e = 1 - Math.pow(1 - k, 3);          /* 1.72: the first picture's own time can lie before the start: it showed a number below zero for a moment */ if (!document.body.contains(el)) return; el.textContent = k >= 1 ? full : (to * e).toFixed(dec); if (k < 1) requestAnimationFrame(step); else delete el.dataset.full; };
       requestAnimationFrame(step);
     });
   };
 
   // ---------------- press and hold a day for its quick actions ----------------
-  let lp = null;
+  let lp = null, ate = 0;          // ate (1.78, 115): 1 while the finger that opened the menu is still down, then the time it lifted
   const lpStop = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
   document.addEventListener('touchstart', e => {
     lpStop(); const c = e.target.closest && e.target.closest('.card.tap[data-act="openDay"]'); if (!c || e.touches.length !== 1 || e.target.closest('button')) return;
     const x = e.touches[0].clientX, y = e.touches[0].clientY;
-    lp = { x, y, t: setTimeout(() => { lp = null; const d = S.getDay(c.dataset.id); if (!d) return; buzz(18); c.dataset.held = '1'; setTimeout(() => { delete c.dataset.held; }, 900); dayMenu(d); }, 520) };
+    lp = { x, y, t: setTimeout(() => { lp = null; const d = S.getDay(c.dataset.id); if (!d || !c.isConnected) return; buzz(18); c.dataset.held = '1'; setTimeout(() => { delete c.dataset.held; }, 900); ate = 1; dayMenu(d); }, 520) };
   }, { passive: true });
   document.addEventListener('touchmove', e => { if (lp && (Math.abs(e.touches[0].clientX - lp.x) > 10 || Math.abs(e.touches[0].clientY - lp.y) > 10)) lpStop(); }, { passive: true });
-  document.addEventListener('touchend', lpStop); document.addEventListener('touchcancel', lpStop);
+  const lpEnd = () => { lpStop(); if (ate === 1) ate = Date.now(); }; document.addEventListener('touchend', lpEnd); document.addEventListener('touchcancel', lpEnd);
+  document.addEventListener('click', e => { if (!ate) return; const own = ate === 1 || Date.now() - ate < 400; ate = 0; if (own) { e.stopPropagation(); e.preventDefault(); } }, true);          // the finger lifts over the menu it opened: where that click lands is not a tap beside the menu, which closed it again
   document.addEventListener('click', e => { const c = e.target.closest && e.target.closest('.card.tap[data-held]'); if (c) { delete c.dataset.held; e.stopPropagation(); e.preventDefault(); } }, true);   // the hold is not also a tap
   document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.card.tap[data-act="openDay"]')) e.preventDefault(); });
   function dayMenu(d) {
@@ -459,4 +464,5 @@
   };
 
   window.Motion.undoToast = undoToast;
+  window.Motion.note = (msg, label, fn) => push({ msg: String(msg), btns: [{ label, fn, alt: true }], ms: 9000, hold: true });          // 1.78: a message with one button that isn't Undo
 })();

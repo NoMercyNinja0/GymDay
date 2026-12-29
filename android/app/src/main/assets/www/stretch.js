@@ -92,8 +92,8 @@
         <p class="xs dim mt8">Hold each stretch about 30 seconds, tight but not painful. It helps you loosen up after training; studies found it changes soreness very little.</p>${srcRows('str')}</div>`;
       return h;
     },
-    mount() { if (cd && cd.run && !tick) startTick(); if (S.isAndroid && window.Android && window.Android.keepAwake) window.Android.keepAwake(!!(cd && cd.run) || !!D.active); },
-    leave() { stopTick(); if (cd) cd.run = false; if (S.isAndroid && window.Android && window.Android.keepAwake && !D.active) window.Android.keepAwake(false); }
+    mount() { if (cd && cd.run && !tick) startTick(); A.awake(!!(cd && cd.run) || (!!D.active && A.keepOn())); },          // (a stretch being timed keeps the screen on: the page tells you when to change; 1.78: else as Settings says)
+    leave() { stopTick(); if (cd) cd.run = false; A.awake(false); }
   };
   function open(s) {
     cd = { ids: pickFor(s), i: 0, side: 0, left: HOLD, run: false, done: false };

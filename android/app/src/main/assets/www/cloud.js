@@ -75,7 +75,7 @@
       setStatus('idle'); fire('auth'); return false;
     }
     if (pick === 'clean') S.wipeLocal();
-    M.session = p; M.rev = null; M.hash = null; M.owner = { id: p.user.id, email: p.user.email }; S.saveMeta();
+    M.session = p; M.rev = null; M.hash = null; M.sent = null; M.owner = { id: p.user.id, email: p.user.email }; S.saveMeta();
     setStatus('idle'); fire('auth');
     return true;
   }
@@ -86,7 +86,7 @@
     Object.keys((M.pics || {}).u || {}).forEach(k => S.deletePhoto('av_' + k)); Object.keys((M.pics || {}).c || {}).forEach(k => S.deletePhoto('lg_' + k));
     Object.keys(M.postPics || {}).forEach(k => S.deletePhoto('po_' + k)); M.postPics = null; M.bellAt = null;          // 1.71: photos of posts
     Object.keys(M.mealPics || {}).forEach(k => S.deletePhoto('mp_' + k));                  // 1.48: photos of meals club mates put up
-    M.session = null; M.pending = null; M.rev = null; M.hash = null; M.shared = {}; M.photos = {}; M.profile = null; M.pics = null; M.bestsHash = null; M.newsSeen = null; M.foodShared = {}; M.foodBase = null; M.foodAsked = 0; M.mealPics = null; M.cc = null; M.blocked = {}; M.reportQ = []; M.blockQ = []; S.saveMeta();     // 1.62: M.cc = the last club pages kept on the phone
+    M.session = null; M.pending = null; M.rev = null; M.hash = null; M.sent = null; M.shared = {}; M.photos = {}; M.profile = null; M.pics = null; M.bestsHash = null; M.newsSeen = null; M.foodShared = {}; M.foodBase = null; M.foodAsked = 0; M.mealPics = null; M.cc = null; M.blocked = {}; M.reportQ = []; M.blockQ = []; S.saveMeta();     // 1.62: M.cc = the last club pages kept on the phone
   }
   // 1.62: the bot check. When the server asks for one (Supabase's CAPTCHA switch, with Cloudflare Turnstile), sending a code and
   // signing in with a password carry the token of the check. Which check (its site key) the server says (gd_bot, server v1.16): no
@@ -131,7 +131,7 @@
   // code for the sheet, which knows them as current_password_required and current_password_mismatch
   async function setPassword(password, current) {
     const body = current ? { password, current_password: current } : { password };
-    try { await authed(t => http('/auth/v1/user', { method: 'PUT', body, token: t })); }
+    try { await authed(t => http('/auth/v1/user', { method: 'PUT', body, token: t })); if (window.Push178) window.Push178.only(); }          // 1.78 (18): a new password signs out the other phones, so they are not told anything any more either
     catch (e) {
       if (e.code === 'current_password_required') throw CloudError('Type your current password too.', { status: e.status, code: e.code });
       if (e.code === 'current_password_invalid' || e.code === 'current_password_mismatch') throw CloudError("That isn't this account's current password.", { status: e.status, code: 'current_password_mismatch' });
@@ -179,7 +179,7 @@
       try { keep(await http('/auth/v1/token?grant_type=refresh_token', { body: { refresh_token: M.session.refresh_token } })); }
       catch (e) {
         if (!e.offline && e.status >= 400 && e.status < 500 && e.status !== 429) {   // the sign-in itself is no longer good
-          M.session = null; M.rev = null; M.hash = null; S.saveMeta(); setStatus('signedout'); fire('auth');
+          M.session = null; M.rev = null; M.hash = null; M.sent = null; S.saveMeta(); setStatus('signedout'); fire('auth');
           throw CloudError('You were signed out. Sign in again to keep saving to your account.', { signedOut: true });
         }
         throw e;
@@ -224,10 +224,50 @@
     ST.used[key] = 1; return { v: d[key] };
   }
   const rpc = (fn, args) => {
+    const b = fromBeat(fn, args); if (b) return Promise.resolve(b.v);          // 1.78 (32)
     const k = FROM_START[fn];
-    if (!k || !ST.p) return call(fn, args);
+    if (!k || !ST.p) return TELLS[fn] ? call(fn, args).then(r => { if (window.Push178) window.Push178.poke(); return r; }) : call(fn, args);
     return took(k, args).then(r => (r ? r.v : call(fn, args)));
   };
+  // 1.78 (18): what somebody else may be told about by a notification (push178.js); gd-push only sends what the server has noted down itself
+  const TELLS = { gd_chat_send: 1, gd_comment: 1, gd_post_plan: 1, gd_days_share: 1, gd_workin_ask: 1, gd_workin_answer: 1, gd_workin_after: 1 };
+  // 1.78 (105, 114): problem reports and corrections of meal reads, each only with a yes (better178.js; server v1.28), and the lists of the person who looks after GymDay
+  const better = {
+    problem: (list, os, osv) => rpc('gd_problem', { p_list: list, p_os: os || '', p_osv: osv || '' }), fix: (list, src) => rpc('gd_read_fix', { p_list: list, p_src: src || 'photo' }),
+    problems: () => rpc('gd_problem_list'), problemDone: (msg, place) => rpc('gd_problem_done', { p_msg: msg, p_place: place || '' }), fixes: () => rpc('gd_read_fix_list', { p_limit: 100 })
+  };
+  const push = {
+    config: () => rpc('gd_push_config'),
+    register: (token, kind, tz, prefs) => rpc('gd_push_register', { p_token: token, p_kind: kind, p_tz: tz, p_prefs: prefs || {} }),
+    unregister: token => rpc('gd_push_unregister', { p_token: token || null }),          // null: every phone of this account
+    go: () => authed(t => http('/functions/v1/gd-push', { body: {}, token: t, timeout: 15000 }))
+  };
+  // ---------------- 1.78 (32): one "anything new?" while GymDay is open ----------------
+  // Three parts of the app look for something new, each by its own clock: the account's revision (sync, about every 3 minutes), what's new in the
+  // clubs (3 minutes) and the askings to work in (40 seconds, later 2 minutes). Every look was a call of its own, and a phone's radio stays awake
+  // for some seconds after each. Now one clock looks: when a part is due, the others that will be due soon come along in the same call (gd_pulse,
+  // server v1.26). Nothing is asked for later than before, some of it earlier. Each piece is handed on the way the opening call's pieces are: the
+  // part asks for it as always and finds it here. A server without gd_pulse, or a piece that did not come: that part asks on its own, as before.
+  // beat.add(piece, { want: may it be asked now, last: when it was asked, every: how often (ms), go: ask for it })
+  const BEAT = new Map(), BEAT_FN = { gd_rev: 'rev', gd_news: 'news', gd_workin_feed: 'feed', gd_live_all: 'live' }, noPulse = window.__pulse178 === false; let PU = null, puOff = noPulse, puBusy = false;
+  function fromBeat(fn, args) {
+    const k = BEAT_FN[fn], P = PU; if (!k || !P || P.used[k] || Date.now() - P.at > 15000 || !signedIn() || M.session.user.id !== P.uid || !Object.prototype.hasOwnProperty.call(P.d, k)) return null;
+    if (k === 'news' && !(Math.abs(Date.parse(args && args.p_since) - Date.parse(P.since)) < 120000)) return null;          // only the same "since"
+    P.used[k] = 1; return { v: P.d[k] };
+  }
+  const beat = { add: (k, o) => { BEAT.set(k, o); }, off: () => noPulse, tick: () => pulse(), now: () => pulse(true), state: () => ({ off: puOff, at: PU && PU.at, parts: PU && Object.keys(PU.d) }) };
+  async function pulse(all) {          // all: everything now, because a notification came while GymDay is open (push178.js)
+    if (noPulse || puBusy || !signedIn() || document.hidden) return; const now = Date.now(), L = [];
+    for (const [k, o] of BEAT) { try { if (o.want()) L.push({ k, o, left: o.last() + o.every() - now, every: o.every() }); } catch (e) { /* a part that is not ready yet */ } }
+    const due = all ? L : L.filter(x => x.left <= 5000); if (!due.length) return; const take = puOff || all ? due : L.filter(x => x.left <= Math.min(95000, x.every * 0.6)); let got = null;          // (5 s: a part says when its answer came, a little after this clock's tick; without them every other tick would be missed)
+    if (!puOff && take.length > 1) {
+      puBusy = true; const uid = M.session.user.id, since = new Date(now - 7 * 86400000).toISOString();
+      try { const d = await call('gd_pulse', { p_since: since, p_parts: take.map(x => x.k) }); if (d && d.v === 1) got = PU = { d, uid, since, at: Date.now(), used: {} }; }
+      catch (e) { if (e && ((e.status && e.status !== 401 && e.status !== 429) || /^(PGRST202|42883)$/.test(String(e.code || '')))) puOff = true; }          // this server has none: not asked again until GymDay is opened again
+      puBusy = false; if (!signedIn()) return;
+    }
+    for (const x of take) if (all || x.left <= 5000 || (got && Object.prototype.hasOwnProperty.call(got.d, x.k))) { try { x.o.go(); } catch (e) { setTimeout(() => { throw e; }, 0); } }
+  }
   // coming back to the app after a few minutes: ask again, before the parts of the app that refresh themselves
   const startAgain = () => { if (signedIn() && !document.hidden && Date.now() - ST.asked > ST_AGAIN) startAsk(); };
   // training now (v1.7): say that a workout is running (again every few minutes), and ask who in my clubs is training
@@ -343,6 +383,7 @@
   async function signOut() {
     const t = M.session && M.session.access_token;
     clearTimeout(timer); clearTimeout(retryT);
+    if (t && window.Push178) await window.Push178.leave();          // 1.78 (18): this phone is not told anything any more (4 seconds at most)
     if (t) { try { await http('/auth/v1/logout?scope=local', { token: t, timeout: 6000 }); } catch (e) { } }
     forget(); setStatus('idle'); fire('auth');
   }
@@ -350,6 +391,7 @@
   // can't be reached, nothing changes here and the error says so. Other phones find out at their next check (within an hour).
   async function signOutAll() {
     clearTimeout(timer); clearTimeout(retryT);
+    if (window.Push178) await window.Push178.leave(true);          // 1.78 (18): and none of the other phones
     await authed(t => http('/auth/v1/logout?scope=global', { token: t, timeout: 10000 }));
     forget(); setStatus('idle'); fire('auth');
   }
@@ -370,13 +412,20 @@
   let busy = false, queued = false, queuedPull = false, timer = null, retryT = null, backoff = 0, lastPull = 0;
   let leaving = false;                     // 1.62 (B3): the account is being deleted: no save and no upload starts meanwhile
   function touch() { if (!signedIn() || leaving) return; clearTimeout(timer); timer = setTimeout(() => sync(false), 2500); }
+  // 1.78 (28): after a save the account has what this phone has: from then on only what changed is sent (store.js patch, the server's gd_save2). M.sent: that
+  // moment, the order of the lists the person sorts, and when the two were last compared in full. A server without gd_save2: the whole log, as before.
+  let noPatch = window.__patch178 === false; const canPatch = () => !noPatch && !!M.sent && M.sent.at > 0 && M.rev > 0 && Date.now() >= M.sent.at - 1000, PATCH_MAX = 300000, DEEP = 7 * 864e5;
+  const sent = m => { if (m.era !== S.era()) { M.sent = null; return; } delete m.era; m.deep = (M.sent && M.sent.deep) || Date.now(); M.sent = m; };          // (m: taken when what went up was read, not when the answer came: a person goes on typing, or deletes everything)
+  const cnt = k => { const c = M.sy = M.sy || {}; c[k] = (c[k] || 0) + 1; };          // (how often each way was used: Check this phone)
+  // the two are not what was thought: read the account's log, put both together (nothing that only one side has is lost), and the whole log goes up after it
+  async function afresh() { M.sent = null; M.hash = null; const r = await rpc('gd_load'); if (r && r.data) return mergeIn(r); M.rev = 0; return false; }
   // r = { rev, data } from the account. No awaits in here, so nothing typed meanwhile can be lost.
   function mergeIn(r) {
     const local = S.syncDoc(), merged = S.mergeDocs(local, r.data), sm = S.stable(merged);
     let changed = false;
     if (sm !== S.stable(local)) { S.applyDoc(merged); changed = true; }
     M.rev = r.rev;
-    M.hash = sm === S.stable(r.data) ? S.hash(sm) : null;
+    M.hash = sm === S.stable(r.data) ? S.hash(sm) : null; if (noPatch) M.sent = null; else sent(S.moment(M.hash ? null : r.data));          // (1.78: the same in both places now, or what the account still lacks)
     return changed;
   }
   async function sync(pull) {
@@ -391,12 +440,31 @@
         if (rev > 0 && rev !== M.rev) { const r = await rpc('gd_load'); if (r && r.data) applied = mergeIn(r) || applied; }
         else if (!rev) M.rev = 0;
       }
-      for (let i = 0; i < 6; i++) {
-        const doc = S.syncDoc(), h = S.hash(S.stable(doc));
-        if (h === M.hash && M.rev) break;
+      for (let i = 0, order = false, full = false; i < 8; i++) {
+        if (!full && canPatch()) {
+          const m = S.moment(), q = S.patch(M.sent, order); if (!q.n && !q.odd) break; const text = JSON.stringify(q.p);
+          if (q.n && text.length <= PATCH_MAX) {
+            let res = null; try { res = await rpc('gd_save2', { p_base: M.rev, p_patch: q.p }); } catch (e) {
+              if (/^(PGRST202|42883)$/.test(String(e && e.code || '')) || (e && e.status === 404)) { noPatch = true; continue; }          // this server has none
+              if (!e || e.offline || e.signedOut || e.status === 401) throw e;
+              M.sent = null; full = true; cnt('err'); if (e.status === 429 || e.status >= 500) throw e; continue;          // it could not take it: the whole log, now or at the next try. Never the same thing over and over
+            }
+            if (res && res.ok) { M.rev = res.rev; M.hash = null; cnt('part'); sent(m); break; }
+            if ((!res || !res.data) && !order) { order = true; cnt('order'); continue; }          // it didn't add up: once more with the order of every list (one was sorted again)
+            if (!res || !res.data) { cnt('check'); full = true; applied = await afresh() || applied; continue; }          // still not: see above
+            cnt('merge'); applied = mergeIn(res) || applied; continue;          // another device saved first
+          }
+          if (q.odd) { cnt('odd'); applied = await afresh() || applied; continue; }          // (the log on this phone is another one than was sent, with no change to show for it: a copy put back, two windows of the website)
+        }
+        const m = S.moment(), doc = S.syncDoc(), h = S.hash(S.stable(doc));
+        if (h === M.hash && M.rev) { if (!M.sent) sent(m); break; }
         const res = await rpc('gd_save', { p_data: doc, p_base: M.rev || 0 });
-        if (res && res.ok) { M.rev = res.rev; M.hash = h; break; }
+        if (res && res.ok) { M.rev = res.rev; M.hash = h; cnt('whole'); sent(m); break; }
         applied = mergeIn(res) || applied;                       // another device saved first: combine, then try again
+      }
+      // 1.78: once a week the two are compared in full (one download); a difference nobody noticed is put right with the whole log
+      if (pull && canPatch() && !document.hidden && Date.now() - (M.sent.deep || 0) > DEEP) {
+        const r = await rpc('gd_load'); if (r && r.data && r.rev === M.rev) { const same = S.stable(S.syncDoc()) === S.stable(r.data); M.sent.deep = Date.now(); cnt(same ? 'same' : 'differ'); if (!same && !S.patch(M.sent).n) { applied = mergeIn(r) || applied; queued = true; } }
       }
       M.lastSync = state.lastSync = Date.now();
       M.owner = { id: M.session.user.id, email: M.session.user.email };
@@ -592,13 +660,12 @@
     for (const it of (s.items || [])) {
       if (it.skipped) continue;
       const done = (it.sets || []).filter(x => x.done); if (!done.length) continue;
-      exN++; setN += done.length;
-      const ex = S.getEx(it.ex);
+      const ex = S.getEx(it.ex), run = !!(window.Cardio178 && window.Cardio178.isCd(it)); exN++; if (!run) setN += done.length;          // (1.78: a run is an exercise, not a set)
       if (ex && ex.track !== 'time') done.forEach(x => { vol += S.volOf ? S.volOf(ex, x, s.start) : n0(x.w) * n0(x.r); lift += S.loadOf ? S.loadOf(ex, x, s.start) : n0(x.w); });          // 1.46: Store.volOf
       // v1.28: the exercise's id and the sets and reps too, so a club mate can do the same workout ("Do this workout")
-      if (full && ex) { const rs = done.map(x => n0(x.r)).filter(r => r > 0).sort((p, q) => p - q); items.push({ name: ex.name, text: api.describe ? String(api.describe(done, ex)) : done.length + ' sets', ex: ex.id, n: done.length, r: rs.length ? rs[rs.length >> 1] : 0 }); if (window.Share172) items[items.length - 1].b = window.Share172.best(done, ex).slice(0, 40); }          // 1.72: its best set too
+      if (full && ex) { const rs = window.Cardio178 && window.Cardio178.is(ex) ? [] : done.map(x => n0(x.r)).filter(r => r > 0).sort((p, q) => p - q); items.push({ name: ex.name, text: api.describe ? String(api.describe(done, ex)) : done.length + ' sets', ex: ex.id, n: done.length, r: rs.length ? rs[rs.length >> 1] : 0 }); if (window.Share172) items[items.length - 1].b = window.Share172.best(done, ex).slice(0, 40); }          // 1.72: its best set too
     }
-    if (!setN || !s.start) return null; const recs = full && window.Share172 ? window.Share172.records(s) : [];          // 1.72: what the new records are, for those who share everything
+    if (!exN || !s.start) return null; const recs = full && window.Share172 ? window.Share172.records(s) : [];          // 1.72: what the new records are, for those who share everything
     return { id: String(s.id), started_at: new Date(s.start).toISOString(), gym_ms: Math.max(0, Math.round(S.gymMs(s))),
       day_name: String(s.dayName || 'Workout').slice(0, 60), ex_count: exN, set_count: setN, detail: full ? Object.assign({ items: items.slice(0, 40) }, recs.length ? { prs: recs } : {}) : null,
       volume: Math.round(vol * perKg() * 10) / 10, prs: (s.prs || []).length, lifted: Math.round(lift * perKg() * 10) / 10 };
@@ -833,7 +900,8 @@
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', () => { if (signedIn()) sync(true); });
     const resume0 = window.appResume; window.appResume = () => { startAgain(); if (resume0) resume0(); wake(); };
-    setInterval(() => { if (signedIn() && !document.hidden && Date.now() - lastPull > 170000) sync(true); }, 60000);
+    if (noPulse) setInterval(() => { if (signedIn() && !document.hidden && Date.now() - lastPull > 170000) sync(true); }, 60000);
+    else { beat.add('rev', { want: () => !busy && !leaving && ownerOk(), last: () => lastPull, every: () => 170000, go: () => sync(true) }); setInterval(pulse, 20000); }
     if (signedIn()) { startAsk(); sync(true); if (!M.profile) loadProfile().then(() => { fire('auth'); extras(); }).catch(() => { }); }
   }
 
@@ -844,6 +912,6 @@
     sendCode, verifyCode, signInPassword, setPassword, signInWay, reverify, signOut, loadProfile, setProfile, setAvatar, deleteAccount, latest, setLatest, notice, noticeSet, noticeAdmin, inviteLink, days, daysLink, workin,
     foodOn, setFoodShare, shareFood, foodDay, foodItem, dayKey, noFood: false,
     preview: s => shareItem(s, true),          // 1.72: a workout the way clubs would see it
-    sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, doIt, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, placeLookup, feedback, feedbackList, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
+    beat, push, better, sync, touch, clubs, start, fullPhoto, fetchAllPhotos, ask, doIt, heard, mealPhoto, mealRead, labelPhoto, workoutShots, dayShots, sleepShots, fitShots, menuLookup, orderLookup, recipeRead, fridgeRead, orderShots, placeLookup, feedback, feedbackList, packRead, programRead, leftShots, webLookup, machinePhoto, barcodeGet, barcodePut, barcodeReport, barcodeLookup, live, liveNow, aiOk, aiAsk, aiDismiss, aiSet, describe: null, old: false
   };
 })();

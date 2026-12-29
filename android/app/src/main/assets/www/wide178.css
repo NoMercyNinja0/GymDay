@@ -1,0 +1,62 @@
+/* GymDay 1.78 · tablets, foldables and a phone on its side (wide178.css; the page's name stands on body: wide178.js).
+   Up to 699 px nothing changes. From 700 px the pages that are a list of cards lay them in two columns, each as wide as a phone's. */
+
+/* ---- menus: no wider than they read well, in the middle */
+@media (min-width: 640px) {
+  .sheet { justify-content: center; }
+  .sheet .panel { max-width: 600px; }
+}
+
+/* ---- two columns (wide178.js puts the cards into .wd8-l and .wd8-r) */
+.wd8 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-items: start; }
+.wd8 > div { min-width: 0; } .wd8 > div > :first-child { margin-top: 0; }
+@media (min-width: 700px) {
+  body.wd8-on #view { max-width: 1120px; }
+  /* Insights: the week's sum over the whole width, its graphs side by side */
+  html.n166 .wd8-on .g7-cards { display: block; } html.n166 .wd8-on #view .g7-cards .card.g7-card { margin: 0 0 12px; }
+  /* Records: the list in two columns */
+  body[data-pg="records"] #view { max-width: 1120px; } body[data-pg="records"] .rc7-list { column-count: 2; column-gap: 28px; } body[data-pg="records"] .rc7-list > * { break-inside: avoid; }
+  /* Library: more tiles in a row */
+  body[data-pg="library"] #view { max-width: 1120px; } body[data-pg="library"] .mm-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  /* what floats over the page stays near it */
+  .n-ask::before { left: calc(50% - 50vw); right: calc(50% - 50vw); }
+  html.n166 .ask-fab { right: max(16px, calc(50vw - 632px)); }
+  #npad { max-width: 520px; }
+}
+
+@media (min-width: 700px), (min-width: 600px) and (max-height: 500px) {
+  /* a workout: the exercise in hand on the left, the others beside it. (Rows without anything in them are 0 high; the last one takes what the left side is longer.) */
+  #view.session-mode:has(> .sx.open) { max-width: 1120px; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); column-gap: 16px; align-items: start; grid-template-rows: repeat(98, auto) 1fr; }
+  #view.session-mode:has(> .sx.open) > * { grid-column: 2; min-width: 0; }
+  /* more than one can be open: the one whose clock runs is in hand, otherwise the first one; the others stand on the right, in their order */
+  #view.session-mode > .sx.running.open, #view.session-mode:not(:has(> .sx.running.open)) > .sx.open:not(.sx.open ~ .sx) { grid-column: 1; grid-row: 2 / 100; }
+  #view.session-mode:has(> .sx.open) > .session-top { grid-column: 1 / -1; grid-row: 1; }
+  /* while an exercise is carried to another place they are one list again, as wide as the page (the finger is over it wherever it was) */
+  body.ex-fold #view.session-mode:has(> .sx) { display: block; max-width: 1120px; }
+}
+
+/* ---- a phone on its side: the bar and the ask box share one low line, so that the page keeps its height */
+@media (min-width: 600px) and (max-height: 500px) {
+  /* (the website on a phone whose camera is at the side: nothing under it. In the apps the page ends before it, and both are 0.) */
+  :root { --nav-h: 56px; --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); }
+  body { padding-left: var(--sal); padding-right: var(--sar); }
+  .view { padding-top: calc(8px + var(--sat)); }
+  html.n166[data-look] .nav, html.n166[data-look][data-theme="light"] .nav { height: 52px; bottom: calc(6px + var(--sab)); width: min(616px, calc(100% - 144px)); padding: 0 4px; border-radius: 20px; }
+  html.n166 .nav-btn { flex-direction: row; gap: 7px; margin: 3px 1px; border-radius: 16px; font-size: calc(12px * min(var(--fs), 1)); } html.n166[data-look] #navpill { border-radius: 16px; } html.n166 .nav-btn .ndot { left: auto; right: 3px; top: 5px; margin: 0; }
+  html.n166 .ask-fab { width: 52px; height: 52px; right: calc(12px + var(--sar)); bottom: calc(6px + var(--sab)); }
+  html.n166[data-look] body.n-askon .nav, html.n166[data-look][data-theme="light"] body.n-askon .nav { left: calc(12px + var(--sal)); transform: none; width: calc(59% - 18px - var(--sal)); }
+  .n-ask { left: auto; right: calc(12px + var(--sar)); transform: none; width: calc(41% - 18px - var(--sar)); bottom: calc(6px + var(--sab)); gap: 6px; }
+  .n-ask::before { left: -100vw; right: calc(-12px - var(--sar)); top: -16px; bottom: calc(-6px - var(--sab)); background: linear-gradient(to bottom, transparent 0, var(--n-page) 20px); }
+  .n-askin { min-height: 52px; border-radius: 18px; } .n-askb { min-height: 46px; gap: 8px; padding: 0 8px; font-size: calc(14px * min(var(--fs), 1)); } .n-plus { width: 52px; min-height: 52px; border-radius: 18px; }
+  body.n-askon .view { padding-bottom: calc(var(--nav-h) + 20px + var(--sab)); }
+  /* menus use the height there is */
+  .sheet .panel { max-width: 640px; max-height: calc(100vh - 10px); }
+  /* the number pad stands on the right, beside the exercise in hand */
+  #npad { left: auto; right: calc(8px + var(--sar)); bottom: calc(6px + var(--sab)); width: calc(47vw - 12px - var(--sar) / 2); max-width: 420px; border: 1px solid var(--hair); border-radius: 22px; padding: 8px 10px 10px; } html[data-look="glass"] #npad { border-radius: 22px; }
+  .nk { height: clamp(44px, calc((100vh - 150px) / 4), 54px); } .np-cam { min-height: calc(3 * 7px + 4 * clamp(44px, (100vh - 150px) / 4, 54px)); } .c8-view, html[data-fs="big"] .c8-view { height: auto; min-height: 90px; }
+  body.npad-open .view { padding-bottom: calc(24px + var(--sab)); } body.npad-open .toast { bottom: calc(16px + var(--sab)); }
+}
+/* a small phone on its side: five tabs and the ask box have no room for words beside the signs; they stay under them */
+@media (min-width: 600px) and (max-width: 830px) and (max-height: 500px) {
+  html.n166 .nav-btn { flex-direction: column; gap: 1px; } html.n166 .nav-btn .nav-ic svg { width: 21px; height: 21px; } html.n166 .nav-btn .ndot { left: calc(50% + 8px); right: auto; top: 1px; } html.n166[data-look] #navpill { top: 3px; bottom: 3px; }
+}

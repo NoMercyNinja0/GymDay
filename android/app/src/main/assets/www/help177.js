@@ -1,8 +1,9 @@
 /* GymDay 1.77 · the words about what is new: Help and the page descriptions (help177.js). Each goes with its own part: switched off, it is not written about. */
 (function () {
   'use strict';
-  const A = window.App, H = window.Help, N = window.N166; if (!A || !H || !H.HELP || !N || !N.on()) return;
-  const clean = q => String(q).replace(/^[“"]/, ''), topic = id => H.HELP.find(x => x[0] === id), miss = [], find = (id, start) => { const s = topic(id); return s && s[3].find(x => clean(x[0]).startsWith(start)); };
+  const A = window.App, H = window.Help, N = window.N166; if (!A || !H || !H.later || !N || !N.on()) return; const miss = []; window.Help177 = { miss };
+  H.later(() => {          // 1.78: when Help is first needed (help.js)
+  const clean = q => String(q).replace(/^[“"]/, ''), topic = id => H.HELP.find(x => x[0] === id), find = (id, start) => { const s = topic(id); return s && s[3].find(x => clean(x[0]).startsWith(start)); };
   // after: how the question starts that this one follows
   const add = (id, after, q, a) => { const s = topic(id); if (!s) { miss.push(id); return; } const i = s[3].findIndex(x => clean(x[0]).startsWith(after)); if (i < 0) miss.push('after ' + after); s[3].splice(i < 0 ? s[3].length : i + 1, 0, [q, a]); };
   const swap = (id, start, re, to) => { const q = find(id, start); if (!q || !re.test(q[1])) { miss.push('swap ' + start); return; } q[1] = q[1].replace(re, to); };
@@ -41,10 +42,10 @@
     add('clubs', 'What one of you adds', 'Saying afterwards who you trained with (1.77)', 'On the workout’s page (Progress → the workout), tap Trained with someone? and pick who it was. They are asked whether you trained together, and have 7 days to answer. After their yes, both workouts say who they were with. It works for workouts of the last 14 days.');
     add('clubs', 'Saying afterwards who you trained with', 'You and someone you train with (1.77)', 'Tap the name on a workout you did together. The page has all your workouts together, your gym time in them, and what the two of you lifted next to a real thing. What the other person lifted shows only if they share their workouts with a club you are both in.');
   }
+  });
 
   // the pages, for "About this page"
   window.About171 = Object.assign(window.About171 || {}, window.Lifted177 ? { shelf: ['🐘', 'Your shelf', 'Every thing your workouts have been in real life, the newest first. Tap one to see those workouts. Not yet has the things a workout of yours could still be.', 'progress'] } : {},
     window.Records177 ? { records: ['🏆', 'Records', 'Every exercise you have logged, your main lifts first: your heaviest weight, the day you first lifted it, and how far the next milestone is. Tap one for all its milestones.', 'progress'], ladder: ['🎯', 'Milestones', 'The round numbers of one exercise: those you passed, each with the day you first got there, and those still to come. Tap a passed one to open its workout.', 'progress'] } : {},
     window.WorkIn176 && window.__workin177 !== false ? { wkWith: ['👥', 'You and someone', 'The workouts you did together, your gym time in them, and what you both lifted. What the other person lifted shows only if they share their workouts with a club you are both in.', 'clubs'] } : {});
-  window.Help177 = { miss };
 })();

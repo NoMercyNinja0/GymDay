@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#05080F</color>
+    <color name="bg">#000000</color>          <!-- 1.78: pure black is the dark theme -->
+    <color name="bg_blue">#05080F</color>
     <color name="bg_light">#F2F6FC</color>
     <color name="accent">#3D9BFF</color>
     <color name="ic_launcher_background">#05080F</color>
@@ -20,5 +21,12 @@
         <item name="android:windowBackground">@color/bg_light</item>
         <item name="android:statusBarColor">@color/bg_light</item>
         <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <!-- 1.78: the opening screen of someone who switched pure black off (MainActivity.blackBars; Android 12 and later) -->
+    <style name="Theme.GymDay.Blue">
+        <item name="android:windowBackground">@color/bg_blue</item>
+        <item name="android:statusBarColor">@color/bg_blue</item>
+        <item name="android:navigationBarColor">@color/bg_blue</item>
     </style>
 </resources>

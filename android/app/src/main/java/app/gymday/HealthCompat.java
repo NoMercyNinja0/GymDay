@@ -11,6 +11,7 @@ import androidx.health.connect.client.PermissionController;
 import androidx.health.connect.client.aggregate.AggregateMetric;
 import androidx.health.connect.client.aggregate.AggregationResult;
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord;
+import androidx.health.connect.client.records.DistanceRecord;
 import androidx.health.connect.client.records.ExerciseSessionRecord;
 import androidx.health.connect.client.records.HeartRateRecord;
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord;
@@ -32,6 +33,7 @@ import androidx.health.connect.client.response.InsertRecordsResponse;
 import androidx.health.connect.client.response.ReadRecordsResponse;
 import androidx.health.connect.client.time.TimeRangeFilter;
 import androidx.health.connect.client.units.Energy;
+import androidx.health.connect.client.units.Length;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -182,6 +184,8 @@ final class HealthCompat implements HealthSource {
                 }
                 if (a) metrics.add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL);
                 if (t) metrics.add(TotalCaloriesBurnedRecord.ENERGY_TOTAL);
+                final boolean far = g.contains(HealthBridge.DIST);          // 1.78
+                if (far) metrics.add(DistanceRecord.DISTANCE_TOTAL);
                 if (!metrics.isEmpty()) {
                     final AggregateRequest req = new AggregateRequest(metrics,
                             TimeRangeFilter.between(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)), Collections.<DataOrigin>emptySet());
@@ -192,6 +196,8 @@ final class HealthCompat implements HealthSource {
                         put(out, "max", r.get(HeartRateRecord.BPM_MAX));
                         put(out, "min", r.get(HeartRateRecord.BPM_MIN));
                     }
+                    Length d = far ? r.get(DistanceRecord.DISTANCE_TOTAL) : null;
+                    if (d != null && d.getMeters() >= 1) out.put("km", d.getMeters() / 1000.0);
                     Energy active = a ? r.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL) : null;
                     Energy total = t ? r.get(TotalCaloriesBurnedRecord.ENERGY_TOTAL) : null;
                     double ak = active == null ? 0 : active.getKilocalories();
@@ -242,6 +248,131 @@ final class HealthCompat implements HealthSource {
         });
     }
 
+    /** 1.78: the kind of a session as the page knows it (bring178.js): "running", "biking_stationary", "yoga" …; "other" for the rest. */
+    static String typeOf(int t) {
+        switch (t) {
+            case ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON:
+                return "badminton";
+            case ExerciseSessionRecord.EXERCISE_TYPE_BASEBALL:
+                return "baseball";
+            case ExerciseSessionRecord.EXERCISE_TYPE_BASKETBALL:
+                return "basketball";
+            case ExerciseSessionRecord.EXERCISE_TYPE_BIKING:
+                return "biking";
+            case ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY:
+                return "biking_stationary";
+            case ExerciseSessionRecord.EXERCISE_TYPE_BOOT_CAMP:
+                return "bootcamp";
+            case ExerciseSessionRecord.EXERCISE_TYPE_BOXING:
+                return "boxing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS:
+            case ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING:
+            case ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING:
+                return "strength";
+            case ExerciseSessionRecord.EXERCISE_TYPE_CRICKET:
+                return "cricket";
+            case ExerciseSessionRecord.EXERCISE_TYPE_DANCING:
+                return "dancing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL:
+                return "elliptical";
+            case ExerciseSessionRecord.EXERCISE_TYPE_EXERCISE_CLASS:
+                return "fitness_class";
+            case ExerciseSessionRecord.EXERCISE_TYPE_FENCING:
+                return "fencing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_FOOTBALL_AMERICAN:
+                return "american_football";
+            case ExerciseSessionRecord.EXERCISE_TYPE_FOOTBALL_AUSTRALIAN:
+                return "australian_football";
+            case ExerciseSessionRecord.EXERCISE_TYPE_FRISBEE_DISC:
+                return "frisbee";
+            case ExerciseSessionRecord.EXERCISE_TYPE_GOLF:
+                return "golf";
+            case ExerciseSessionRecord.EXERCISE_TYPE_GUIDED_BREATHING:
+                return "breathing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_GYMNASTICS:
+                return "gymnastics";
+            case ExerciseSessionRecord.EXERCISE_TYPE_HANDBALL:
+                return "handball";
+            case ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING:
+                return "hiit";
+            case ExerciseSessionRecord.EXERCISE_TYPE_HIKING:
+                return "hiking";
+            case ExerciseSessionRecord.EXERCISE_TYPE_ICE_HOCKEY:
+                return "ice_hockey";
+            case ExerciseSessionRecord.EXERCISE_TYPE_ICE_SKATING:
+                return "ice_skating";
+            case ExerciseSessionRecord.EXERCISE_TYPE_MARTIAL_ARTS:
+                return "martial_arts";
+            case ExerciseSessionRecord.EXERCISE_TYPE_PADDLING:
+                return "paddling";
+            case ExerciseSessionRecord.EXERCISE_TYPE_PARAGLIDING:
+                return "paragliding";
+            case ExerciseSessionRecord.EXERCISE_TYPE_PILATES:
+                return "pilates";
+            case ExerciseSessionRecord.EXERCISE_TYPE_RACQUETBALL:
+                return "racquetball";
+            case ExerciseSessionRecord.EXERCISE_TYPE_ROCK_CLIMBING:
+                return "climbing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_ROLLER_HOCKEY:
+                return "hockey";
+            case ExerciseSessionRecord.EXERCISE_TYPE_ROWING:
+                return "rowing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE:
+                return "rowing_machine";
+            case ExerciseSessionRecord.EXERCISE_TYPE_RUGBY:
+                return "rugby";
+            case ExerciseSessionRecord.EXERCISE_TYPE_RUNNING:
+                return "running";
+            case ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL:
+                return "running_treadmill";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SAILING:
+                return "sailing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SCUBA_DIVING:
+                return "diving";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SKATING:
+                return "skating";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SKIING:
+                return "skiing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SNOWBOARDING:
+                return "snowboarding";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SNOWSHOEING:
+                return "snowshoeing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SOCCER:
+                return "football";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SOFTBALL:
+                return "softball";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SQUASH:
+                return "squash";
+            case ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING:
+                return "stair_climbing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING_MACHINE:
+                return "stair_machine";
+            case ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING:
+                return "stretching";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SURFING:
+                return "surfing";
+            case ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER:
+            case ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL:
+                return "swimming";
+            case ExerciseSessionRecord.EXERCISE_TYPE_TABLE_TENNIS:
+                return "table_tennis";
+            case ExerciseSessionRecord.EXERCISE_TYPE_TENNIS:
+                return "tennis";
+            case ExerciseSessionRecord.EXERCISE_TYPE_VOLLEYBALL:
+                return "volleyball";
+            case ExerciseSessionRecord.EXERCISE_TYPE_WALKING:
+                return "walking";
+            case ExerciseSessionRecord.EXERCISE_TYPE_WATER_POLO:
+                return "water_polo";
+            case ExerciseSessionRecord.EXERCISE_TYPE_WHEELCHAIR:
+                return "wheelchair";
+            case ExerciseSessionRecord.EXERCISE_TYPE_YOGA:
+                return "yoga";
+            default:
+                return "other";
+        }
+    }
+
     /** 1.28: the kind of a session in words (the library's own numbers). */
     static String kindOf(int t) {
         if (t == ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING || t == ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING
@@ -263,12 +394,13 @@ final class HealthCompat implements HealthSource {
                 List<Sessions.Row> rows = new ArrayList<>();
                 for (ExerciseSessionRecord x : list(ExerciseSessionRecord.class, from, to, true, 200)) {
                     String t = x.getTitle();
-                    String app = "";
+                    String app = "", id = "";
                     try {
+                        id = x.getMetadata().getId();
                         app = x.getMetadata().getDataOrigin().getPackageName();
                     } catch (Throwable ignored) {
                     }
-                    rows.add(new Sessions.Row(x.getStartTime().toEpochMilli(), x.getEndTime().toEpochMilli(), kindOf(x.getExerciseType()), t == null ? "" : t, app));
+                    rows.add(new Sessions.Row(x.getStartTime().toEpochMilli(), x.getEndTime().toEpochMilli(), kindOf(x.getExerciseType()), t == null ? "" : t, app).more(id, typeOf(x.getExerciseType())));
                 }
                 done.result(Sessions.json(rows, act.getPackageName()));
             } catch (Throwable e) {
@@ -423,10 +555,48 @@ final class HealthCompat implements HealthSource {
         });
     }
 
+    /** 1.78: a run goes there as a run; anything that isn't one of these kinds of cardio as "other", and a workout with sets as strength training. */
+    static int writeType(String type) {
+        switch (type) {
+            case "":
+                return ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING;
+            case "running":
+                return ExerciseSessionRecord.EXERCISE_TYPE_RUNNING;
+            case "running_treadmill":
+                return ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL;
+            case "walking":
+                return ExerciseSessionRecord.EXERCISE_TYPE_WALKING;
+            case "biking":
+                return ExerciseSessionRecord.EXERCISE_TYPE_BIKING;
+            case "biking_stationary":
+                return ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY;
+            case "swimming":
+                return ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL;
+            case "rowing_machine":
+                return ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE;
+            case "elliptical":
+                return ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL;
+            case "stair_climbing":
+                return ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING;
+            case "stair_machine":
+                return ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING_MACHINE;
+            case "hiit":
+                return ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING;
+            case "dancing":
+                return ExerciseSessionRecord.EXERCISE_TYPE_DANCING;
+            case "boxing":
+                return ExerciseSessionRecord.EXERCISE_TYPE_BOXING;
+            case "skiing":
+                return ExerciseSessionRecord.EXERCISE_TYPE_SKIING;
+            default:
+                return ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT;
+        }
+    }
+
     /** The workout as the library's kind of record; the same as HealthBridge.record makes on newer phones. */
     static ExerciseSessionRecord record(WorkoutEntry w) {
         return new ExerciseSessionRecord(w.start, w.startZone, w.end, w.endZone, Metadata.manualEntry(w.clientId, w.version, null),
-                ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING, w.title, w.notes.isEmpty() ? null : w.notes);
+                writeType(w.type), w.title, w.notes.isEmpty() ? null : w.notes);
     }
 
     @Override

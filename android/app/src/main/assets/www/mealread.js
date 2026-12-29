@@ -16,7 +16,7 @@
   const toast = m => window.toast(m);
   const F = () => window.Food, C = () => window.Calories, H = () => window.Healthy;
   const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const online = () => navigator.onLine !== false;
+  const online = () => (window.__online != null ? !!window.__online : navigator.onLine !== false);
   const US = () => (window.Us175 && window.Us175.on() ? window.Us175 : null), SL = () => (window.Check175 && window.Check175.on() ? window.Check175 : null);          // 1.75: the foods a person has often; foods first on this screen
   const redraw = () => { if (A.top().name === 'calories') A.rerender(); };
   const MEALS = [['b', 'Breakfast'], ['ms', 'Morning snack'], ['l', 'Lunch'], ['es', 'Evening snack'], ['d', 'Dinner']];
@@ -36,11 +36,13 @@
   let srvOff = 0; try { srvOff = +localStorage.getItem(LS) || 0; } catch (e) { }
   function can() {
     if (window.__calm === false || st().kcRead === false) return false;
-    if (window.__mealRead) return true;                                                   // tests
+    if (window.__mealRead) return online();                                               // tests
     if (window.__mealAi) return false;                                                    // tests of the older photo read
     const Cl = window.Cloud;
     return !!(Cl && Cl.configured && Cl.signedIn && Cl.signedIn() && Cl.mealRead && online() && !(srvOff && Date.now() - srvOff < 6 * 3600e3));
   }
+  // 1.78 (118): all it takes to read a photo is there, only the internet isn't
+  function onlyNet() { const o = window.__online; if (online() && o !== false) return false; if (window.__calm === false || st().kcRead === false) return false; if (window.__mealRead) return true; const Cl = window.Cloud; return !!(Cl && Cl.configured && Cl.signedIn && Cl.signedIn() && Cl.mealRead && !(srvOff && Date.now() - srvOff < 6 * 3600e3)); }
   function ask(body, pics) {
     if (window.__mealRead) return Promise.resolve(window.__mealRead(body, pics || []));
     const raw = (pics || []).map(x => String(x).replace(/^data:image\/\w+;base64,/, ''));
@@ -148,6 +150,14 @@
   // ---------------------------------------------------------------- the meal being checked
   let R = null;        // { pics, text, meal, t0, items, questions, note, busy, err, fixing, editId, photo, say (the Fix box's words), fixes (what was already put right) }
   const MAXFIX = 5;   // 1.62: how many times a meal can be put right with words (each is a read by the AI)
+  // 1.78 (22): more photos of a meal that is already read: all of them are read again, together. If that read doesn't come, or it is
+  // cancelled, the meal is as it was (keep8: everything the meal had; rn: which read counts)
+  function again(pics) {
+    const m = R; if (!m || m.busy || m.editId || !m.photo || !pics || !pics.length || m.pics.length >= 4) return;
+    const keep = Object.assign({}, m); Object.assign(m, { pics: m.pics.concat(pics).slice(0, 4), items: [], questions: [], note: '', pc: null, busy: true, err: '', fixes: [], say: '', guess: 0, canGuess: false, w5: false, keep8: keep, rn: (m.rn || 0) + 1 });
+    sheet(); read(m);
+  }
+  function asWas(m) { const k = m.keep8, rn = (m.rn || 0) + 1; for (const x of Object.keys(m)) delete m[x]; Object.assign(m, k, { busy: false, rn }); delete m.keep8; sheet(); }
   function start(o) {
     const Fd = F();
     R = { pics: (o.pics || []).slice(0, 4), text: String(o.text || '').trim().slice(0, 600), said: o.said ? 1 : 0, heard: String(o.heard || '').slice(0, 160), meal: o.meal || (Fd && Fd.mealFor ? Fd.mealFor() : 'l'), t0: o.t0 || 0, items: [], questions: [], note: '', busy: true, err: '', saved: o.saved || null, guess: o.guess ? 1 : 0, pt: +o.pt || 0 };          // 1.77: pt: the time taken from the photo
@@ -155,17 +165,32 @@
     sheet(); read(R);
   }
   async function read(mine) {
+    const rn = mine.rn;
     const Fd = F(), dbP = Fd && Fd.loadDb ? Fd.loadDb().catch(() => null) : Promise.resolve(null);      // the food list, for the staples' own numbers
     let r = null, err = null;
     // 1.54: guess: 1 asks for the closest food it looks like (marked Guess) when the AI isn't sure what a food is
     const ord = mine.photo && window.Order174 && window.Order174.on() ? 1 : undefined;          // 1.74: the picture may be an order
-    let more = null; if (US()) { try { more = await US().send(mine, mine.pics.map(p => (ord && p.scr) || p.big)); } catch (e) { /* as without it */ } if (R !== mine) return; }          // 1.75
+    let more = null; if (US()) { try { more = await US().send(mine, mine.pics.map(p => (ord && p.scr) || p.big)); } catch (e) { /* as without it */ } if (R !== mine || mine.rn !== rn) return; }          // 1.75
     try { r = await ask({ kind: 'read', ord, text: mine.heard && mine.text.length < 400 ? `${mine.text} (said aloud; the phone heard: "${mine.heard}")` : mine.text || undefined, meal: mine.meal, ask: 3, guess: mine.guess ? 1 : undefined, ...withUs(more) }, mine.pics.map(p => (ord && p.scr) || p.big)); await dbP; } catch (e) { err = e || {}; }
-    if (R !== mine) return;
+    if (R !== mine || mine.rn !== rn) return;
     if (!err && (!r || !r.read || !Array.isArray(r.read.items))) err = { old: true };
     if (err) return fail(mine, err);
+    delete mine.keep8;
     if (ord && r.read.order && r.read.items.length) return window.Order174.took(mine, r.read);
     take(mine, r.read); mine.busy = false; sheet();
+  }
+  // 1.78 (118, waitread178.js): a photo kept without internet, read by itself: only the AI's answer comes back, nothing is shown
+  async function bg(pics, meal) {
+    const Fd = F(); if (Fd && Fd.loadDb) Fd.loadDb().catch(() => null); const ord = window.Order174 && window.Order174.on() ? 1 : undefined, m = { pics, text: '', meal, photo: true, items: [], questions: [] }, L = pics.map(p => p.big);
+    let more = null; if (US()) try { more = await US().send(m, L); } catch (e) { /* as without it */ }
+    const r = await ask({ kind: 'read', ord, meal, ask: 3, ...withUs(more) }, L); if (!r || !r.read || !Array.isArray(r.read.items)) throw { old: true }; return { read: r.read, u5: m.u5 || null };          // (u5: which of the person's usual foods were named to the AI: its answer points at them)
+  }
+  // … and shown when the person opens it: the same screen as after any read. o: { meal, t0, wait (which one it was), u5 }; err: the words when it could not be read
+  async function openRead(pics, read, o, err) {
+    const Fd = F(); if (Fd && Fd.loadDb) await Fd.loadDb().catch(() => null);
+    const mine = R = { pics: pics.slice(0, 4), text: '', said: 0, heard: '', meal: o.meal || 'l', t0: o.t0 || 0, items: [], questions: [], note: '', busy: false, err: err || '', saved: null, guess: 0, pt: 0, photo: true, wait: o.wait || '' };
+    if (err) { mine.canGuess = true; sheet(); return; } if (read.order && window.Order174 && window.Order174.on() && read.items.length) { window.Order174.took(mine, read); return; }
+    if (US()) { mine.u5 = o.u5 || { keys: [], sent: 0 }; if (US().imgs) try { const im = await US().imgs(mine.pics.map(p => p.big)); if (im) mine.im5 = im; } catch (e) { /* without the small pictures */ } } if (R !== mine) return; take(mine, read); sheet();
   }
   const withUs = more => { const me = Object.assign({}, aboutMe() || {}, (more && more.me) || {}); return Object.assign({}, more || {}, { me: Object.keys(me).length ? me : undefined }); };
   // asIs (1.74): an order: names and quantities from a list, not sizes from a photo
@@ -173,12 +198,15 @@
     mine.items = read.items.map(fresh).map(it => (asIs ? it : useMem(it, mine.photo)));
     const K = !asIs && mine.photo && C() && C().photoK ? C().photoK() : null; mine.pc = null;
     mine.items.forEach(it => { it.g0 = grams(it); if (K && !it.lab && it.sure < 2 && !(it.mem && it.each > 0 && mem().foods[fold(it.name)] && mem().foods[fold(it.name)].each)) { if (byWeight(it)) it.n = Math.round(it.n * K.k); else it.each = r1(it.each * K.k); it.pc = K.k; mine.pc = K; } });
+    mine.r0 = asIs ? null : read.items.map((x, i) => { mine.items[i].r8 = i; return { x: fresh(x).name, g: mine.items[i].g0 }; });          // 1.78 (105): what the read said (r8: which of them a line is)
     mine.questions = (read.questions || []).filter(q => q && mine.items[q.i] && Array.isArray(q.options) && q.options.length >= 2).slice(0, 3).map(q => ({ q: String(q.q), i: q.i, options: q.options }));
     mine.note = String(read.note || '');
     if (US() && !asIs) US().settle(mine, read);          // 1.75: which of these are foods the person has often, and what to ask
+    if (mine.r0) mine.items.forEach(it => { const o = mine.r0[it.r8]; if (o) { o.sx = it.name; o.s = grams(it); } });          // … and how each was shown first: only what the person changes from there is put right
   }
   // the read didn't come: an older server, no signal, the day's limit. The older ways take over, with a word about why.
   function fail(mine, e) {
+    if (mine.keep8) { asWas(mine); toast(e.offline ? 'No internet just now. Your meal is as it was.' : e.status === 429 && e.message ? e.message : 'Those photos couldn’t be read together. Your meal is as it was.'); return; }          // 1.78 (22)
     if (e.old) { srvOff = Date.now(); try { localStorage.setItem(LS, String(srvOff)); } catch (x) { } }
     if (e.status === 422 || e.aiNo) {
       mine.busy = false; mine.err = e.message || "That didn't read as food.";
@@ -188,6 +216,7 @@
       sheet(); return;
     }
     R = null; A.closeSheet();
+    if (e.offline && mine.pics.length && window.WaitRead178) { window.WaitRead178.offer(mine.pics, { meal: mine.meal, t0: mine.t0, wait: mine.wait }); return; }          // 1.78 (118)
     const why = e.old ? '' : e.message || '';
     if (mine.pics.length) { if (why && !e.offline) toast(why); ACT.kcPhoto(null, null, { pics: mine.pics, meal: mine.meal, old: 1 }); }
     else { toast(why && e.status === 429 ? why.replace(/\s*Type the calories.*$/i, '') + ' Matched to the food list instead.' : 'The AI can’t be reached just now: matched to the food list instead.'); if (window.Meals && window.Meals.byList) window.Meals.byList(mine.text, mine.meal); }
@@ -312,14 +341,14 @@
   ACT.rdUse = el => {              // another food from the list for this line: remembered for the name the AI gave it
     const i = +el.dataset.i, it = R && R.items[i], t = it && swapTo(it, el.dataset.fid); if (!t) return;
     t.sure = 2; if (US()) US().picked(R, it, t); if (fold(it.name) !== fold(t.name)) { if (!it.uz) keepMem(it, 'picked', { to: t.id, toName: t.name }); S.save(true); }
-    R.items[i] = t; R.questions = R.questions.filter(q => q.i !== i); paint();
+    if (it.r8 != null) t.r8 = it.r8; R.items[i] = t; R.questions = R.questions.filter(q => q.i !== i); paint();
   };
   ACT.rdAdd = () => { const b = $('#rdAddBox'); if (!b) return; b.innerHTML = b.innerHTML ? '' : `<div class="mr-edit"><input class="input" data-rd="add" type="search" placeholder="Search the food list" autocomplete="off" aria-label="Search the food list"><div id="rdAddRes"></div></div>`; const i = b.querySelector('input'); if (i) setTimeout(() => i.focus(), 60); };
   ACT.rdAddUse = el => { const t = R && tableItem(el.dataset.fid); if (!t || R.items.length >= 16) return; t.hd = 2; R.items.push(t); const b = $('#rdAddBox'); if (b) b.innerHTML = ''; paint(); };
   ACT.rdMeal = el => { if (!R) return; R.meal = el.dataset.v; el.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el));
     const w = document.querySelector('#sheet .kc-when'); if (w && C() && C().whenRow) { const t = document.createElement('div'); t.innerHTML = C().whenRow(R.meal, true); if (t.firstChild) w.parentNode.replaceChild(t.firstChild, w); } };
   ACT.rdMe = el => { S.setPerm('aiKnow', +el.dataset.v ? 1 : 0); S.save(true); const b = $('#rdMe'); if (b) b.remove(); toast(st().aiKnow ? 'From the next meal on' : 'Not sent'); };
-  ACT.rdCancel = () => { R = null; A.closeSheet(); };
+  ACT.rdCancel = () => { if (R && R.busy && R.keep8) { asWas(R); return; } R = null; A.closeSheet(); };          // (1.78: a read with one more photo, cancelled: the meal as it was)
   // 1.54: the same photo again, asking for the AI's best guess (the server asks once only for a guess)
   ACT.rdGuess = () => { const mine = R; if (!mine || mine.busy || !mine.canGuess) return; mine.guess = 1; mine.canGuess = false; mine.err = ''; mine.busy = true; sheet(); read(mine); };
   ACT.rdRetype = () => { const o = R; R = null; if (ACT.kcType) { ACT.kcType({ dataset: { meal: o.meal } }); const i = $('#mlTypeIn'); if (i) { i.value = o.text; i.dispatchEvent(new Event('input', { bubbles: true })); } } };
@@ -361,7 +390,7 @@
     if (R !== mine || mine.run !== run) return; mine.busy = false; mine.fixing = false; mine.now = '';
     if (err || !r || !r.read || !Array.isArray(r.read.items) || !r.read.items.length) { mine.say = say; sheet(); toast((err && err.message) || 'That couldn’t be put right just now. Change it with − and +, or tap the food.'); return; }      // the words stay in the box, the button stays Fix, nothing is saved
     mine.items = r.read.items.map(fresh).map(it => {
-      const old = before.find(b => b.k === fold(it.name)); if (!old) return it;
+      const old = before.find(b => b.k === fold(it.name)); if (!old) return it; if (old.it.r8 != null) it.r8 = old.it.r8;
       if (old.it.id && !it.id && inList(old.it.id) && Math.abs(num(old.it.per.kcal) - num(it.per.kcal)) < 1.5) { it.id = old.it.id; it.per = Object.assign({}, old.it.per); for (const f of ['uz', 'k5']) if (old.it[f]) it[f] = old.it[f]; }          // 1.75: a food picked from the list keeps its numbers
       const o = old.it, same = Math.abs(grams(o) - grams(it)) < 0.5 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5 && (o.id || '') === (it.id || '');
       if (o.b0) it.b0 = o.b0;          // 1.74: an order's line: its first estimate, and a place's own numbers when the words changed neither them nor the size
@@ -434,9 +463,9 @@
     const id = 'meal-' + S.uid(), pic = mine.pics[0], kept = pic && pic.thumb ? S.savePhoto(id, pic.thumb) !== false : false, bigKept = pic && pic.big ? S.savePhoto(id + '-big', pic.big) !== false : false;
     const f = Cl.addFood({ name, kcal: t.kcal, p: t.p, c: t.c, f: t.f, fib: t.fib, src: mine.photo ? 'ai' : 'typed', pic: kept ? id : '', meal: mine.meal, t: mine.t0 || 0 });
     f.items = lines; f.rd = 1; if (Fd && Fd.RC) f.rc = Fd.RC; if (bigKept) f.big = id + '-big'; if (mine.text) f.said = mine.text.slice(0, 200);
-    S.save(true); const after = mine.saved; R = null; A.closeSheet();
+    S.save(true); const after = mine.saved; R = null; A.closeSheet(); if (mine.wait && window.WaitRead178) window.WaitRead178.done(mine.wait);          // 1.78 (118)
     const onDay = Fd && Fd.mealOn && f.t && new Date(f.t).toDateString() !== new Date().toDateString() ? ' to ' + Fd.mealOn(f.meal, f.t) : '';
-    toast(`Meal added${onDay} · ${n0(t.kcal)} kcal`); if (after) after(f); redraw(); if (US()) US().saved(mine, f);          // 1.75: earlier meals with the same wrong name
+    toast(`Meal added${onDay} · ${n0(t.kcal)} kcal`); if (after) after(f); redraw(); if (US()) US().saved(mine, f); if (window.Better178) window.Better178.saved(mine, items);          // 1.75: earlier meals with the same wrong name
   };
   ACT.rdRemove = () => {
     if (!R || !R.editId) return; const i = D.food.findIndex(x => x.id === R.editId); if (i < 0) return;
@@ -489,5 +518,5 @@
     <div class="row" style="padding:6px 0"><div class="grow">What GymDay remembers<div class="xs dim">${US() ? `Your usual foods (${US().count()}), sizes and how your food is made` : `Your usual sizes and how your food is made, from your answers: ${memList().length} food${memList().length === 1 ? '' : 's'}`}</div></div><button class="btn sm" data-act="rdMemOpen">Open</button></div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optRead') { st().kcRead = t.checked; S.save(true); toast(t.checked ? 'The AI reads your meals' : 'Meals are matched to the food list'); } });
 
-  window.Read = { kit: { cur: () => R, sheet: () => sheet(), take, paint: () => paint(), fresh, tableItem, vals, grams, byWeight, amount, wt, frac, g1, n0, mem, lineOf, itemOf, dot, editHtml, MEALS }, can, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
+  window.Read = { again, asWas: () => { if (R && R.busy && R.keep8) { asWas(R); return true; } return false; }, kit: { cur: () => R, sheet: () => sheet(), take, paint: () => paint(), fresh, tableItem, vals, grams, byWeight, amount, wt, frac, g1, n0, mem, lineOf, itemOf, dot, editHtml, MEALS }, can, onlyNet, bg, openRead, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
 })();

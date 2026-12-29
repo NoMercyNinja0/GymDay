@@ -563,7 +563,7 @@ html[data-theme="light"] .codebox { color: var(--accent); }
 .yb .m { font-size: calc(12px * var(--fs)); color: var(--dim); }
 
 /* ---------- v1.6 club chat ---------- */
-.chat-list { max-height: 54vh; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; }
+.chat-list { max-height: 54vh; min-height: 120px; overflow: hidden auto; overscroll-behavior: contain; }
 .msg { display: flex; align-items: flex-end; gap: 8px; margin: 8px 0; }
 .msg.me { justify-content: flex-end; }
 .msg .bub { max-width: 80%; padding: 8px 12px; border-radius: 16px 16px 16px 4px; background: var(--bg3); border: 1px solid var(--hair); }
@@ -1242,8 +1242,8 @@ html[data-theme="light"] .kc-chkdot { color: #a15c00; }
 .kc-read-r .kc-dim { color: var(--dim); font-size: calc(12px * var(--fs)); }
 .kc-read-r .kc-pct { color: var(--dim); font-weight: 500; font-size: calc(12px * var(--fs)); margin-left: 6px; display: inline-block; min-width: 30px; text-align: right; }
 /* v1.19: blue for almost recovered (65-99%), and the tapped body part's line in blue on every body map */
-:root { --rc-b: #3D9BFF; --rc-bt: #6FB4FF; }
-html[data-theme="light"] { --rc-b: #1565E0; --rc-bt: #1565E0; }
+:root { --rc-b: #3D9BFF/*keep*/; --rc-bt: #6FB4FF/*keep*/; }
+html[data-theme="light"] { --rc-b: #1565E0/*keep*/; --rc-bt: #1565E0/*keep*/; }
 .bar.rc-b > div { background: var(--rc-b); }
 .rc-t.rc-b { color: var(--rc-bt); }
 .bf-tip.on { color: var(--rc-bt); }
@@ -1431,8 +1431,8 @@ body.sx-dragging #view .sx .sets { cursor: grabbing; }
 .kc-ew-top .kc-read-r > small { min-width: 2.6em; text-align: right; }
 
 /* 1.21.11: Sleep & heart inside Recovery */
-:root { --sl-deep: #2F6BFF; --sl-rem: #22E3FF; --sl-light: #8FB8FF; --sl-awake: #FF9F6B; }
-html[data-theme="light"] { --sl-deep: #1446B8; --sl-rem: #0B9BC4; --sl-light: #8EB6F5; --sl-awake: #D9622B; }
+:root { --sl-deep: #2F6BFF/*keep*/; --sl-rem: #22E3FF/*keep*/; --sl-light: #8FB8FF/*keep*/; --sl-awake: #FF9F6B; }
+html[data-theme="light"] { --sl-deep: #1446B8/*keep*/; --sl-rem: #0B9BC4/*keep*/; --sl-light: #8EB6F5/*keep*/; --sl-awake: #D9622B; }
 .rc-score { display: inline-block; margin-left: 6px; padding: 2px 9px; white-space: nowrap; border-radius: 999px; background: var(--accent-bg); color: var(--accent); font-size: calc(13px * var(--fs)); font-weight: 800; vertical-align: middle; }
 .rc-stages { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--bg3); }
 .rc-stages i { display: block; height: 100%; }
@@ -1874,8 +1874,8 @@ html[data-theme="light"] .nsel-layer { background: rgba(10, 19, 34, .08); }
 .kc-ck { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 6px 0 2px; overflow-wrap: anywhere; }
 
 /* ===================== v1.31 · daily insights (daily.js): Insights, a day's page, "Last 7 days" on Today ===================== */
-:root { --di-violet: #B39DFF; --di-rose: #FF8FBF; --di-fat: #FFB86B; }
-html[data-theme="light"] { --di-violet: #6B4FD8; --di-rose: #C2317A; --di-fat: #B8660A; }
+:root { --di-violet: #B39DFF/*keep*/; --di-rose: #FF8FBF; --di-fat: #FFB86B; }
+html[data-theme="light"] { --di-violet: #6B4FD8/*keep*/; --di-rose: #C2317A; --di-fat: #B8660A; }
 .di-range { margin: -4px 0 10px; gap: 8px; }
 .di-chips { display: flex; gap: 8px; }
 /* the picked day: stays in reach while the lanes scroll under it */
@@ -2383,7 +2383,7 @@ small.kc-dim { font-size: calc(12px * var(--fs)); }
 .rc-still { color: #F5A53D; font-weight: 600; }
 html[data-theme="light"] .rc-still { color: #9A5B00; }
 /* 1.38 (5): the Eaten sheet's shares against their ranges */
-.kc-ew-o, .kc-ew-u { color: #F5A53D; font-weight: 600; white-space: nowrap; }
+.kc-ew-o, .kc-ew-u { display: block; color: #F5A53D; font-weight: 600; }
 html[data-theme="light"] .kc-ew-o, html[data-theme="light"] .kc-ew-u { color: #9A5B00; }
 .kc-ew-ok { color: var(--green); }
 
@@ -2889,8 +2889,8 @@ html #sheet .kc-ta2 .kc-tabs .chip.on { color: var(--text); box-shadow: inset 0 
 .ep-src { width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; }
 /* 1.52: Meal times by day, one timeline per day. Meal colours checked for colour-blind safety in both themes
    (all pairs: light worst CVD dE 14.3, normal 21.3; dark 10.3 and 19.2); snacks are grey; a guessed time is a ring. */
-:root { --ep-b: #C98500; --ep-l: #1A94A8; --ep-d: #9A78EE; --ep-s: #7D8AA3; }
-html[data-theme="light"] { --ep-b: #B87400; --ep-l: #00809A; --ep-d: #7048E8; --ep-s: #7A8599; }
+:root { --ep-b: #C98500; --ep-l: #1A94A8/*keep*/; --ep-d: #9A78EE/*keep*/; --ep-s: #7D8AA3/*keep*/; }
+html[data-theme="light"] { --ep-b: #B87400; --ep-l: #00809A/*keep*/; --ep-d: #7048E8/*keep*/; --ep-s: #7A8599/*keep*/; }
 .ep-tl { margin-top: 10px; }
 .ep-tl-ax, .ep-tl-r { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 8px; }
 .ep-tl-ax { height: 18px; margin-bottom: 2px; }
@@ -2934,7 +2934,7 @@ html[data-theme="light"] { --ep-b: #B87400; --ep-l: #00809A; --ep-d: #7048E8; --
 .sore2-m.sore2-m0 { border-top: 0; padding-top: 2px; }
 .sore2-n { font-weight: 700; font-size: calc(16px * var(--fs)); }
 .sore2-b { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
-.sore2-o { min-height: 44px; padding: 6px 2px; border-radius: 12px; border: 1.5px solid var(--hair, var(--line)); background: var(--bg3); color: var(--muted); font: inherit; font-weight: 600; font-size: calc(13px * var(--fs)); white-space: nowrap; }
+.sore2-o { min-height: 44px; padding: 6px 2px; border-radius: 12px; border: 1.5px solid var(--hair, var(--line)); background: var(--bg3); color: var(--muted); font: inherit; font-weight: 600; font-size: calc(13px * var(--fs)); line-height: 1.25; }
 .sore2-o.on { color: var(--text); border-color: var(--accent); background: var(--accent-bg); }
 .sore2-o.on.lv1 { border-color: #E3B341; background: color-mix(in srgb, #E3B341 16%, var(--bg3)); }
 .sore2-o.on.lv2 { border-color: #F08C3A; background: color-mix(in srgb, #F08C3A 18%, var(--bg3)); }
@@ -3038,7 +3038,7 @@ body.v152:has(#askFab:not(.hidden)) .view:not(.session-mode):not(.choose-mode) {
 .ask-cn { font-weight: 700; font-size: calc(16px * var(--fs)); }
 .ask-cb { gap: 8px; margin-top: 10px; } .ask-cb .btn { min-height: 46px; }
 .ask-days { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.ask-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ask-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .ask-chips .chip { max-width: 100%; white-space: normal; text-align: left; }
 .ask-think, .ask-err { display: flex; gap: 12px; align-items: center; margin: 6px 0 16px; padding: 14px; border-radius: 16px; border: 1px solid var(--hair, var(--line)); background: var(--bg3); }
 .ask-err { display: block; }
 .ask-et { font-weight: 700; }

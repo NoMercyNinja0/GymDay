@@ -8,7 +8,7 @@
   const base = () => (window.LIVE3D_BASE || '3d/');
   // 1.66: the new body's colours (the same as the muscle map's): skin, resting muscle, hair; a working muscle is cyan and glows, a helper is blue
   const lin = h => [1, 3, 5].map(i => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
-  const SKIN = lin('#8D9DC2'), MUS = lin('#6C80AE'), HEADC = lin('#97A6C8'), HAIR = lin('#2B3A63'), MAIN = lin('#19C8FF'), HELP = lin('#3A86FF'), MAING = lin('#22D8FF'), HELPG = lin('#2F6BF0');
+  let SKIN, MUS, HEADC, HAIR, MAIN, HELP, MAING, HELPG; const paints = () => { [SKIN, MUS, HEADC, HAIR, MAIN, HELP, MAING, HELPG] = ['#8D9DC2', '#6C80AE', '#97A6C8', '#2B3A63', '#19C8FF', '#3A86FF', '#22D8FF', '#2F6BF0'].map(c => lin(window.K178 ? window.K178(c) : c)); }; paints(); if (window.Colour178) window.Colour178.on(paints);          // 1.78 (63): turned with the rest
   const EAR = [0.0765, 1.5150, 0.0760];          // where an ear sits on the standing body (x to each side)
   const PLAIN = new Set(['other', 'bone', 'head', 'eye', 'iris', 'pupil', 'hand', 'foot', 'itband', 'achilles', 'shin_other']);
   const LABELS = {
@@ -276,7 +276,7 @@ if (uMask > 0.5) gl_FragColor = vec4(gGlw * uEffort * mix(1.0, 0.3, gdLine), 1.0
     if (opt.stage) {          // the card's gradient behind, and a soft pool of light on the floor
       scene.background = stageTex(opt.stage);
       const k = document.createElement('canvas'); k.width = k.height = 256; const x = k.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
-      g.addColorStop(0, 'rgba(86,132,220,0.30)'); g.addColorStop(0.45, 'rgba(60,100,190,0.13)'); g.addColorStop(1, 'rgba(40,70,150,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+      g.addColorStop(0, K178('rgba(86,132,220,0.30)')); g.addColorStop(0.45, K178('rgba(60,100,190,0.13)')); g.addColorStop(1, K178('rgba(40,70,150,0)')); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
       const ft = new THREE.CanvasTexture(k); ft.colorSpace = THREE.SRGBColorSpace;
       const fl = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.2), new THREE.MeshBasicMaterial({ map: ft, transparent: true, depthWrite: false })); fl.rotation.x = -Math.PI / 2; fl.position.y = (ex.floor || 0) - 0.001; fl.renderOrder = -2; fl.userData.stage = 1; scene.add(fl);
     }

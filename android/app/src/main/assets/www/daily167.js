@@ -383,7 +383,7 @@
 
   // the letters are measured in the page's font: when it arrives after the first draw, the page is drawn once more
   const fontsIn = () => { cv = null; if (on() && A.top && A.top().name === 'insights' && !fixing) { innerFix = 0; A.rerender(); } };
-  try { if (document.fonts) { if (document.fonts.ready) document.fonts.ready.then(fontsIn); if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', fontsIn); } } catch (e) { /* no font events: the first measure stays */ }
+  window.Fast.fonts(fontsIn);
 
   const V = VIEWS.insights, html0 = V.html, mount0 = V.mount;
   V.html = function (p) { return on() && NI() ? html() : html0.call(this, p); };

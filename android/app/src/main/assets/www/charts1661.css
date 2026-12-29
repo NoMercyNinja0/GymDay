@@ -8,12 +8,12 @@
    against every other: 3:1 or more against the card, and far enough apart for readers who do not see red and green apart (the
    pink the app uses for "bad" elsewhere is as light as its green, and the two looked alike to them: a dot's red is deeper). */
 html.n166 {
-  --ch-line: #3D9BFF; --ch-good: #3DDC97; --ch-warn: #FFB938; --ch-bad: #FF5C6C; --ch-grid: rgba(169, 184, 212, .13); --ch-ref: rgba(169, 184, 212, .8);
+  --ch-line: #3D9BFF; --ch-rest: #3D9BFF/*keep*/; --ch-good: #3DDC97; --ch-warn: #FFB938; --ch-bad: #FF5C6C; --ch-grid: rgba(169, 184, 212, .13); --ch-ref: rgba(169, 184, 212, .8);
   --ch-good-t: #3DDC97; --ch-warn-t: #FFB938; --ch-bad-t: #FF5C6C;          /* a mark beside words: on the dark card the dots' own colours */
   --ch-ws: rgba(61, 220, 151, .085); --ch-ww: transparent; --ch-wd: rgba(255, 92, 108, .10); --ch-off: #1A2540; --ch-soft: rgba(61, 155, 255, .42);
 }
 html.n166[data-theme="light"] {
-  --ch-line: #1565E0; --ch-good: #1DA578; --ch-warn: #CC8100; --ch-bad: #CC3338; --ch-grid: rgba(59, 74, 102, .14); --ch-ref: rgba(59, 74, 102, .75);
+  --ch-line: #1565E0; --ch-rest: #1565E0/*keep*/; --ch-good: #1DA578; --ch-warn: #CC8100; --ch-bad: #CC3338; --ch-grid: rgba(59, 74, 102, .14); --ch-ref: rgba(59, 74, 102, .75);
   --ch-good-t: #0B7A4B; --ch-warn-t: #8A5A00; --ch-bad-t: #B4233A;          /* on white a small mark needs a deeper tone to be read (4.5:1) */
   --ch-ws: rgba(29, 165, 120, .10); --ch-ww: transparent; --ch-wd: rgba(204, 51, 56, .08); --ch-off: #E6ECF6; --ch-soft: rgba(21, 101, 224, .32);
 }
@@ -110,7 +110,7 @@ html.n166 #view .mrow > .row > .nm.grow + .xs { margin-left: auto; }
 
 /* ---------- also 1.66.1: a word that is a button inside a sentence of small print ("…add your supplements: Supplements") was
    42.9 px high to the finger: 1 px more above and below (seen on the Vitamins page on a day with nothing logged) ---------- */
-html.n166 span[role="button"]:not(.row) { padding: 13px 2px; margin: -13px -2px; }
+html.n166 span[role="button"]:not(.row) { padding: 13px 2px; margin: -13px -2px; } html.n166 .msg .when span[role="button"] { padding: 14px 6px; margin: -14px -6px; }
 
 /* ---------- Insights: the button that opens the other charts, and folds them again ---------- */
 html.n166 .di-morebtn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; margin-top: 18px; padding: 10px 14px 10px 16px; border: 0; border-radius: 16px; background: var(--n-raised); color: var(--n-text); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -134,7 +134,7 @@ html.n166 .di-morebtn[aria-expanded="true"] .n-ic { transform: rotate(180deg); }
    ====================================================================================================================== */
 html.n166.mr {
   --m-go: var(--ch-line); --m-ok: var(--ch-good); --m-warn: var(--ch-warn); --m-bad: var(--ch-bad);
-  --rc-g: var(--ch-good); --rc-b: var(--ch-line); --rc-y: var(--ch-warn); --rc-r: var(--ch-bad);          /* Recovery's bars, its body picture and its key */
+  --rc-g: var(--ch-good); --rc-b: var(--ch-rest); --rc-y: var(--ch-warn); --rc-r: var(--ch-bad);          /* Recovery's bars, its body picture and its key */
   --ws-amber: var(--ch-warn); --ws-orange: var(--ch-warn); --ws-orange-t: var(--ws-amber-t);              /* Try a week: too few and too many are both a warning */
 }
 /* the body picture's "recovering" (a shaded yellow) leans to the same amber as its key and the bars */

@@ -715,7 +715,7 @@ enum Rec {
     /// The colour of a %, with the Recovery page's own limits.
     static func state(_ p: Int) -> Int { p >= 100 ? 0 : p >= 65 ? 1 : p >= 35 ? 2 : 3 }
 
-    static func dot(_ p: Int) -> Color { hue(dark[state(p)].1) }
+    static func dot(_ p: Int) -> Color { said(dark[state(p)].1) }
 
     static func paint(_ g: [String: Int], dark d: Bool) -> BodyPic.Paint {
         var m: [String: (UInt32, UInt32)] = [:]

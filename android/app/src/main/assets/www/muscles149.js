@@ -50,7 +50,7 @@
   };
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const sing = s => s.split(' ').map(w => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w)).join(' ');
-  const TERMS = new Map();
+  const TERMS = window.Fast.lazy(() => { const TERMS = new Map();          // 1.78 (23): made at the first search, not when the app opens
   for (const [k, words] of Object.entries(SAY)) for (const w of words.split(',')) TERMS.set(sing(norm(w)), { key: k });
   for (const [id, words] of Object.entries(PART_SAY)) for (const w of words.split(',')) if (!TERMS.has(sing(norm(w)))) TERMS.set(sing(norm(w)), { part: id });
   for(const [key,[title]] of Object.entries(GDAnatomy.rows)){
@@ -59,10 +59,11 @@
       const t=sing(norm(label)); if(t&&!TERMS.has(t))TERMS.set(t,{part:key});
     }
   }
+  return TERMS; }, true);
   // a search that names a muscle: { key?, part?, name, sub, parts }
   function match(q) {
     const t = sing(norm(q)); if (t.length < 2) return null;
-    const m = TERMS.get(t); if (!m) return null;
+    const m = TERMS().get(t); if (!m) return null;
     if (m.key) { const M = BYKEY[m.key]; return { key: M[0], name: M[1], sub: `${M[2]} · ${M[3]}`, parts: M[4] }; }
     if (m.part && F.name(m.part)) return { part: m.part, name: F.name(m.part), sub: `Part of the ${F.group(m.part).toLowerCase()}`, parts: [m.part] };
     return null;
@@ -90,6 +91,8 @@
     also.sort((a, b) => lvOf(b) - lvOf(a) || fav(a) - fav(b) || a.name.localeCompare(b.name));
     return { main, also };
   }
+  // 1.78 (30): how many each muscle's list would show, for the tiles: counted in one go, without putting eleven lists in order that nobody sees
+  function mainCounts() { const n = MUS.map(() => 0); for (const ex of S.allExercises()) if (visible(ex)) MUS.forEach((m, i) => { if (role(ex, m[4]) === 2) n[i]++; }); return n; }
   // how often each exercise was done in the last 90 days
   let useKey = '', useMap = {};
   function useCounts() {
@@ -124,10 +127,10 @@
   function gridHtml() {
     // 1.65.1 (cleanup): the link to the Muscles page was a second "Body map" next to the Library's own Body map button (which
     // opens By body part): it is called Muscles, as on History. With no set this week, no card says "not trained this week"
-    const v1651 = window.__v1651 !== false, any = !v1651 || MUS.some(m => musSets(m[4]) > 0);
+    const v1651 = window.__v1651 !== false, any = !v1651 || MUS.some(m => musSets(m[4]) > 0), COUNT = mainCounts();
     return `<div class="mm-intro"><span class="grow xs muted">${any ? "Tap a muscle for its exercises. The colour shows this week's sets." : 'Tap a muscle for its exercises.'}</span><button class="btn sm ghost" data-act="openMuscles">${window.N166 && window.N166.on() ? 'My muscles ›' : v1651 ? '💪 Muscles ›' : 'Body map ›'}</button></div>
-      <div class="mm-grid">${MUS.map(([k, name, , , parts]) => {
-        const n = listsFor(parts).main.length, v = musSets(parts);
+      <div class="mm-grid">${MUS.map(([k, name, , , parts], i) => {
+        const n = COUNT[i], v = musSets(parts);
         return `<button class="mm" data-act="libMus" data-m="${k}" aria-label="${esc(name)}: ${n} exercises, ${setsWords(v)}"><img src="img/body/m_${k}.webp" alt="" loading="lazy" decoding="async"><span class="mm-b"><span class="mm-n">${esc(name)}</span><span class="mm-c">${n} exercise${n === 1 ? '' : 's'}</span>${any ? heatHtml(v) : ''}</span></button>`;
       }).join('')}</div>
       ${any ? `<div class="mm-leg" aria-hidden="true"><span><i class="h1"></i>1–4 sets</span><span><i class="h2"></i>5–9</span><span><i class="h3"></i>10+</span></div>` : ''}`;

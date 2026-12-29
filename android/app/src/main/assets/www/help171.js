@@ -1,8 +1,9 @@
 /* GymDay 1.71 · the words about what is new: Help, the page descriptions and Search (help171.js). Each goes with its own part: switched off, it is not written about. */
 (function () {
   'use strict';
-  const A = window.App, H = window.Help, N = window.N166; if (!A || !H || !H.HELP || !N || !N.on()) return;
-  const clean = q => String(q).replace(/^[“"]/, ''), topic = id => H.HELP.find(x => x[0] === id), miss = [];
+  const A = window.App, H = window.Help, N = window.N166; if (!A || !H || !H.later || !N || !N.on()) return; const miss = []; window.Help171 = { miss };
+  H.later(() => {          // 1.78: when Help is first needed (help.js)
+  const clean = q => String(q).replace(/^[“"]/, ''), topic = id => H.HELP.find(x => x[0] === id);
   // after: how the question starts that this one follows ('' = first in its topic)
   const add = (id, after, q, a) => { const s = topic(id); if (!s) { miss.push(id); return; } const i = after ? s[3].findIndex(x => clean(x[0]).startsWith(after)) : -1; if (after && i < 0) miss.push('after ' + after); s[3].splice(i + 1, 0, [q, a]); };
   const swap = (id, start, re, to) => { const s = topic(id), q = s && s[3].find(x => clean(x[0]).startsWith(start)); if (!q || !re.test(q[1])) { miss.push('swap ' + start); return; } q[1] = q[1].replace(re, to); };
@@ -21,6 +22,8 @@
     add('clubs', 'Posts (1.71)', 'Who sees my photos (1.71)', 'Only people in the clubs you posted to, while you are in them too. Nobody outside, and nobody in a club you join later. GymDay makes each photo smaller on your phone, which also leaves out where it was taken, and keeps it with your GymDay account until you take the post down. The three dots on your post change it or take it down, for everyone at once. It also goes when you delete the workout, stop sharing your workouts, leave the club or delete your account. If someone else is in a photo, ask them first. The three dots on someone else’s post report it: whoever looks after GymDay can then see it and take it down, and nobody is told who reported it.');
     swap('clubs', 'Report and block', /⚑ on a comment, or Report on a person’s page/, '⚑ on a comment, the three dots on a post, or Report on a person’s page');
   }
+  });
+
   // the pages, for "About this page"
   window.About171 = Object.assign({}, window.Trainer171 ? {
     trainer: ['📋', 'Your trainer', 'This week’s workouts, what went up lately, and at most one suggestion. What I go by has every answer you gave: tap one to change it, and the plan follows. More I can do builds one workout, follows a ready-made program, and has the warm-up sets.', 'days'],
@@ -30,5 +33,4 @@
     clubPosts: ['👥', 'A club’s posts', 'The workouts and photos of this club alone, newest first.', 'clubs'], post: ['👥', 'One workout', 'A workout someone in your clubs did, or your own: its photos, its numbers, its exercises when its owner shares them, and what people wrote.', 'clubs'],
     postNew: ['📷', 'Share a workout', 'One finished workout, with up to 3 photos and a few words. Only people in the clubs you choose see it, and you can take it down any time.', 'clubs'],
   } : {});
-  window.Help171 = { miss };
 })();

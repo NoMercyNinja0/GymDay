@@ -6,7 +6,7 @@ The ids inside the project file come from the file names, so running it again gi
 import hashlib, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION, BUILD = '1.77.0', '115'
+VERSION, BUILD = '1.78.0', '116'
 # The Apple developer team that signs GymDay (Debug and Release): GYMDAY_TEAM=<Team ID>. Empty = pick a team in Xcode's
 # Signing & Capabilities.
 TEAM = os.environ.get('GYMDAY_TEAM', '')
@@ -178,7 +178,8 @@ def target_settings(t):
         'CODE_SIGN_IDENTITY[sdk=iphonesimulator*]': '-',
     }
     if t['type'] == 'app':
-        s.update({'ASSETCATALOG_COMPILER_APPICON_NAME': 'AppIcon', 'ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME': 'AccentColor',
+        s.update({'ASSETCATALOG_COMPILER_APPICON_NAME': 'AppIcon', 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES': 'AppIcon-sunset AppIcon-lava AppIcon-sand AppIcon-mint AppIcon-ocean AppIcon-grape AppIcon-mono',          # 1.78 (81)
+                  'ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME': 'AccentColor',
                   'LD_RUNPATH_SEARCH_PATHS': ['$(inherited)', '@executable_path/Frameworks']})
         if t.get('fw'):
             s['OTHER_LDFLAGS'] = ['$(inherited)', '-lc++']

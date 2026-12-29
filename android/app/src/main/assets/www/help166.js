@@ -2,7 +2,11 @@
    [topic, how the question starts, the new answer, (the new question)]. window.__new166 = false: the answers from before. */
 (function () {
   'use strict';
-  const N = window.N166, H = window.Help; if (!N || !N.on() || !H || !H.HELP) return;
+  const N = window.N166, H = window.Help; if (!N || !N.on() || !H || !H.later) return; const miss = []; window.Help166 = { miss };
+  // the places the old name is looked up by its first words (What's new, Show me) still find it
+  H.old = (id, start) => { const s = H.HELP.find(x => x[0] === id); return s ? s[3].findIndex(q => q[2] && clean(q[2]).startsWith(clean(start))) : -1; };
+  const clean = q => String(q).replace(/^[“"]/, '');
+  H.later(() => {          // 1.78: when Help is first needed (help.js)
   const SET = [
     ['start', 'Choose your next day', 'On Today, tap Change day under today’s workout, pick the day you want to do next, then Choose day. It stays selected until you finish that workout; “Let GymDay choose again” goes back to the day that comes next in order. With a weekly schedule, the schedule decides instead.'],
     ['start', 'What is a “day”?', 'A day is a list of exercises you do together, like “Chest & Triceps”. Your days are on the Workouts tab, under My days. Make as many as you like with New day, or start from the five ready-made days.'],
@@ -121,11 +125,9 @@
     { const x = SET.find(y => y[1] === 'The Week ring widget'); if (x) x[2] = x[2].replace('Monday at the top and round clockwise.', 'Monday at the top and round clockwise; the days you trained are blue, and green once the week’s goal is reached.'); }
     { const x = SET.find(y => y[1] === 'The Recovery widget'); if (x) x[2] = x[2].replace('yellow is half way', 'amber is half way'); }
   }
-  const clean = q => String(q).replace(/^[“"]/, ''), at = (id, start) => { const s = H.HELP.find(x => x[0] === id), k = clean(start); return s ? s[3].find(q => clean(q[0]).startsWith(k)) : null; }, miss = [];
+  const at = (id, start) => { const s = H.HELP.find(x => x[0] === id), k = clean(start); return s ? s[3].find(q => clean(q[0]).startsWith(k)) : null; };
   SET.forEach(([id, q, a, nq]) => { const x = at(id, q); if (!x) { miss.push(q); return; } x[1] = a; if (nq) { x[2] = x[0]; x[0] = nq; } });
   ADD.forEach(([id, after, q, a]) => { const s = H.HELP.find(x => x[0] === id), i = s ? s[3].findIndex(x => clean(x[0]).startsWith(clean(after))) : -1; if (i < 0) { miss.push('after ' + after); return; } s[3].splice(i + 1, 0, [q, a]); });
   SWAP.forEach(([id, q, re, to]) => { const x = at(id, q); if (!x || !re.test(x[1])) { miss.push(q + ': ' + re); return; } x[1] = x[1].replace(re, to); });
-  // the places the old name is looked up by its first words (What's new, Show me) still find it
-  H.old = (id, start) => { const s = H.HELP.find(x => x[0] === id); return s ? s[3].findIndex(q => q[2] && clean(q[2]).startsWith(clean(start))) : -1; };
-  window.Help166 = { miss };
+  });
 })();

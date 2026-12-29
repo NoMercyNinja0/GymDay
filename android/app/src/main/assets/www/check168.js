@@ -29,6 +29,10 @@
     return { ph: phone(), app, opens: dg ? dg.opens() : [], probs: dg ? dg.list() : [], size, ses: (D.sessions || []).length, food: (D.food || []).length,
       fs: (document.documentElement.style.getPropertyValue('--fs') || '1').trim(), theme: document.documentElement.dataset.theme || 'dark', w: window.innerWidth, h: window.innerHeight, dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100, anim: M.check168 || null };
   }
+  // 1.78: how the log is kept (one file and the changes after it) and how it went to the account (only what changed, or the whole log)
+  const kept = () => { const l = S.log ? S.log() : null; return !l || !l.on || !l.gen ? '' : l.lines ? `One file, and ${count(l.lines, 'change', 'changes')} after it` : 'One file'; };
+  const sentHow = () => { const c = M.sy, up = window.Cloud && window.Cloud.signedIn(); if (!c || !up || !((c.part || 0) + (c.whole || 0))) return ''; const t = n => count(n, 'time', 'times'); return `${t(c.part || 0)} only what changed, ${t(c.whole || 0)} the whole log`; };
+  const sentRest = () => { const c = M.sy || {}; return [['order', 'with the order'], ['merge', 'put together with another phone'], ['check', 'did not add up'], ['odd', 'another log than was sent'], ['err', 'refused'], ['same', 'compared, the same'], ['differ', 'compared, not the same']].filter(([k]) => c[k]).map(([k, w]) => `${c[k]} ${w}`).join(', '); };
   // the report: everything Send and Share pass on, and nothing else
   function report() {
     const f = facts(), L = [], o = f.opens, a = f.anim;
@@ -37,7 +41,8 @@
     L.push(`Screen ${f.w} × ${f.h} at ${f.dpr}× · text size ${f.fs} · ${f.theme}`);
     L.push(o.length ? `Opened in ${secs(o[o.length - 1][1])} (from the pages’ start${o.length > 1 ? `; before: ${o.slice(0, -1).reverse().map(x => secs(x[1])).join(', ')}` : ''})` : 'Opening time: not measured yet');
     L.push(a ? `Moving figure: ${a.fps ? `${a.fps} pictures a second, ready after ${secs(a.ready)}` : `a picture instead (${a.why || 'no reason given'})`}, checked ${stamp(a.t)}` : 'Moving figure: not checked');
-    L.push(`Log: ${mb(f.size)} · ${count(f.ses, 'workout', 'workouts')} · ${count(f.food, 'food entry', 'food entries')}`);
+    L.push(`Log: ${mb(f.size)} · ${count(f.ses, 'workout', 'workouts')} · ${count(f.food, 'food entry', 'food entries')}${kept() ? ' · ' + kept().toLowerCase() : ''}`);
+    if (sentHow()) L.push(`Sent to the account: ${sentHow()}${sentRest() ? ' (' + sentRest() + ')' : ''}`);
     L.push(f.probs.length ? `Problems noted: ${f.probs.length}` : 'Problems noted: none');
     f.probs.slice(-8).reverse().forEach((p, i) => L.push(`${i + 1}. ${stamp(p.t)} · v${p.v || '?'} · ${p.p || 'no page'} · ${p.m}${p.w ? ' · ' + p.w : ''}${p.n > 1 ? ' · ' + p.n + ' times' : ''}${p.s ? '\n   ' + p.s : ''}`));
     return L.join('\n');
@@ -49,7 +54,7 @@
       const prob = p => `<div class="pc-prob"><b>${esc(p.m)}</b><span>${esc([stamp(p.t), p.p ? 'on the page ' + p.p : '', p.n > 1 ? p.n + ' times' : '', 'build ' + (p.v || '?')].filter(Boolean).join(' · '))}</span></div>`;
       return `<div class="top"><button class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>Check this phone</h1><div class="sub">Nothing leaves your phone unless you tap Send or Share</div></div></div>
         <div class="card pc-card"><h2 class="pc-h">This phone</h2><div class="pc-rows">${row('GymDay', `${f.app.name || '?'} (${f.app.code || '?'})`)}${row('Phone', [f.ph.name, f.ph.os].filter(Boolean).join(', '))}${f.ph.web ? row('Pages are drawn by', f.ph.web) : ''}${row('Screen', `${f.w} × ${f.h}`)}${row('Text size', f.fs === '1' ? 'Normal' : '× ' + f.fs)}</div></div>
-        <div class="card pc-card"><h2 class="pc-h">Speed</h2><div class="pc-rows">${row('GymDay opened in', o.length ? secs(o[o.length - 1][1]) : 'Not measured yet')}${o.length > 1 ? row('The times before', o.slice(0, -1).reverse().map(x => secs(x[1])).join(', ')) : ''}${row('The moving figure', animWord)}${a && a.fps ? row('It was ready after', secs(a.ready)) : a ? row('Why', a.why || 'No reason given') : ''}${row('Your log', `${mb(f.size)}, ${count(f.ses, 'workout', 'workouts')}, ${count(f.food, 'food entry', 'food entries')}`)}</div>
+        <div class="card pc-card"><h2 class="pc-h">Speed</h2><div class="pc-rows">${row('GymDay opened in', o.length ? secs(o[o.length - 1][1]) : 'Not measured yet')}${o.length > 1 ? row('The times before', o.slice(0, -1).reverse().map(x => secs(x[1])).join(', ')) : ''}${row('The moving figure', animWord)}${a && a.fps ? row('It was ready after', secs(a.ready)) : a ? row('Why', a.why || 'No reason given') : ''}${row('Your log', `${mb(f.size)}, ${count(f.ses, 'workout', 'workouts')}, ${count(f.food, 'food entry', 'food entries')}`)}${kept() ? row('Saved on your phone', kept()) : ''}${sentHow() ? row('Sent to your account', sentHow()) : ''}</div>
           <div class="pc-box" id="pcBox" hidden></div>
           <button type="button" class="btn block pc-btn" data-act="checkAnim" id="pcAnimBtn">${a ? 'Check the moving figure again' : 'Check the moving figure'}</button>
           <p class="pc-p">It plays one exercise for a few seconds and counts how many pictures your phone draws in a second. 50 or more is smooth. If your phone can’t keep up, GymDay shows a still picture instead.</p>

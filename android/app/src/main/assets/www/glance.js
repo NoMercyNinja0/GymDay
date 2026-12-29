@@ -20,7 +20,7 @@
   function daySets(y) {
     const a = new Date(y, 0, 1).getTime(), b = new Date(y + 1, 0, 1).getTime(), gym = new Set(), food = new Set(), SP = window.Sports;
     for (const s of D.sessions) if (s.start >= a && s.start < b) gym.add(key(s.start));
-    if (SP && SP.showMode && SP.showMode() === 'goal') for (const x of D.sports || []) if (x.t >= a && x.t < b && +x.mins >= SP.GOAL_MIN) gym.add(key(x.t));
+    if (SP && SP.showMode && SP.showMode() === 'goal') for (const x of D.sports || []) if (x.t >= a && x.t < b && (SP.forGoal ? SP.forGoal(x) : +x.mins >= SP.GOAL_MIN)) gym.add(key(x.t));
     for (const e of D.food || []) if (e.t >= a && e.t < b && !e.sp) food.add(key(e.t));
     return { gym, food };
   }
@@ -177,31 +177,31 @@
     const F = (px, w) => `${w || 700} ${px}px Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
     const fit = (text, px, w, max) => { let t = String(text); g.font = F(px, w); while (px > 32 && g.measureText(t).width > max) { px -= 4; g.font = F(px, w); } while (t.length > 4 && g.measureText(t).width > max) t = t.slice(0, -2).trimEnd() + '…'; return t; };
     const box = (x, y, w, h, r, fill) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fillStyle = fill; g.fill(); };
-    const bg = g.createLinearGradient(0, 0, Wd, Hd); bg.addColorStop(0, '#0B111C'); bg.addColorStop(1, '#05080F'); g.fillStyle = bg; g.fillRect(0, 0, Wd, Hd);
-    const top = g.createLinearGradient(0, 0, Wd, 0); top.addColorStop(0, '#3D8BFF'); top.addColorStop(1, '#22E3FF'); g.fillStyle = top; g.fillRect(0, 0, Wd, 16);
+    const bg = g.createLinearGradient(0, 0, Wd, Hd); bg.addColorStop(0, K178('#0B111C')); bg.addColorStop(1, K178('#05080F')); g.fillStyle = bg; g.fillRect(0, 0, Wd, Hd);
+    const top = g.createLinearGradient(0, 0, Wd, 0); top.addColorStop(0, K178('#3D8BFF')); top.addColorStop(1, K178('#22E3FF')); g.fillStyle = top; g.fillRect(0, 0, Wd, 16);
     g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-    g.font = F(56, 800); g.fillStyle = '#FFFFFF'; g.fillText('Gym', 72, 132); const bw = g.measureText('Gym').width; g.fillStyle = '#22E3FF'; g.fillText('Day', 72 + bw, 132);
+    g.font = F(56, 800); g.fillStyle = '#FFFFFF'; g.fillText('Gym', 72, 132); const bw = g.measureText('Gym').width; g.fillStyle = K178('#22E3FF'); g.fillText('Day', 72 + bw, 132);
     g.fillStyle = '#FFFFFF'; g.fillText(fit(`${MON(f.m)} ${f.y}`, 96, 800, Wd - 144), 72, 290);
-    g.fillStyle = '#8C9BB6'; g.font = F(40, 500); g.fillText(f.cur ? 'My month so far' : 'My month', 72, 356);
+    g.fillStyle = K178('#8C9BB6'); g.font = F(40, 500); g.fillText(f.cur ? 'My month so far' : 'My month', 72, 356);
     const tiles = [[String(f.n), f.n === 1 ? 'workout' : 'workouts'], [A.fmtDur(f.ms), 'in the gym']];
     if (A.repsOn() && f.vol > 0) tiles.push([A.fmtBig(f.vol) + ' ' + A.unit(), 'lifted']);
     const tw = (Wd - 144 - 24 * (tiles.length - 1)) / tiles.length;
-    tiles.forEach((t, i) => { const x = 72 + i * (tw + 24); box(x, 410, tw, 200, 28, '#121A29'); g.textAlign = 'center'; g.fillStyle = '#FFFFFF'; g.fillText(fit(t[0], 64, 800, tw - 28), x + tw / 2, 512); g.fillStyle = '#8C9BB6'; g.font = F(32, 500); g.fillText(t[1], x + tw / 2, 566); });
+    tiles.forEach((t, i) => { const x = 72 + i * (tw + 24); box(x, 410, tw, 200, 28, K178('#121A29')); g.textAlign = 'center'; g.fillStyle = '#FFFFFF'; g.fillText(fit(t[0], 64, 800, tw - 28), x + tw / 2, 512); g.fillStyle = K178('#8C9BB6'); g.font = F(32, 500); g.fillText(t[1], x + tw / 2, 566); });
     g.textAlign = 'left'; let y = 690;
     const badge = (text, fill, ink) => { box(72, y - 8, Wd - 144, 96, 24, fill); g.fillStyle = ink; g.fillText(fit(text, 44, 800, Wd - 208), 104, y + 56); y += 124; };
     if (f.streak > 1) badge(`🔥  ${f.streak} weeks in a row`, '#2A1A0A', '#FFB454');
-    if (withKg && f.kg != null && Math.abs(f.kg) >= 0.05) { const u = A.unit() === 'lb' && window.__v1651 === false ? 2.20462 : 1, d = Math.round(Math.abs(f.kg) * u * 10) / 10; badge(`⚖  Body weight ${f.kg > 0 ? 'up' : 'down'} ${A.fmtW(d)} ${A.unit()}`, '#0C2038', '#22E3FF'); }
+    if (withKg && f.kg != null && Math.abs(f.kg) >= 0.05) { const u = A.unit() === 'lb' && window.__v1651 === false ? 2.20462 : 1, d = Math.round(Math.abs(f.kg) * u * 10) / 10; badge(`⚖  Body weight ${f.kg > 0 ? 'up' : 'down'} ${A.fmtW(d)} ${A.unit()}`, K178('#0C2038'), K178('#22E3FF')); }
     if (f.ups.length) {
-      g.fillStyle = '#8C9BB6'; g.font = F(34, 700); g.fillText('LIFTS THAT WENT UP', 72, y + 30); y += 62;
+      g.fillStyle = K178('#8C9BB6'); g.font = F(34, 700); g.fillText('LIFTS THAT WENT UP', 72, y + 30); y += 62;
       const room = Math.max(1, Math.floor((Hd - 130 - y) / 82)), show = f.ups.slice(0, f.ups.length > room ? room - 1 : room);
       show.forEach(l => {
         g.textAlign = 'right'; g.fillStyle = '#3DDC97'; const r = fit(`${A.fmtW(l.from)} → ${A.fmtW(l.to)} ${A.unit()}`, 36, 700, 430); g.fillText(r, Wd - 72, y + 46); const rw = g.measureText(r).width;
         g.textAlign = 'left'; g.fillStyle = '#FFFFFF'; g.fillText(fit(l.name, 40, 700, Wd - 144 - rw - 32), 72, y + 46);
-        g.fillStyle = '#1C2940'; g.fillRect(72, y + 70, Wd - 144, 2); y += 82;
+        g.fillStyle = K178('#1C2940'); g.fillRect(72, y + 70, Wd - 144, 2); y += 82;
       });
-      if (f.ups.length > show.length) { g.fillStyle = '#8C9BB6'; g.font = F(34, 500); g.fillText(`+ ${f.ups.length - show.length} more`, 72, y + 44); }
-    } else { g.fillStyle = '#8C9BB6'; g.font = F(38, 500); g.fillText(plural(f.sets, 'set') + ' done', 72, y + 40); }
-    g.textAlign = 'center'; g.fillStyle = '#5B6984'; g.font = F(30, 500); g.fillText('Logged with GymDay', Wd / 2, Hd - 48);
+      if (f.ups.length > show.length) { g.fillStyle = K178('#8C9BB6'); g.font = F(34, 500); g.fillText(`+ ${f.ups.length - show.length} more`, 72, y + 44); }
+    } else { g.fillStyle = K178('#8C9BB6'); g.font = F(38, 500); g.fillText(plural(f.sets, 'set') + ' done', 72, y + 40); }
+    g.textAlign = 'center'; g.fillStyle = K178('#5B6984'); g.font = F(30, 500); g.fillText('Logged with GymDay', Wd / 2, Hd - 48);
     return c;
   }
   let mc = null;                     // { f, url, kg }

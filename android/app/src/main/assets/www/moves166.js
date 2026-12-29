@@ -45,7 +45,7 @@
         if (!L() || !L().supported()) throw new Error('this phone can\'t draw 3D');
         const [data] = await Promise.all([load(id), L().preload(), new Promise(r => { t0 = setTimeout(r, 240); })]); if (dead || my !== seq) return;          // after the page has come in
         const h = host = document.createElement('div'); h.className = 'mv-host'; el.insertBefore(h, post); const ex = window.Store && window.Store.getEx ? window.Store.getEx(id) : null;
-        const v = await L().mount(h, { data: Object.assign({}, data, { primary: (ex && ex.primary) || [], secondary: (ex && ex.secondary) || [] }), primary: hl ? hl[0] : undefined, secondary: hl ? hl[1] : undefined, glow: true, adapt: window.__mvAdapt !== false, from: IX.at[id][1], stage: [[0, '#1A2F55'], [0.55, '#0E1A30'], [1, '#0A111F']],
+        const v = await L().mount(h, { data: Object.assign({}, data, { primary: (ex && ex.primary) || [], secondary: (ex && ex.secondary) || [] }), primary: hl ? hl[0] : undefined, secondary: hl ? hl[1] : undefined, glow: true, adapt: window.__mvAdapt !== false, from: IX.at[id][1], stage: [[0, K178('#1A2F55')], [0.55, K178('#0E1A30')], [1, K178('#0A111F')]],
           onTurn: () => { const M = meta(); if (!M.turned) { M.turned = 1; try { window.Store.saveMeta(); } catch (e) { } } const c = chip; if (c) { c.classList.add('gone'); setTimeout(() => { c.remove(); if (chip === c) chip = null; }, 450); } },
           onHome: at => { if (home) home.hidden = at; }, onPhase: phase, onSlow: ms => giveUp('too slow: ' + ms + ' ms a picture', ++slow > 1), onLost: () => giveUp('the 3D view was lost', false) });          // slow twice: this phone gets the pictures from then on
         if (dead || my !== seq) { try { v.destroy(); } catch (e) { } h.remove(); return; }

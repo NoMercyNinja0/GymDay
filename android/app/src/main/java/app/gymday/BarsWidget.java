@@ -60,7 +60,7 @@ public class BarsWidget extends AppWidgetProvider {
         int mode = WStyle.mode(c);
         boolean low = look == LOW;
         RemoteViews v = new RemoteViews(c.getPackageName(), WStyle.pick(mode, R.layout.wg_bars, R.layout.wg_bars_l, R.layout.wg_bars_d));
-        v.setOnClickPendingIntent(R.id.b_root, PendingIntent.getActivity(c, 68, new Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        v.setOnClickPendingIntent(R.id.b_root, PendingIntent.getActivity(c, 68, new Intent(c, Home.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         float w = wide < 300 ? 118 : wide < 340 ? 144 : 172, room = wide - 38 - w;
         float size = low ? 32 : 40;
         String n = String.valueOf(t.n), of = t.goal > 0 ? " of " + t.goal : t.n == 1 ? " workout" : " workouts";
@@ -81,6 +81,6 @@ public class BarsWidget extends AppWidgetProvider {
         float h = low ? 84 : 116, bar = wide < 300 ? 11 : wide < 340 ? 13 : 15;
         k.two(v, mode, R.id.b_bars, R.id.b_barsd, "b" + w + h, d -> Look.picture(c, w, h + 16, cv -> Look.bars(cv, d, 2, 8, w - 4, h, bar, t.mins, t.on, t.nextDay(), t.mon0)));
         v.setContentDescription(R.id.b_root, WeekWidget.weekSaid(t) + (t.streak > 0 ? ". " + t.streak + " weeks in a row" : ""));
-        return v;
+        return Tint.dress(c, v, mode, R.id.b_root);
     }
 }

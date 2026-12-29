@@ -19,6 +19,8 @@
     kcDay: el => { const d = new Date(+el.dataset.t || 0); return 'Open ' + d.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }); },
   };
   const flat = s => String(s || '').replace(/\s+/g, ' ').trim();
+  // what stands on it; for a number that is still counting up (motion.js) the one it will end at
+  const words = el => { const c = el.querySelectorAll('[data-full]'); if (!c.length) return flat(el.innerText || el.textContent); const was = Array.from(c, x => x.textContent); c.forEach(x => { x.textContent = x.dataset.full; }); const t = flat(el.innerText || el.textContent); c.forEach((x, i) => { x.textContent = was[i]; }); return t; };
   const named = el => !!(flat(el.getAttribute('aria-label')) || el.getAttribute('aria-labelledby') || flat(el.getAttribute('title')));
   let uid = 0;
   const idOf = el => el.id || (el.id = 'a11y' + (++uid));
@@ -30,18 +32,34 @@
     return flat(c.textContent);
   }
 
+  // 1.78 (26): in two halves. At once, what the look of a page depends on (style.css draws a tappable line and a chosen chip by them); after the picture is
+  // on the screen, the names: they ask the browser what each button shows, which it can only say once the page is laid out
   function fix(root) {
     if (!root || !root.querySelectorAll) return;
+    looks(root); if (root.__names8) return; root.__names8 = true; window.Fast.soon(() => { root.__names8 = false; names(root); });
+  }
+  function looks(root) {
+    root.querySelectorAll('[data-act]').forEach(el => {
+      if (NATIVE.test(el.tagName.toUpperCase())) return;
+      if (!el.hasAttribute('role') && el.querySelector('button, a[href], input, select, textarea, [data-act]')) return;          // a card that holds buttons of its own stays a plain card: a button can't hold buttons (TalkBack would lose them)
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+      if (el.getAttribute('role') === 'button' && !el.hasAttribute('tabindex') && !el.closest('[aria-hidden="true"]')) el.setAttribute('tabindex', '0');
+    });
+    // chips that pick one of a few say which one is picked
+    root.querySelectorAll('button.chip').forEach(ch => {
+      // 1.47.1 (14): a tab or a radio button says selected or checked; "pressed" as well was two states at once
+      if (ch.hasAttribute('aria-selected') || ch.hasAttribute('aria-checked') || /^(tab|radio|option|checkbox|switch|menuitemradio)$/.test(ch.getAttribute('role') || '')) { ch.removeAttribute('aria-pressed'); return; }
+      const box = ch.parentElement; if (!box || ch.dataset.act === 'cxMus') return;          // (1.78: a muscle that helps is chosen too, not only a main one)
+      const sib = [...box.children].filter(x => x.matches('button.chip'));
+      if (sib.length > 1 && sib.some(x => x.classList.contains('on'))) ch.setAttribute('aria-pressed', ch.classList.contains('on') ? 'true' : 'false');
+    });
+  }
+  function names(root) {
     const seen = [];          // 1.71.2: names to hold against the words on the screen, all read together after the loop: reading them one by one between the changes made the phone lay the page out again for each (it was most of the time a menu took to open)
     // tappable things that aren't buttons
     root.querySelectorAll('[data-act]').forEach(el => {
       const tag = el.tagName.toUpperCase();
-      if (!NATIVE.test(tag)) {
-        // a card that holds buttons of its own stays a plain card: a button can't hold buttons (TalkBack would lose them)
-        if (!el.hasAttribute('role') && el.querySelector('button, a[href], input, select, textarea, [data-act]')) return;
-        if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
-        if (el.getAttribute('role') === 'button' && !el.hasAttribute('tabindex') && !el.closest('[aria-hidden="true"]')) el.setAttribute('tabindex', '0');
-      }
+      if (!NATIVE.test(tag) && !el.hasAttribute('role') && el.querySelector('button, a[href], input, select, textarea, [data-act]')) return;          // (a plain card, as above)
       if (el.dataset.act === 'bodyPart' && !named(el) && window.BodyFig) { const nm = window.BodyFig.name(el.dataset.part || ''); if (nm) el.setAttribute('aria-label', nm); }
       if (!named(el)) {
         const t = flat(el.textContent), w = LABELS[el.dataset.act];
@@ -52,7 +70,7 @@
         if (lab && txt.length > 2 && !lab.toLowerCase().includes(txt.toLowerCase())) seen.push([el, lab]);
       }
     });
-    if (seen.length) seen.map(([el, lab]) => [el, lab, flat(el.innerText || el.textContent)]).forEach(([el, lab, vis]) => { if (vis.length > 2 && /[\p{L}\p{N}]{2}/u.test(vis) && !lab.toLowerCase().includes(vis.toLowerCase()) && vis.length < 80) el.setAttribute('aria-label', vis + ', ' + lab); });
+    if (seen.length) seen.map(([el, lab]) => [el, lab, words(el)]).forEach(([el, lab, vis]) => { if (vis.length > 2 && /[\p{L}\p{N}]{2}/u.test(vis) && !lab.toLowerCase().includes(vis.toLowerCase()) && vis.length < 80) el.setAttribute('aria-label', vis + ', ' + lab); });
     // switches, boxes and drop-downs: named after their row
     root.querySelectorAll('input:not([type=hidden]):not([type=file]), select, textarea').forEach(inp => {
       if (inp.type === 'checkbox' && inp.closest('.row') && !inp.hasAttribute('role') && inp.closest('.card, #extrasCard, .sheet')) inp.setAttribute('role', 'switch');
@@ -75,14 +93,6 @@
     root.querySelectorAll('img:not([alt])').forEach(im => im.setAttribute('alt', ''));
     root.querySelectorAll('svg:not([role]):not([aria-hidden])').forEach(sv => { if (!sv.querySelector('[data-act]') && !sv.closest('[data-act]') && !flat(sv.textContent)) sv.setAttribute('aria-hidden', 'true'); });
     root.querySelectorAll('.nav-btn svg, .chev, .kci-chev, .handle').forEach(x => x.setAttribute('aria-hidden', 'true'));
-    // chips that pick one of a few say which one is picked
-    root.querySelectorAll('button.chip').forEach(ch => {
-      // 1.47.1 (14): a tab or a radio button says selected or checked; "pressed" as well was two states at once
-      if (ch.hasAttribute('aria-selected') || ch.hasAttribute('aria-checked') || /^(tab|radio|option|checkbox|switch|menuitemradio)$/.test(ch.getAttribute('role') || '')) { ch.removeAttribute('aria-pressed'); return; }
-      const box = ch.parentElement; if (!box) return;
-      const sib = [...box.children].filter(x => x.matches('button.chip'));
-      if (sib.length > 1 && sib.some(x => x.classList.contains('on'))) ch.setAttribute('aria-pressed', ch.classList.contains('on') ? 'true' : 'false');
-    });
     // card headings sit one step under the screen's title
     if (root.id === 'view' || root.querySelector('.top h1')) root.querySelectorAll('h3:not([aria-level])').forEach(h => h.setAttribute('aria-level', '2'));
   }

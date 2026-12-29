@@ -6,7 +6,7 @@ import HealthKit
 /// turns that on. Apple never tells an app which kinds of data it may read (a "no" looks like "nothing recorded"), so "allowed"
 /// here means "the person has been asked"; anything they said no to simply comes back empty.
 final class Health {
-    enum Ask: String { case basic, auto, weight, workouts, write }
+    enum Ask: String { case basic, auto, weight, body, workouts, bring, write }          // body (1.78): height and weight, for the first questions; bring (1.78): workouts with how far, the heart rate and the calories
 
     private weak var bridge: Bridge?
     private let store = HKHealthStore()
@@ -18,7 +18,8 @@ final class Health {
     private static func q(_ id: HKQuantityTypeIdentifier) -> HKQuantityType { HKQuantityType(id) }
     private static let hr = q(.heartRate), active = q(.activeEnergyBurned), basal = q(.basalEnergyBurned), steps = q(.stepCount)
     private static let rest = q(.restingHeartRate), hrv = q(.heartRateVariabilitySDNN), spo2 = q(.oxygenSaturation), br = q(.respiratoryRate)
-    private static let mass = q(.bodyMass)
+    private static let mass = q(.bodyMass), tall = q(.height)
+    private static let onFoot = q(.distanceWalkingRunning), onWheels = q(.distanceCycling), inWater = q(.distanceSwimming)
     private static let sleep = HKCategoryType(.sleepAnalysis)
     private static let workout = HKObjectType.workoutType()
 
@@ -27,7 +28,9 @@ final class Health {
         case .basic: return [hr, active, basal]
         case .auto: return [hr, active, basal, steps, sleep, rest, hrv, spo2, br]
         case .weight: return [mass]
+        case .body: return [mass, tall]
         case .workouts: return [workout]
+        case .bring: return [workout, hr, active, basal, onFoot, onWheels, inWater]
         case .write: return []
         }
     }
@@ -41,6 +44,8 @@ final class Health {
         let auto = asked(.auto)
         var perm: [String: Any] = [:]
         for k in ["hr", "active", "total", "steps", "sleep", "rest", "hrv", "spo2", "br"] { perm[k] = auto }
+        perm["exer"] = asked(.workouts) || asked(.bring)          // 1.78: workouts, and how far
+        perm["dist"] = asked(.bring)
         return ["sdk": 34, "available": available, "install": false, "granted": available && (asked(.basic) || auto), "write": canWrite,
                 "perm": perm, "asked": asked(.basic) || auto, "ios": true]
     }
@@ -58,12 +63,14 @@ final class Health {
         store.requestAuthorization(toShare: share, read: Self.reads(a)) { ok, _ in
             DispatchQueue.main.async {
                 if ok { self.defaults.set(true, forKey: "hk.asked." + a.rawValue) }
+                if ok, a == .body { self.defaults.set(true, forKey: "hk.asked." + Ask.weight.rawValue) }          // the weight has been asked for with it
+                if ok, a == .bring { for k in [Ask.workouts, Ask.basic] { self.defaults.set(true, forKey: "hk.asked." + k.rawValue) } }          // so have the workouts, and their heart rate and calories
                 self.bridge?.set("hc", self.statusObject())
                 switch a {
                 case .basic: self.bridge?.call("onHealthPerm", ok && self.asked(.basic))
                 case .auto: self.bridge?.call("onHealthAutoPerm", self.autoPerms())
-                case .weight: self.bridge?.call("onHealthWeightPerm", ok && self.asked(.weight))
-                case .workouts: self.bridge?.call("onHealthExerPerm", ok && self.asked(.workouts))
+                case .weight, .body: self.bridge?.call("onHealthWeightPerm", ok && self.asked(a))
+                case .workouts, .bring: self.bridge?.call("onHealthExerPerm", ok && self.asked(.workouts))
                 case .write: self.bridge?.call("onHealthWritePerm", self.canWrite)
                 }
             }
@@ -110,7 +117,7 @@ final class Health {
 
     // MARK: one workout's heart rate and calories (hcRead)
 
-    /// {"ok":true, "avg","max","min" (beats a minute), "kcal", "kind":"active"|"total"}; a number is left out when nothing was recorded.
+    /// {"ok":true, "avg","max","min" (beats a minute), "kcal", "kind":"active"|"total", "km" (1.78)}; a number is left out when nothing was recorded.
     func read(key: String, from: Double, to: Double) {
         guard available, from > 0, to > from else { answer(key, ["ok": false]); return }
         let a = Self.date(from), b = Self.date(to)
@@ -134,7 +141,17 @@ final class Health {
                         out["kcal"] = ak + bk
                         out["kind"] = "total"
                     }
-                    self.answer(key, out)
+                    guard self.asked(.bring) else { self.answer(key, out); return }
+                    // 1.78: how far: on foot, on the bike and in the water, whichever was moved the most (the phone counts a few steps on a bike too)
+                    self.stats(Self.onFoot, a, b, .cumulativeSum) { f in
+                        self.stats(Self.onWheels, a, b, .cumulativeSum) { w in
+                            self.stats(Self.inWater, a, b, .cumulativeSum) { p in
+                                let m = [f, w, p].map { $0?.sumQuantity()?.doubleValue(for: .meter()) ?? 0 }.max() ?? 0
+                                if m >= 1 { out["km"] = m / 1000 }
+                                self.answer(key, out)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -272,23 +289,122 @@ final class Health {
         }
     }
 
-    // MARK: workouts other apps saved, for "forgot to log?" (hcSessions)
+    // MARK: the newest height and weight, to fill in the first questions (hcBody, 1.78)
+
+    func body(key: String) {
+        guard available, asked(.body) else { answer(key, ["ok": false, "need": true]); return }
+        let now = Date(), old = now.addingTimeInterval(-3 * 365 * 86400)
+        samples(Self.mass, old, now, limit: 1, newestFirst: true) { w in
+            self.samples(Self.tall, .distantPast, now, limit: 1, newestFirst: true) { h in
+                var items: [[String: Any]] = []
+                if let q = w.first as? HKQuantitySample { items.append(["t": Self.ms(q.startDate), "kg": (q.quantity.doubleValue(for: .gramUnit(with: .kilo)) * 100).rounded() / 100]) }
+                var out: [String: Any] = ["ok": true, "items": items]
+                if let q = h.first as? HKQuantitySample { out["cm"] = (q.quantity.doubleValue(for: .meterUnit(with: .centi)) * 10).rounded() / 10 }
+                self.answer(key, out)
+            }
+        }
+    }
+
+    // MARK: workouts other apps saved, for "forgot to log?" and "Bring in my workouts" (hcSessions)
 
     func sessions(key: String, from: Double, to: Double) {
         guard available, asked(.workouts) else { answer(key, ["ok": false, "need": true]); return }
         samples(Self.workout, Self.date(from), Self.date(to), limit: 200) { r in
-            var rows: [(Date, Date, String, String, String)] = []
+            var rows: [[String: Any]] = []
             for s in r {
                 guard let w = s as? HKWorkout else { continue }
                 let app = w.sourceRevision.source.bundleIdentifier
                 if app == Self.selfBundle { continue }                       // GymDay's own, saved when asked
                 let d = w.endDate.timeIntervalSince(w.startDate)
-                if d < 600 || d > 5 * 3600 { continue }
-                rows.append((w.startDate, w.endDate, Self.kind(w.workoutActivityType), Self.title(w.workoutActivityType), w.sourceRevision.source.name))
+                if d < 60 || d > 24 * 3600 { continue }                     // (1.78; missed.js looks at the length itself)
+                var o: [String: Any] = ["s": Self.ms(w.startDate), "e": Self.ms(w.endDate), "kind": Self.kind(w.workoutActivityType), "title": Self.title(w.workoutActivityType),
+                                        "app": w.sourceRevision.source.name, "id": w.uuid.uuidString, "type": Self.typeWord(w)]
+                if let m = Self.meters(w), m >= 1 { o["km"] = m / 1000 }
+                if let k = w.statistics(for: Self.active)?.sumQuantity()?.doubleValue(for: .kilocalorie()), k >= 1 { o["kcal"] = k; o["kk"] = "active" }
+                rows.append(o)
             }
-            rows.sort { $0.0 < $1.0 }
-            let items: [[String: Any]] = rows.prefix(60).map { ["s": Self.ms($0.0), "e": Self.ms($0.1), "kind": $0.2, "title": $0.3, "app": $0.4] }
-            self.answer(key, ["ok": true, "items": items])
+            rows.sort { ($0["s"] as? Double ?? 0) < ($1["s"] as? Double ?? 0) }
+            self.answer(key, ["ok": true, "items": Array(rows.suffix(200))])
+        }
+    }
+
+    /// How far the workout was, in metres: what the app that saved it added up, for the kinds of distance GymDay may read.
+    private static func meters(_ w: HKWorkout) -> Double? {
+        for t in [onFoot, onWheels, inWater] {
+            if let m = w.statistics(for: t)?.sumQuantity()?.doubleValue(for: .meter()), m >= 1 { return m }
+        }
+        return w.totalDistance?.doubleValue(for: .meter())          // rowing, skiing … and apps that only save the sum
+    }
+
+    /// 1.78: what it was, in the page's words (bring178.js): "running", "running_treadmill", "yoga" …; "other" for the rest.
+    private static func typeWord(_ w: HKWorkout) -> String {
+        let indoor = (w.metadata?[HKMetadataKeyIndoorWorkout] as? Bool) ?? false
+        switch w.workoutActivityType {
+        case .running: return indoor ? "running_treadmill" : "running"
+        case .walking: return "walking"
+        case .hiking: return "hiking"
+        case .cycling, .handCycling: return indoor ? "biking_stationary" : "biking"
+        case .swimming: return "swimming"
+        case .rowing: return indoor ? "rowing_machine" : "rowing"
+        case .elliptical: return "elliptical"
+        case .stairClimbing: return "stair_machine"
+        case .stairs: return "stair_climbing"
+        case .stepTraining: return "step"
+        case .jumpRope: return "jump_rope"
+        case .highIntensityIntervalTraining: return "hiit"
+        case .yoga: return "yoga"
+        case .pilates, .barre: return "pilates"
+        case .flexibility, .preparationAndRecovery, .cooldown: return "stretching"
+        case .taiChi: return "tai_chi"
+        case .mindAndBody: return "breathing"
+        case .cardioDance, .socialDance, .dance, .danceInspiredTraining: return "dancing"
+        case .traditionalStrengthTraining, .functionalStrengthTraining: return "strength"
+        case .coreTraining: return "core"
+        case .crossTraining, .mixedCardio, .mixedMetabolicCardioTraining: return "circuit"
+        case .cricket: return "cricket"
+        case .soccer: return "football"
+        case .americanFootball: return "american_football"
+        case .australianFootball: return "australian_football"
+        case .basketball: return "basketball"
+        case .volleyball: return "volleyball"
+        case .badminton: return "badminton"
+        case .tennis: return "tennis"
+        case .tableTennis: return "table_tennis"
+        case .squash: return "squash"
+        case .racquetball: return "racquetball"
+        case .pickleball: return "pickleball"
+        case .hockey: return "hockey"
+        case .rugby: return "rugby"
+        case .handball: return "handball"
+        case .baseball: return "baseball"
+        case .softball: return "softball"
+        case .lacrosse: return "lacrosse"
+        case .golf: return "golf"
+        case .boxing: return "boxing"
+        case .kickboxing: return "kickboxing"
+        case .martialArts: return "martial_arts"
+        case .wrestling: return "wrestling"
+        case .fencing: return "fencing"
+        case .climbing: return "climbing"
+        case .equestrianSports: return "horse_riding"
+        case .skatingSports: return "skating"
+        case .downhillSkiing, .snowSports: return "skiing"
+        case .crossCountrySkiing: return "cross_country_skiing"
+        case .snowboarding: return "snowboarding"
+        case .paddleSports: return "paddling"
+        case .surfingSports: return "surfing"
+        case .sailing: return "sailing"
+        case .underwaterDiving: return "diving"
+        case .waterPolo: return "water_polo"
+        case .waterFitness: return "aqua"
+        case .gymnastics: return "gymnastics"
+        case .bowling: return "bowling"
+        case .archery: return "archery"
+        case .discSports: return "frisbee"
+        case .trackAndField: return "track"
+        case .wheelchairWalkPace, .wheelchairRunPace: return "wheelchair"
+        case .swimBikeRun: return "triathlon"
+        default: return "other"
         }
     }
 
@@ -329,6 +445,28 @@ final class Health {
     }
 
     /// {"id","start","end" (epoch ms),"title","notes","v"}. Saving the same workout again replaces the earlier copy.
+    private static func writeType(_ t: String) -> (HKWorkoutActivityType, HKWorkoutSessionLocationType) {
+        switch t {
+        case "": return (.traditionalStrengthTraining, .indoor)
+        case "running": return (.running, .outdoor)
+        case "running_treadmill": return (.running, .indoor)
+        case "walking": return (.walking, .unknown)
+        case "biking": return (.cycling, .outdoor)
+        case "biking_stationary": return (.cycling, .indoor)
+        case "swimming": return (.swimming, .unknown)
+        case "rowing_machine": return (.rowing, .indoor)
+        case "elliptical": return (.elliptical, .indoor)
+        case "stair_climbing": return (.stairs, .unknown)
+        case "stair_machine": return (.stairClimbing, .indoor)
+        case "jump_rope": return (.jumpRope, .unknown)
+        case "hiit": return (.highIntensityIntervalTraining, .unknown)
+        case "dancing": return (.cardioDance, .unknown)
+        case "boxing": return (.boxing, .unknown)
+        case "mixed": return (.mixedCardio, .unknown)
+        default: return (.other, .unknown)
+        }
+    }
+
     func write(key: String, json: String) {
         guard available else { answer(key, ["ok": false]); return }
         guard canWrite else { answer(key, ["ok": false, "need": true]); return }
@@ -343,8 +481,9 @@ final class Health {
         let pred = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, allowedValues: [cid])
         store.deleteObjects(of: Self.workout, predicate: pred) { _, _, _ in
             let cfg = HKWorkoutConfiguration()
-            cfg.activityType = .traditionalStrengthTraining
-            cfg.locationType = .indoor
+            let what = Self.writeType(J.str(o, "type"))          // 1.78: a run goes there as a run
+            cfg.activityType = what.0
+            cfg.locationType = what.1
             let b = HKWorkoutBuilder(healthStore: self.store, configuration: cfg, device: .local())
             let start = Self.date(s), end = Self.date(e)
             b.beginCollection(withStart: start) { ok, _ in

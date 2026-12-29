@@ -57,12 +57,12 @@ public class StreakWidget extends AppWidgetProvider {
         Face.Day t = new Face.Day(c, now);
         int mode = WStyle.mode(c), left = t.goal - t.n;
         RemoteViews v = new RemoteViews(c.getPackageName(), WStyle.pick(mode, R.layout.wg_streak, R.layout.wg_streak_l, R.layout.wg_streak_d));
-        v.setOnClickPendingIntent(R.id.s_root, PendingIntent.getActivity(c, 67, new Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        v.setOnClickPendingIntent(R.id.s_root, PendingIntent.getActivity(c, 67, new Intent(c, Home.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         k.two(v, mode, R.id.s_pic, R.id.s_picd, "s", d -> Look.streakRing(c, d, 116, t.streak));
         String foot = t.streak == 1 ? "week in a row" : t.streak > 1 || t.goal <= 0 ? "weeks in a row" : left > 0 && left < t.goal ? left + " more to start" : "weeks in a row";
         v.setTextViewText(R.id.s_foot, foot);
         v.setViewVisibility(R.id.s_foot, look == SMALL ? View.GONE : View.VISIBLE);
         v.setContentDescription(R.id.s_ring, t.streak + (t.streak == 1 ? " week" : " weeks") + " in a row at your goal" + (t.goal > 0 && left > 0 ? ". " + left + " more this week to keep it" : ""));
-        return v;
+        return Tint.dress(c, v, mode, R.id.s_root);
     }
 }

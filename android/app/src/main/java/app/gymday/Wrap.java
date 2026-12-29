@@ -136,7 +136,7 @@ public class Wrap extends BroadcastReceiver {
         NotificationChannel ch = new NotificationChannel(CH, t0 == null ? "Evening wrap-up" : "Evening", NotificationManager.IMPORTANCE_DEFAULT);
         ch.setDescription(t0 == null ? "One notification each evening: today's workout, calories and protein, and what is on tomorrow" : "In the evening, when nothing is logged that day");
         nm.createNotificationChannel(ch);
-        Intent go = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent go = new Intent(c, Home.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         // 1.51: with nothing eaten yet, a tap opens Add food ("food"); the older words open the Food tab
         if ("food".equals(l[2])) go.setAction(MainActivity.ACTION_GO).putExtra("to", d.optInt("v", 1) < 2 ? "foodtab" : "food");
         PendingIntent open = PendingIntent.getActivity(c, REQ, go, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -164,7 +164,7 @@ public class Wrap extends BroadcastReceiver {
             JSONObject d = t.d;
             String next = tomorrow(d, now);
             if ("food".equals(l[2])) {
-                Intent go = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_GO).putExtra("to", "food").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                Intent go = new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", "food").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 b.addAction(Notes.action(c, "Add food", PendingIntent.getActivity(c, REQ + 100, go, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)));
                 return;
             }

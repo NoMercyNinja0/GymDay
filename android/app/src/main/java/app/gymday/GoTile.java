@@ -14,7 +14,7 @@ public abstract class GoTile extends TileService {
     abstract String to();
 
     static Intent intentFor(Context c, String to) {
-        return new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_GO).putExtra("to", to)
+        return new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", to)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     }
 

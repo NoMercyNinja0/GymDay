@@ -161,7 +161,7 @@
   function words(f) {
     const out = [], sofar = f.isToday ? ' so far' : '';
     for (const w of f.ws) {
-      let t = `<b>${esc(w.s.dayName || 'Workout')}</b>: ${hm(w.mins)}, ${plural(w.sets, 'set')}${w.vol > 0 ? `, ${volTxt(w.vol)} lifted` : ''}`;
+      let t = `<b>${esc(w.s.dayName || 'Workout')}</b>: ${hm(w.mins)}, ${window.Cardio178 ? window.Cardio178.did(w.s) : plural(w.sets, 'set')}${w.vol > 0 ? `, ${volTxt(w.vol)} lifted` : ''}`;
       if (w.prev && w.prev.vol > 0 && w.vol > 0) { const p = Math.round((w.vol - w.prev.vol) / w.prev.vol * 100); t += p === 0 ? ', the same as last time' : `, ${Math.abs(p)}% ${p > 0 ? 'more' : 'less'} than last time`; }
       if (w.prs) t += `. ${plural(w.prs, 'record')} 🏆`;
       out.push(['🏋', t + (w.prs ? '' : '.')]);
@@ -923,6 +923,7 @@
     const el = $('#diDay'); if (!el || el.dataset.bound) return; el.dataset.bound = '1';
     let p = null;
     el.addEventListener('pointerdown', e => {
+      if (p && p.on && el.isConnected) return;          // 1.78 (115): a second finger while the day is being slid: the first one keeps it (the page stayed shifted to one side)
       p = null; if (e.pointerType === 'mouse' || e.button > 0) return;
       if (e.clientX < 28 || e.clientX > window.innerWidth - 28) return;                 // the phone's own back gesture lives at the edges
       if (e.target.closest('input, textarea, select, .ptiles')) return;

@@ -3,6 +3,14 @@ import WebKit
 
 enum Theme {
     static let dark = UIColor(red: 5 / 255, green: 8 / 255, blue: 15 / 255, alpha: 1)        // #05080F, as on Android
+    /// What stands around the page: light, pure black (1.78, the dark theme), or the dark blue of before for someone who switched pure black off.
+    static func page(_ light: Bool) -> UIColor {
+        if !light && UserDefaults.standard.object(forKey: "black") as? Bool != false { return .black }
+        Tint.load(AppGroup.defaults.string(forKey: Tint.key) ?? "")          // in the colour chosen in Fun mode
+        if !Tint.on { return light ? Theme.light : dark }
+        let c = Tint.of(light ? 0xF2F6FC : 0x05080F)
+        return UIColor(red: CGFloat((c >> 16) & 255) / 255, green: CGFloat((c >> 8) & 255) / 255, blue: CGFloat(c & 255) / 255, alpha: 1)
+    }
     static let light = UIColor(red: 242 / 255, green: 246 / 255, blue: 252 / 255, alpha: 1)  // #F2F6FC
     static let accent = UIColor(red: 61 / 255, green: 155 / 255, blue: 1, alpha: 1)          // #3D9BFF
 }
@@ -21,7 +29,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = light ? Theme.light : Theme.dark
+        view.backgroundColor = Theme.page(light)
         bridge.host = self
 
         let cfg = WKWebViewConfiguration()
@@ -37,8 +45,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         w.navigationDelegate = self
         w.uiDelegate = self
         w.isOpaque = false
-        w.backgroundColor = light ? Theme.light : Theme.dark
-        w.scrollView.backgroundColor = light ? Theme.light : Theme.dark
+        w.backgroundColor = Theme.page(light)
+        w.scrollView.backgroundColor = Theme.page(light)
         w.scrollView.contentInsetAdjustmentBehavior = .never
         w.scrollView.bounces = false
         w.allowsBackForwardNavigationGestures = false
@@ -137,10 +145,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         run("window.noteAction&&window.noteAction(\(Self.js(what)))")
     }
 
+    /// 1.78: pure black (Settings, Look) is on. The page calls this just before setTheme, which paints.
+    func setBlack(_ on: Bool) { UserDefaults.standard.set(on, forKey: "black") }
+
     func setTheme(light: Bool) {
         self.light = light
         UserDefaults.standard.set(light, forKey: "light")
-        let c = light ? Theme.light : Theme.dark
+        let c = Theme.page(light)
         view.backgroundColor = c
         view.window?.backgroundColor = c
         web.backgroundColor = c
