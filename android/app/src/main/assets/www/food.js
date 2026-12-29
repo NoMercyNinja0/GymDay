@@ -104,6 +104,7 @@
     const plain = new Set(), first = new Map();
     for (const x of list) { if (x.src === 8) { const w = x.key.trim().split(' ')[0]; first.set(w, (first.get(w) || 0) + 1); } else if (x.src !== 7) { const nm = String(x.name); plain.add(fold(nm.split(/[,(]/)[0])); const pa = /\(([^)]+)\)/.exec(nm); if (pa) plain.add(fold(pa[1])); } if (++n % 120 === 0) yield; }      // "Curd (dahi) …": dahi too
     for (const x of list) { if (++n % 400 === 0) yield; if (x.src !== 8) continue; const k = x.key.trim(); if (plain.has(k) || (!k.includes(' ') && (first.get(k) || 0) > 10)) x.vague = true; }
+    raw.f = null;          // 1.78 (33): the list as it was read is not needed any more: 3 to 4 MB of the phone's memory back
     return { list, byId, cu: raw.cu || [], gr: raw.gr || [], srcs: raw.src || [], bc: raw.bc || {}, out: raw.out || null };
   }
   const prep = raw => { const g = prepSteps(raw); let r; do r = g.next(); while (!r.done); return r.value; };
@@ -291,7 +292,7 @@
       const s = drinkSet(k), d = DRINK[k], v = s || d, on = (f, x) => (s && String(v[f]) === String(x) ? ' on' : '');
       const chip = (f, x, t) => `<button class="chip${on(f, x)}" data-act="kcDrSet" data-k="${k}" data-f="${f}" data-v="${esc(String(x))}" aria-pressed="${!!on(f, x)}">${esc(t)}</button>`;
       const row = s ? drinkRow(k) : null, one = row ? row.kcal * drinkParts(k).g / 100 : 0;
-      return `<div class="card mt8 kc-dr" data-k="${k}" style="background:var(--bg3)"><div class="row"><b class="grow">${d.nm}</b>${s ? `<button class="btn sm" data-act="kcDrClear" data-k="${k}">Clear</button>` : '<span class="xs dim">Not set: tap your cup</span>'}</div>
+      return `<div class="card mt8 kc-dr" data-k="${k}" style="background:transparent;border:1px solid var(--line)"><div class="row"><b class="grow">${d.nm}</b>${s ? `<button class="btn sm" data-act="kcDrClear" data-k="${k}">Clear</button>` : '<span class="xs dim">Not set: tap your cup</span>'}</div>
         <div class="k2 mt8">Cup</div><div class="ck-chips">${DR_ML.map(ml => chip('ml', ml, ml + ' ml')).join('')}</div>
         <div class="k2 mt8">Milk</div><div class="ck-chips">${DR_MP.map(([x, t]) => chip('mp', x, t)).join('')}</div>
         ${!s || num(v.mp) > 0 ? `<div class="ck-chips">${MILKS.map(([x, t]) => chip('mk', x, t)).join('')}</div>` : ''}
@@ -521,7 +522,7 @@
     const words = toks.map(lstem), k = words.join(' '), k2 = words.filter(w => !LPLAIN.has(w)).join(' ');
     const dk = drinkAlias(k) || (k2 ? drinkAlias(k2) : ''); if (dk) return dk;                   // 1.41: your tea and coffee
     const dz = DIET_ALIAS[k] || DIET_ALIAS[k2]; if (dz) return dz();
-    return SEARCH_FIRST2[toks.join(' ')] || SEARCH_FIRST2[k] || ALIAS3[k] || ALIAS[k] || (k2 && k2 !== k ? SEARCH_FIRST2[k2] || ALIAS3[k2] || ALIAS[k2] : '') || '';
+    return SEARCH_FIRST2[toks.join(' ')] || SEARCH_FIRST2[k] || ALIAS3()[k] || ALIAS()[k] || (k2 && k2 !== k ? SEARCH_FIRST2[k2] || ALIAS3()[k2] || ALIAS()[k2] : '') || '';
   }
   const SEARCH_FIRST = { curd: 'Curd (dahi) from toned milk', dahi: 'Curd (dahi) from toned milk', chapati: 'Chapati/Roti', chapatti: 'Chapati/Roti', phulka: 'Chapati/Roti' };
   const KINDS = /^(whey|protein|creatine|isolate|concentrate|yeast|casein|bar|lassi)$/;          // 1.35.2: not paneer (a brand came before plain paneer)
@@ -785,7 +786,7 @@
   const lstem = w => (w.length > 4 && w.endsWith('es') && !w.endsWith('ses') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
   // v1.14: the everyday name of a food → the food in the list it means (the words matched alone pick a dish: "Curd" was a curd dip,
   // "Rice" a salted American rice, "Boiled egg" the white only). The key is the line's words without the plain ones, in order.
-  const ALIAS = (() => {
+  const ALIAS = window.Fast.lazy(() => {          // (1.78, 23: made at the first search or line that is read, not when the app opens; ALIAS3 too)
     const o = {}, put = (name, keys) => keys.split('|').forEach(k => { o[k.split(' ').map(lstem).join(' ')] = name; });
     put('Curd (dahi) from toned milk', 'curd|dahi|yogurt|yoghurt|curd dahi|dahi curd|home curd|homemade curd|thayir|mosaru|perugu');
     put('Ponni rice, cooked', 'rice|sona masoori rice|ponni rice|chawal|sadam|annam|rice chawal');
@@ -850,9 +851,9 @@
     put('#bd84072a3a', 'sevenup');
     put('#p7622201710606', 'fivestar|fivestar chocolate|cadbury fivestar');
     return o;
-  })();
+  }, true);
   // 1.40 (65): everyday words that picked the wrong food (typed, read from a photo, and first in the search), in the new ways
-  const ALIAS3 = (() => {
+  const ALIAS3A = () => {
     const o = {}, put = (name, keys) => keys.split('|').forEach(k => { o[k.split(' ').map(lstem).join(' ')] = name; });
     put(PANEER, 'paneer|cottage cheese|paneer cube|fresh paneer|malai paneer|paneer piece');      // IFCT 2017, not the UK's 26 g protein
     put('#echicken65', 'chicken 65|chicken sixty five');                                  // a number in a dish's name: not 65 plates
@@ -882,10 +883,10 @@
     put('#cmcd-aloo-tikki-burger', 'veg burger|aloo tikki burger|vegetable burger|aloo burger');
     put('#a13506004', 'chicken burger|crispy chicken burger');
     return o;
-  })();
+  };
   // 1.45 (72): about 45 more everyday words that picked the wrong food (see fix145b.py), in the new ways
-  (() => {
-    const put = (name, keys) => keys.split('|').forEach(k => { ALIAS3[k.split(' ').map(w => lstem(fixW(w))).join(' ')] = name; });
+  const ALIAS3B = o => {
+    const put = (name, keys) => keys.split('|').forEach(k => { o[k.split(' ').map(w => lstem(fixW(w))).join(' ')] = name; });
     put('#u2709421', 'chips|potato chips|crisps|lays|lays chips|wafers|potato wafers|aloo chips');
     put('#u2709456', 'french fries|fries|finger chips|french fry');
     put('#u2707592', 'toast|toasted bread|bread toast');
@@ -970,7 +971,8 @@
     put('#u2707899', 'cookies');
     put('#u2709786', 'garlic|poondu|lahsun');
     put('#k13-890', 'ginger|inji|adrak');
-  })();
+  };
+  const ALIAS3 = window.Fast.lazy(() => { const o = ALIAS3A(); ALIAS3B(o); return o; }, true);
   // a usual amount for foods whose first measure isn't one: [the measure, how many] or [grams]
   const USUAL45 = { u2709421: [/^1 small single serving bag/i], u2709456: [110], u2707971: [/^1 cookie/i, 3], iASC219: [150], iASC177: [150], u2709260: [/^1 slice/i, 2], u2709246: [/^1 cup\b/i],
     u2710375: [/^1 cup \(8 fl oz\)/i], iASC008: [250], u2708461: [45], a12511014: [45], u2710541: [260], u2710537: [260], u2710756: [/^1 can or bottle \(8 fl oz\)/i], u2705629: [65], 'k17-648': [25],
@@ -1111,7 +1113,7 @@
     const words = [...new Set(q.split(' ').filter(w => (w.length > 2 || w === '65') && !LSTOP.has(w) && (!/^\d/.test(w) || w === '65' || w === '555')).map(fixW).map(lstem))];      // 1.42: misspellings
     if (!words.length) return null;
     const wk = words.filter(w => !LPLAIN.has(w) || (w === 'white' && words.includes('egg'))).join(' ');
-    const dz = NW() && DIET_ALIAS[wk], dk = NW() && drinkAlias(wk), ak = dk || (dz && dz()) || (NW() && (ALIAS3[wk] || ALIAS2[wk])) || ALIAS[wk], al = ak && aliasRow(ak);
+    const dz = NW() && DIET_ALIAS[wk], dk = NW() && drinkAlias(wk), ak = dk || (dz && dz()) || (NW() && (ALIAS3()[wk] || ALIAS2[wk])) || ALIAS()[wk], al = ak && aliasRow(ak);
     // v1.21.5: plain rice is the alias for "rice", but a line that names foods after "with" ("Rice with soya chunks and vegetables",
     // "Rice with sambar") is the rice dish of them when the list has one: a rice whose name has every one of those foods.
     // Vegetables in general and seasonings (salt, lemon…) don't make a dish.
@@ -1826,9 +1828,9 @@
     const chips = (k, list, cur, lab) => `<div class="row ks-chips fl-group" id="ks_${k}" data-k="${k}" data-v="${esc(cur)}" role="group" aria-label="${esc(lab || k)}">${list.map(([v, nm]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="ksPick" data-v="${v}">${nm}</button>`).join('')}</div>`;
     const dietQ = inSheet && window.__calm !== false && window.Review && window.Review.DIETS ? `<label class="lbl mt8">I eat</label>${chips('diet', window.Review.DIETS, st().diet || '', 'I eat')}<p class="xs dim">So the foods GymDay suggests fit you.</p>` : '';
     return `<div class="card" id="kcTarget">${inSheet ? '' : '<div class="k2">Your daily limits</div>'}<p class="small muted">Fill this in once: GymDay works out the calories, protein, carbs, fat and fibre your body needs, and the bars below fill up as you eat.</p>
-      <div class="row fl-row mt8"><div class="grow">${A.fl({ id: 'ksW', label: 'Weight', kind: 'num', value: w ? A.fmtW(Math.round(w * 10) / 10) : '', suffix: A.unit() })}</div>
-        <div class="grow">${A.fl({ id: 'ksH', label: 'Height', kind: 'num', value: m.h > 0 ? m.h : '', suffix: 'cm' })}</div>
-        <div class="grow">${A.fl({ id: 'ksA', label: 'Age', kind: 'num', mode: 'numeric', value: age || '' })}</div></div>
+      <div class="row fl-row mt8 wrap8${S.meta.born ? ' born8' : ''}"><div class="grow">${A.fl({ id: 'ksW', label: 'Weight', kind: 'num', value: w ? A.fmtW(Math.round(w * 10) / 10) : '', suffix: A.unit() })}</div>
+        <div class="grow">${A.flH('ksH', m.h)}</div>
+        <div class="grow">${C.ageField ? C.ageField('ksA') : A.fl({ id: 'ksA', label: 'Age', kind: 'num', mode: 'numeric', value: age || '' })}</div></div>
       <label class="lbl mt8">Body</label>${chips('sex', [['m', 'Male'], ['f', 'Female']], sex, 'Body')}
       <label class="lbl mt8">Outside the gym I am</label>${chips('act', (C.ACTS || [['1.2', 'Mostly sitting'], ['1.4', 'On my feet a lot'], ['1.6', 'Very active']]).map((a, i) => [a[0], a[1] + (C.ACT_SUB ? `<span class="sub">${C.ACT_SUB[i]}</span>` : '')]), act, 'Outside the gym I am')}
       <p class="xs dim">Your workouts are added on top, so leave them out here.</p>
@@ -1839,18 +1841,18 @@
   ACT.kcSetup = () => {
     // 1.47.1: the form in the sheet first (the target card on the page has the same id)
     const card = $('#sheet #kcTarget') || $('#kcTarget'), pick = k => ((card && card.querySelector(`.ks-chips[data-k="${k}"]`)) || {}).dataset || {};
-    const w = num(($('#ksW') || {}).value), h = num(($('#ksH') || {}).value), a = Math.round(num(($('#ksA') || {}).value)), sex = pick('sex').v || '', act = pick('act').v || '1.2', goal = pick('goal').v || 'keep';
+    const w = num(($('#ksW') || {}).value), h = A.readH('ksH'), a = C.ageRead ? C.ageRead('ksA') : Math.round(num(($('#ksA') || {}).value)), sex = pick('sex').v || '', act = pick('act').v || '1.2', goal = pick('goal').v || 'keep';
     const dq = card && card.querySelector('.ks-chips[data-k="diet"]'), diet = dq ? dq.dataset.v || '' : '';          // 1.47.1 (3)
     const bad = [];                                                          // 1.62: each one is said under its own box
     if (!(w > 20 && w < 400)) bad.push(['ksW', w > 0 ? `That doesn't look like a weight. Type it in ${A.unit()}.` : 'Type your weight.']);
-    if (!(h >= 90 && h <= 250)) bad.push(['ksH', 'Type your height in centimetres, e.g. 172.']);
-    if (!(a >= 10 && a <= 100)) bad.push(['ksA', 'Type your age, from 10 to 100.']);
+    if (!(h >= 90 && h <= 250)) bad.push(['ksH', A.hSay()]);
+    if (!(a >= 10 && a <= 100)) bad.push(['ksA', S.meta.born ? 'Pick the month and year you were born.' : 'Type your age, from 10 to 100.']);
     if (sex !== 'm' && sex !== 'f') bad.push([card && card.querySelector('.ks-chips[data-k="sex"]'), 'Pick male or female: the formulas differ.']);
     if (dq && !diet) bad.push([dq, 'Pick what you eat.']);
     if (bad.length) { A.fieldErrs(bad.filter(b => b[0])); return; }
     const last = C.weightU && window.__v1651 !== false ? C.weightU(Date.now()) : C.weightKg ? C.weightKg(Date.now()) : null;
     if (!last || Math.abs(A.fmtW(last) - w) > 0.05) { if (window.Insights && window.Insights.addWeight) window.Insights.addWeight(w, Date.now()); }
-    st().me = { h, age: a, ageAt: Date.now(), sex }; st().kcAct = act; st().kcPlan = { goal, auto: true }; st().kcGoal = 0;
+    if (C.ageTake) C.ageTake('ksA'); st().me = { h, age: a, ageAt: Date.now(), sex }; st().kcAct = act; st().kcPlan = { goal, auto: true }; st().kcGoal = 0;
     if (diet) { st().diet = diet; st().oil = st().oil || 'usual'; st().salt = st().salt || 'usual'; }
     S.save(true); A.closeSheet(); toast('Your daily limits are set'); redraw();
     // 1.47.1 (4): the new target at the top of the screen, glowing once (the page stayed where it was, often further down)
@@ -1909,7 +1911,7 @@
     const pc = (g, per) => (K > 0 ? Math.round(g * per / K * 100) : 0);
     // 1.38 (5): carbs' and fat's share against ICMR-NIN's ranges (carbs 45–65%, fat 20–35% of the calories): "36% of kcal" for fat
     // said nothing about being over its range, while the Food card's grams said "in range" for the day's target
-    const mac = (nm, g, per, lo, hi) => { const p = pc(g, per), say = lo && K > 0 && g > 0 ? (p > hi ? ` <span class="kc-ew-o">· over ${hi}%</span>` : p < lo ? ` <span class="kc-ew-u">· under ${lo}%</span>` : ' <span class="kc-ew-ok">✓</span>') : '';
+    const mac = (nm, g, per, lo, hi) => { const p = pc(g, per), say = lo && K > 0 && g > 0 ? (p > hi ? ` <span class="kc-ew-o">over ${hi}%</span>` : p < lo ? ` <span class="kc-ew-u">under ${lo}%</span>` : ' <span class="kc-ew-ok">✓</span>') : '';
       return `<div class="kc-ew-m"><div class="k2">${nm}</div><div class="v">${n0(g)} g</div>${per ? `<div class="k">${p}% of kcal${say}</div>` : '<div class="k">&nbsp;</div>'}</div>`; };
     const F = macFoods('kcal', d), top = F.rows.filter(r => r.v > 0).slice(0, 5);
     const gt = NW() ? giveOrTake(d.food) : null;          // 1.41: how sure the day's calories are
@@ -2129,7 +2131,7 @@
       // 1.35.2: an empty snack is one slim "+ Morning snack" line, not a whole card
       if (!list.length && (k === 'ms' || k === 'es') && !usual && !selOn && window.__calm !== false) { h += `<div class="kc-snack0" data-meal="${k}"><button class="btn sm ghost" data-act="kcAdd" data-meal="${k}">+ ${nm}</button></div>`; continue; }
       h += `<div class="card kc-meal" data-meal="${k}"><div class="row kc-mh"><div class="grow"><b>${nm}</b>${list.length ? ` <span class="xs muted">· ${n0(kc)} kcal</span>` : ''}</div>
-        ${window.ClubFood && !selOn ? window.ClubFood.shareBtn(k, nm, list.filter(e => e.src !== 'left').length) : ''}<button class="ib kc-more" data-act="kcMealMenu" data-meal="${k}" aria-label="More for ${nm}">⋯</button><button class="btn sm" data-act="kcAdd" data-meal="${k}">+ Add</button></div>${list.map(row).join('')}${usual}</div>`;
+        ${window.ClubFood && !selOn ? window.ClubFood.shareBtn(k, nm, list.filter(e => e.src !== 'left').length) : ''}<button class="ib kc-more" data-act="kcMealMenu" data-meal="${k}" aria-label="More for ${nm}">⋯</button><button class="btn sm" data-act="kcAdd" data-meal="${k}">+ Add</button></div>${list.map(row).join('')}${list.length && !selOn && window.Leftover ? window.Leftover.askHtml(k, d) : ''}${usual}</div>`;          // 1.78: "Left some? Take a photo" under the meal eaten last
     }
     if (selOn) { const n = selList().length; h += `<div class="kc-selbar" role="toolbar" aria-label="${n} selected"><button class="btn sm primary" data-act="kcSelDone">Done</button><b class="grow" aria-live="polite">${n} selected</b><button class="btn sm" data-act="kcSelMove" ${n ? '' : 'disabled'}>Move</button><button class="btn sm" data-act="kcSelCopy" ${n ? '' : 'disabled'}>Copy</button><button class="btn sm danger" data-act="kcSelDel" ${n ? '' : 'disabled'}>Delete</button></div>`; }
     return h + `</div>`;
@@ -3560,7 +3562,7 @@
       <div class="row mt12"><label class="lbl grow" style="margin:0">Measured in</label>${f.units.some(x => x.gram) ? `<button class="chip ${st().gramsFirst ? 'on' : ''}" data-act="kcGramsFirst" aria-pressed="${st().gramsFirst ? 'true' : 'false'}" title="New foods start in grams, for weighing on a kitchen scale">⚖ Weigh in grams</button>` : ''}</div>
       <div class="kc-units" id="kcUnits">${unitsShown(f).map(i => { const x = f.units[i]; return `<button class="chip ${i === pk.ui ? 'on' : ''}" data-act="kcUnit" data-i="${i}">${esc(NW() ? unitText(x).replace(/\s*\((?:about\s+)?[\d.,]+\s*g\)$/i, '') : unitText(x))}${x.g > 0 && !x.gram && !x.ml && !x.raw && x.label !== 'oz' && !/\(\d+(\.\d+)? ?ml\)$/.test(x.label) ? ` <span class="dim">${x.mlPer > 0 && V165() ? g1(x.mlPer) + ' ml' : g1(x.g) + ' g'}</span>` : ''}</button>`; }).join('')}</div>${mineLine(f)}`}
       ${pk.back === 'recipe' ? '' : `<label class="lbl mt12">Meal</label><div class="kc-meals">${MEALS.map(([k, nm]) => `<button class="chip ${pk.meal === k ? 'on' : ''}" data-act="kcPkMeal" data-v="${k}">${nm}</button>`).join('')}</div>`}
-      ${per}${f.kind === 'off' && f.off && f.off.code && window.__calm !== false ? `<p class="xs dim mt8 kc-offnote">${f.off.doubt ? '⚠️ These numbers don’t add up: check them against the label. ' : f.off.kj ? 'Its calories were typed in kJ and are turned into kcal here. ' : f.off.worked ? 'No calories given: worked out from protein, carbs and fat. ' : f.off.src === 'shared' ? 'Read from the label by someone who uses GymDay. ' : f.off.src === 'usda' ? 'From USDA’s food data, as the maker gave it in the US. ' : f.off.src === 'web' ? 'Found on the web by the AI: check it against your packet. ' : 'From Open Food Facts, filled in by people. '}<button class="linkish" data-act="kcCodeLabel" data-cam="1" data-code="${esc(f.off.code)}">Read the label instead</button>${f.off.src === 'shared' && window.Cloud && window.Cloud.signedIn && window.Cloud.signedIn() ? ` · <button class="linkish" data-act="kcBcReport" data-code="${esc(f.off.code)}">Wrong numbers? Report</button>` : ''}</p>` : ''}${f.kind === 'my' && f.doubt && window.__calm !== false ? `<p class="xs dim mt8 kc-offnote kc-labdoubt">⚠️ The numbers read from this label don’t add up: check them against the pack, and change them in My foods if they are wrong.</p>` : ''}
+      ${per}${f.kind === 'off' && f.off && f.off.code && window.__calm !== false ? `<p class="xs dim mt8 kc-offnote">${f.off.doubt ? '⚠️ These numbers don’t add up: check them against the label. ' : f.off.kj ? 'Its calories were typed in kJ and are turned into kcal here. ' : f.off.worked ? 'No calories given: worked out from protein, carbs and fat. ' : f.off.src === 'shared' ? 'Read from the label by someone who uses GymDay. ' : f.off.src === 'usda' ? 'From USDA’s food data, as the maker gave it in the US. ' : f.off.src === 'web' ? 'Found on the web by the AI: check it against your packet. ' : 'From Open Food Facts, filled in by people. '}<button class="linkish" data-act="kcCodeLabel" data-cam="1" data-code="${esc(f.off.code)}">Read the label instead</button>${f.off.src === 'shared' && window.Cloud && window.Cloud.signedIn && window.Cloud.signedIn() ? ` · <button class="linkish" data-act="kcBcReport" data-code="${esc(f.off.code)}">Wrong numbers? Report</button>` : ''}</p>` : ''}${f.kind === 'my' && f.code && offNew === f.code ? `<p class="xs dim mt8 kc-offnote">Open Food Facts, the free food list anyone can add to, doesn’t have this packet’s numbers yet. <button class="linkish" data-act="kcOffAdd">Add them there</button></p>` : ''}${f.kind === 'my' && f.doubt && window.__calm !== false ? `<p class="xs dim mt8 kc-offnote kc-labdoubt">⚠️ The numbers read from this label don’t add up: check them against the pack, and change them in My foods if they are wrong.</p>` : ''}
       <div class="row mt16">${pk.editId ? `<button class="btn danger" data-act="kcDel">Remove</button>` : `<button class="btn" data-act="kcPkBack">Back</button>`}<button class="btn primary grow" data-act="kcPickAdd">${pk.editId ? 'Save' : pk.back === 'recipe' ? 'Add to recipe' : 'Add'}</button></div>`,
       s => {
         const qi = s.querySelector('#kcQty');
@@ -3577,7 +3579,7 @@
     pkPaint();
   }
   function openPick(food, o) {
-    o = o || {};
+    o = o || {}; if (offNew && food.code !== offNew) offNew = '';
     if (packInfo(food) && food.fid) {          // 1.21.1: a remembered packet size; and it starts on what was logged last time for this food
       if (packG()[food.fid] > 0) addPack(food, packG()[food.fid]);
       if (!o.entry && !food.last) { let l = null; for (const e of D.food) if (e.fid === food.fid && e.un && (!l || e.t > l.t)) l = e; if (l) food.last = l; }
@@ -3688,8 +3690,8 @@
   const pctOfDay = (v, t) => (t > 0 && v ? Math.round(v / t * 100) : null);
   function infoRow(nm, v, unit, t, dec, kind) {
     const pc = pctOfDay(v, t), w = pc == null ? 0 : Math.max(0, Math.min(100, pc));
-    const av = Math.abs(v || 0), k = av >= 10 ? 1 : av >= 1 ? 10 : 100, val = v == null ? '?' : av >= 10 ? n0(v) : String(Math.round(v * k) / k);      // 2 figures for small amounts; 1.37 (17): ? when not known
-    return `<div class="kci-row${kind ? ' kci-' + kind : ''}"><span class="grow">${nm}</span><b>${val}${v == null ? '' : ' ' + unit}</b><span class="kci-pct">${pc == null ? '' : pc === 0 ? 'under 1%' : pc + '%'}</span></div>`
+    const av = Math.abs(v || 0), k = av >= 10 ? 1 : av >= 1 ? 10 : 100, val = v == null ? '?' : (av >= 10 ? n0(v) : String(Math.round(v * k) / k)).replace('-', '−');      // 2 figures for small amounts; 1.37 (17): ? when not known
+    return `<div class="kci-row${kind ? ' kci-' + kind : ''}"><span class="grow">${nm}</span><b>${val}${v == null ? '' : ' ' + unit}</b><span class="kci-pct">${pc == null ? '' : pc === 0 ? 'under 1%' : String(pc).replace('-', '−') + '%'}</span></div>`
       + (t > 0 && v ? `<div class="kci-bar${kind === 'limit' && pc > 100 ? ' over' : ''}"><div style="width:${w}%"></div></div>` : '');
   }
   function infoVitamins(e) {
@@ -3723,9 +3725,9 @@
     let h = `<div class="row kci-head"><div class="grow" style="min-width:0"><h2 class="kci-name${!left && String(e.name || '').length > 60 ? ' h2-long' : ''}">${esc(left ? 'Leftovers' : e.name)}</h2><div class="xs muted mt4">${TON() && !left ? `${esc(MEAL_NAME[mealOf(e)] || 'Food')} · <label class="kci-when${timeKnown(e) ? '' : ' kc-t0'}"><span>${esc(timeText(e))}</span> <span class="kci-when-p" aria-hidden="true">✎</span><input type="time" class="kci-when-in" data-id="${esc(e.id)}" aria-label="Change the time you ate this, now ${esc(timeText(e))}" value="${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}"></label>` : esc(when)}${amt ? ' · ' + esc(amt) : ''}</div></div>
       <button class="kci-pen" id="kcInfoEdit" data-act="kcInfoEdit" data-id="${esc(e.id)}" aria-label="Change this food" title="Change">✎</button></div>
       ${pic ? `<img class="kci-pic${big ? '' : ' sm'}" src="${pic}" alt="">` : ''}
-      <div class="kci-kcal"><b>${left ? '−' + n0(-e.kcal) : n0(e.kcal)}</b> kcal${kc != null ? ` <span class="small muted">· ${kc}% of your ${n0(tg.kcal)} kcal day</span>` : ''}</div>
+      <div class="kci-kcal"><b>${left ? '−' + n0(-e.kcal) : n0(e.kcal)}</b> kcal${kc != null ? ` <span class="small muted">· ${String(kc).replace('-', '−')}% of your ${n0(tg.kcal)} kcal day</span>` : ''}</div>
       ${left ? '' : `<div class="kci-move" role="group" aria-label="Move to another meal or day"><span class="kci-mvl" aria-hidden="true">Move to</span>${MEALS.map(([k, nm]) => `<button class="chip${mealOf(e) === k ? ' on' : ''}" data-act="kcMoveTo" data-id="${esc(e.id)}" data-v="${k}" aria-pressed="${mealOf(e) === k}">${nm}</button>`).join('')}<button class="chip" data-act="kcMoveDay" data-id="${esc(e.id)}">Another day ›</button></div>`}
-      ${!left && NW() ? `<div class="kci-move kci-scale" role="group" aria-label="Change the amount"><span class="kci-mvl" aria-hidden="true">Amount</span>${[['0.5', '½'], ['1.5', '1½'], ['2', '2×']].map(([v, t]) => `<button class="chip" data-act="kcScale" data-id="${esc(e.id)}" data-v="${v}" aria-label="${v === '0.5' ? 'Half' : v === '1.5' ? 'One and a half times' : 'Twice'} the amount">${t}</button>`).join('')}</div>` : ''}
+      ${!left && NW() ? `<div class="kci-move kci-scale" role="group" aria-label="Change the amount"><span class="kci-mvl" aria-hidden="true">Amount</span>${[['0.5', '½'], ['1.5', '1½'], ['2', '2×']].map(([v, t]) => `<button class="chip" data-act="kcScale" data-id="${esc(e.id)}" data-v="${v}" aria-label="${v === '0.5' ? 'Half' : v === '1.5' ? 'One and a half times' : 'Twice'} the amount">${t}</button>`).join('')}${window.Leftover ? window.Leftover.chip(e) : ''}</div>` : ''}
       <div class="kci-sec">Reach</div>
       ${infoRow('Protein', num(e.p), 'g', tg ? tg.p : 0, 1, 'goal')}${infoRow('Fibre', num(e.fib), 'g', tg ? tg.fib : 0, 1, 'goal')}
       ${num(e.cr) > 0 ? infoRow('Creatine', num(e.cr), 'g', 0, 1) : ''}
@@ -3740,7 +3742,7 @@
     if (lines.length) {
       h += `<div class="kci-sec">${left ? 'Left on the plate' : `In this meal · ${lines.length} food${lines.length === 1 ? '' : 's'}`}</div>` + lines.map(l => {
         const sg = left ? -1 : 1, g = num(l.g), mac = [['P', l.p], ['C', l.c], ['F', l.f], ['Fibre', l.fib]].filter(([, v]) => num(v) > 0).map(([k, v]) => `${k} ${g1(num(v))}`).join(' · ');
-        return `<div class="kci-food"><div class="row"><span class="grow small" style="font-weight:600">${esc(l.name || 'Food')}</span><b class="small">${sg < 0 ? '−' : ''}${n0(num(l.kcal))} kcal</b></div>
+        return `<div class="kci-food"><div class="row"><span class="grow small" style="font-weight:600">${esc(left && window.__left178 !== false ? String(l.name || 'Food').replace(/,\s*[\d.,]+\s*(?:g|ml)$/i, '') : l.name || 'Food')}</span><b class="small">${sg < 0 ? '−' : ''}${n0(num(l.kcal))} kcal</b></div>
           <div class="xs muted">${g > 0 ? `${n0(g)} g` : l.share ? `${Math.round(l.share * 100)}% of it` : ''}${(g > 0 || l.share) && mac ? ' · ' : ''}${mac}${l.chk ? ' · <span class="kc-chkdot">check this food</span>' : ''}</div></div>`;
       }).join('');
     }
@@ -3839,7 +3841,7 @@
   ACT.kcInfoEdit = el => {
     const e = D.food.find(x => x.id === el.dataset.id); if (!e) return;
     infoId = null;
-    if (e.src === 'left' && ACT.lvOpen) ACT.lvOpen({ dataset: { meal: e.meal || '' } }); else { A.closeSheet(); ACT.kcEdit({ dataset: { id: e.id } }); }
+    if (e.src === 'left' && ACT.lvOpen) ACT.lvOpen({ dataset: { meal: e.meal || '', id: window.__left178 === false ? '' : e.id } }); else { A.closeSheet(); ACT.kcEdit({ dataset: { id: e.id } }); }
   };
 
   // ---------------------------------------------------------------- quick add / typed, and changing a typed entry
@@ -3849,6 +3851,7 @@
     const v = e || {}, meal = ownId ? mealOf(v) : (add && add.meal) || mealNow();
     const fld = (id, label, val, mode, unit) => `<div class="grow">${A.fl({ id, label, kind: 'num', mode: mode || 'decimal', value: val > 0 ? val : '', suffix: unit || 'g' })}</div>`;
     A.openSheet(`<h2>${ownId ? 'Change this entry' : 'Quick add'}</h2>
+      ${!ownId && !v.code && ownRead() ? `<button class="btn block r8-lab" data-act="kcCodeLabel" data-code="">${window.N166 && window.N166.icons && window.N166.icons.camera ? window.N166.ic('camera', 20, 2) : '📷'}<span>Read a packet’s label</span></button>` : ''}
       ${A.fl({ id: 'kcName', label: 'What was it', kind: 'area', inCls: 'grow-box', ph: 'e.g. home dal and two rotis', value: v.name || (add && add.q) || '', attrs: 'rows="1" maxlength="600" enterkeyhint="done"' })}
       <div class="row fl-row">${fld('kcKcal', 'Calories', v.kcal, 'numeric', 'kcal')}${fld('kcProt', 'Protein', v.p)}</div>
       <div class="row fl-row">${fld('kcCarb', 'Carbs', v.c)}${fld('kcFat', 'Fat', v.f)}${fld('kcFib', 'Fibre', v.fib)}</div>
@@ -4263,12 +4266,13 @@
     const meal = el.dataset.meal, t0 = day0(), y = C.prevDay ? C.prevDay(t0) : t0 - DAY, mine = mealList(t0, meal), ys = mealList(y, meal), nm = MEAL_NAME[meal];
     const b = (act, label, sub) => `<div class="list-item tap" data-act="${act}" data-meal="${meal}"><div class="grow"><div class="small" style="font-weight:600">${label}</div>${sub ? `<div class="xs muted">${sub}</div>` : ''}</div><div class="accent">›</div></div>`;
     A.openSheet(`<h2>${nm}</h2>
+      ${mine.some(e => e.src !== 'left') && window.__left178 !== false ? b('lvOpen', mine.some(e => e.src === 'left') ? 'Change the leftovers' : 'Leftovers', 'take a photo of what you left, or type its weight') : ''}
       ${ys.length ? b('kcMealRepeat', `Repeat ${isToday(t0) ? "yesterday's" : 'the day before’s'} ${nm.toLowerCase()}`, ys.map(e => esc(e.name)).join(', ').slice(0, 120) + ` · ${n0(ys.reduce((a, e) => a + e.kcal, 0))} kcal`) : ''}
       ${window.ClubFood ? window.ClubFood.menuRow(meal, mine.filter(e => e.src !== 'left').length) : ''}
       ${mine.length && !isToday(t0) ? b('kcMealToday', 'Copy this meal to today', `as today's ${nm.toLowerCase()}`) : ''}
       ${mine.some(e => e.src !== 'left') ? b('kcMealDays', 'Copy to other days', 'the same meal on several days, a week either side') : ''}
       ${d0food(t0).length >= 2 ? b('kcSelStart', 'Select foods', 'tick several, then move, copy or delete them together') : ''}
-      ${mine.some(e => e.src !== 'left') ? b('lvOpen', mine.some(e => e.src === 'left') ? 'Change the leftovers' : 'Leftovers', 'a photo of what is left on the plate, or its weight from your scale') : ''}
+      ${mine.some(e => e.src !== 'left') && window.__left178 === false ? b('lvOpen', mine.some(e => e.src === 'left') ? 'Change the leftovers' : 'Leftovers', 'a photo of what is left on the plate, or its weight from your scale') : ''}
       ${mine.filter(e => e.src !== 'left').length >= 2 ? b('kcMealRecipe', 'Save this meal as a recipe', 'then it is one tap next time') : ''}
       ${mine.length ? b('kcMealClear', `Clear ${nm.toLowerCase()}`, `${mine.length} item${mine.length === 1 ? '' : 's'}`) : ''}
       ${!ys.length && !mine.length ? `<p class="small muted">Nothing here yet, and nothing in ${nm.toLowerCase()} the day before to repeat.</p>` : ''}
@@ -4666,6 +4670,7 @@
       try { const r = await C.barcodeLookup(code, forms, false); if (r && r.product && hasNums(r.product)) p = fixServ(Object.assign(r.product, { src: 'usda' })); } catch (e) { }
     }
     if (!p) {
+      if (offErr && !named && !forSupp && window.__calm !== false && ownRead()) return notFound(code, null, true);          // 1.78 (93): no internet: the phone can still read the label
       if (offErr && !named) { toast(offErr.message); if (forSupp) suppForm(Object.assign(suppDraft || {}, { code }), 'type'); return; }
       if (!forSupp && window.__calm !== false) return notFound(code, named);                         // 1.44: the label, read once
       toast("That barcode isn't in Open Food Facts yet. Type it in from the label instead."); if (forSupp) suppForm(Object.assign(suppDraft || {}, { code }), 'type'); else ownSheet({ name: '', code }); return;
@@ -4687,7 +4692,8 @@
     return { code, name: p.name, kcal: q.kcal, per: { kcal: Math.round(q.kcal), p: r1(q.p), c: r1(q.c), f: r1(q.f), fib: r1(q.fib) } };
   }
   // 1.44: a barcode found nowhere: its label read once (kept with the barcode, so the next scan finds it, offline too), or typed
-  function notFound(code, named) {
+  function notFound(code, named, away) {
+    offAsked = away ? '' : code;          // Open Food Facts was asked and has nothing (or only a name)
     // 1.54: a pack with no nutrition label: a photo of it, read as a meal with the AI's best guess (not kept with the barcode)
     const guess = window.__v154 !== false && window.Read && window.Read.can && window.Read.can();
     const C = window.Cloud, v = V160(), signed = !!(v && C && C.signedIn && C.signedIn()), web = signed && !!C.barcodeLookup, share = signed && !!C.barcodePut;
@@ -4698,15 +4704,15 @@
     const v2 = V1651(), nmProd = v2 && named ? named.product || named.name || '' : '';
     bcSame = []; bcHint = v2 && nm ? (nm + (named.qty ? ' ' + named.qty : '')).slice(0, 120) : ''; bcMaker = v2 && !nm ? makerOf(code) : '';
     const sameTop = v2 && nmProd ? addSame(sameByName(code, nmProd, named.brand)) : [];
-    A.openSheet(`<h2>Not found yet</h2><p class="muted small">${esc(code)}${nm ? ` (${esc(nm)})` : ''} isn't in GymDay's list${v ? (signed ? ', Open Food Facts or USDA' : ' or Open Food Facts') : ' or in Open Food Facts'} yet${nm ? ' with its numbers' : ''}. Read its label once: it's kept with this barcode, so the next scan finds it, even offline${share ? ', and the next person who scans it finds it too' : ''}.</p>
+    A.openSheet(`<h2>Not found yet</h2><p class="muted small">${esc(code)}${nm ? ` (${esc(nm)})` : ''} isn't in GymDay's list${away ? ', and Open Food Facts can’t be reached right now' : `${v ? (signed ? ', Open Food Facts or USDA' : ' or Open Food Facts') : ' or in Open Food Facts'} yet${nm ? ' with its numbers' : ''}`}. Read its label once: it's kept with this barcode, so the next scan finds it, even offline${share ? ', and the next person who scans it finds it too' : ''}.</p>
       ${v2 ? `<div id="kcBcSame">${sameHtml(sameTop)}</div>` : ''}
-      ${web ? `<div class="kc-bcweb mt12" id="kcBcWeb" aria-live="polite"><p class="small">🔎 Searching the web for this barcode…${v2 ? ' up to a minute.' : ''}</p></div>` : ''}
+      ${web && !away ? `<div class="kc-bcweb mt12" id="kcBcWeb" aria-live="polite"><p class="small">🔎 Searching the web for this barcode…${v2 ? ' up to a minute.' : ''}</p></div>` : ''}
       <div class="kc-ways mt12"${guess ? ' style="grid-template-columns:1fr 1fr"' : ''}><button class="kc-way" data-act="kcCodeLabel" data-cam="1" data-code="${esc(code)}"><span>📷</span>Photo of the label</button><button class="kc-way" data-act="kcCodeLabel" data-code="${esc(code)}"><span>🖼</span>From the gallery</button><button class="kc-way" data-act="kcCodeType" data-code="${esc(code)}"><span>⌨️</span>Type it in</button>${guess ? `<button class="kc-way" data-act="kcCodeGuess" data-code="${esc(code)}"><span>🤔</span>No label: AI guess</button>` : ''}</div>
       ${share ? `<label class="kc-bcshare mt12"><input type="checkbox" id="kcBcShare"${st().bcShare === false ? '' : ' checked'}><span class="small">Share what the label says with everyone who uses GymDay: only the product and its numbers, never your name.</span></label>` : ''}
-      <p class="xs dim mt12">Best: the nutrition table on the back, flat and in focus.${guess ? ' No table on the pack? “No label: AI guess” takes a photo of the food or the pack and the AI guesses what it is and how much is in it, marked Guess, for you to check.' : ''} The picture is sent to the AI service set up for your account, only to be read.</p>
+      <p class="xs dim mt12">Best: the nutrition table on the back, flat and in focus.${guess ? ' No table on the pack? “No label: AI guess” takes a photo of the food or the pack and the AI guesses what it is and how much is in it, marked Guess, for you to check.' : ''} ${ownRead() ? 'Your phone reads the numbers itself. Only if it can’t is the picture sent to the AI service set up for your account, to be read and nothing else.' : 'The picture is sent to the AI service set up for your account, only to be read.'}</p>
       <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button></div>`, s => { s.dataset.code = code; });
     if (v2 && nmProd) sameMore(code, nmProd, named.brand, () => { const sh = $('#sheet'); return sh && sh.dataset.code === code ? $('#kcBcSame') : null; });
-    if (web) v2 ? bcWebSearch(code, { hint: bcHint, maker: bcMaker }) : bcWebSearch(code);
+    if (web && !away) v2 ? bcWebSearch(code, { hint: bcHint, maker: bcMaker }) : bcWebSearch(code);
   }
   // what the AI read from a label, as a food of yours with the barcode (per serving, with its grams when the label says)
   // 1.45 (72): do a label's numbers add up? Calories far from what its protein, carbs and fat give (4, 4 and 9 kcal a gram, fibre
@@ -4728,30 +4734,71 @@
     const name = (brand && prod && !fold(prod).includes(fold(brand)) ? brand + ' ' + prod : prod || brand || 'Pack ' + code).slice(0, 80);
     const m = { id: S.uid(), name, code, per: String(L.serving_label || L.serving || (g > 0 ? g1(g) + ' g' : '1 serving')).slice(0, 30), kcal: Math.round(kcal > 0 ? kcal : atw({ p, c, f })), lab: 1 };
     if (g > 0) m.g = r1(g);
-    for (const [k, x] of [['p', p], ['c', c], ['f', f], ['fib', fib]]) if (x > 0) m[k] = r1(x);
+    for (const [k, x] of [['p', p], ['c', c], ['f', f], ['fib', fib]]) if (x > 0) m[k] = r && r.own ? Math.round(x * 100) / 100 : r1(x);
     if (labelDoubt({ kcal, p, c, f, fib, g })) m.doubt = 1;      // 1.45
     if (V163() && g > 0) {          // 1.63: the label's sugars, saturated fat and salt (one serving) as in 100 g, like a scanned product's
       const in100 = k => { const x = L[k] == null || L[k] === '' ? NaN : Number(L[k]), v = x * 100 / g; return isFinite(v) && x >= 0 && v <= 100 ? v : null; };
-      const sug = in100('sugar'), sat = in100('sat'), salt = in100('salt');
+      const [sug, sat, salt] = r && r.own && r.hx ? r.hx : [in100('sugar'), in100('sat'), in100('salt')];          // (the phone's own reading has them for 100 g already)
       if (sug != null || sat != null || salt != null) m.hx = [sug == null ? null : r1(sug), sat == null ? null : r1(sat), salt == null ? null : Math.round(salt * 100) / 100];
     }
     return m;
   }
+  // 1.78 (93): the phone reads the label itself: in a few seconds, without internet, and the picture goes nowhere. Its numbers are used only when they prove each other
+  // (label178.js) and the person says yes; otherwise the AI reads the picture, as before
+  const ownRead = () => !!(window.Read178 && window.Read178.can()), aiHere = () => { const C = window.Cloud; return !!(window.__labelAi || (C && C.configured && C.labelPhoto && C.signedIn && C.signedIn() && navigator.onLine !== false)); };
+  let offNew = '', offAsked = '';          // a packet whose label was just kept and that Open Food Facts has no numbers for: offered once to add it there (on their own page, with an account of theirs)
+  ACT.kcOffAdd = () => { const u = offNew ? 'https://world.openfoodfacts.org/product/' + offNew : ''; if (!u) return; if (S.isAndroid && window.Android && window.Android.openUrl) window.Android.openUrl(u); else window.open(u, '_blank', 'noopener'); };
+  let lab8 = null;          // the label on the screen: { got, code, share, ph, name, warn }
+  const NOREAD = "The numbers couldn't be read from that photo. Try the nutrition table, flat and sharp, or type them in.", codeNo = el => String((el && el.dataset.code) || '').replace(/\D/g, '');
   ACT.kcCodeLabel = async el => {
-    const code = String((el && el.dataset.code) || '').replace(/\D/g, ''), share = shareOn();
-    const ph = await pickPhoto(!!(el && el.dataset.cam)); if (!ph) return;
-    A.openSheet(`<h2>Reading the label…</h2><img class="kc-shot" src="${ph.thumb || ph.big}" alt="The label"><p class="muted small mt8">A few seconds.</p>`);
-    let r = null;
-    try { r = await readLabel([ph.big], []); } catch (e) { toast((e && e.message) || "The label couldn't be read."); return notFound(code); }
+    const code = codeNo(el), share = shareOn(), own = ownRead(), nm = bcWeb && bcWeb.name ? String(bcWeb.name) : bcHint;
+    const ph = await pickPhoto(!!(el && el.dataset.cam), own); if (!ph) return;
+    let gone = false; A.openSheet(`<h2>Reading the label…</h2><img class="kc-shot" src="${ph.thumb || ph.big}" alt="The label"><p class="muted small mt8">A few seconds.</p>`, null, () => { gone = true; });
+    if (own) {
+      const got = await window.Read178.label(ph.full || ph.big); if (gone) return;
+      if (got.ok) { lab8 = { got, code, share, ph, name: nm }; return labelSheet(); }
+      if (!aiHere()) { toast(NOREAD); return code ? notFound(code, null, navigator.onLine === false) : ownSheet(null); }
+    }
+    return labelAi(code, share, ph);
+  };
+  async function labelAi(code, share, ph) {
+    let r = null; const back = () => (code ? notFound(code) : ownSheet(null));
+    try { r = await readLabel([ph.big], []); } catch (e) { toast((e && e.message) || "The label couldn't be read."); return back(); }
     const m = labelFood(r, code);
-    if (!m) { toast("The numbers couldn't be read from that photo. Try the nutrition table, flat and sharp, or type them in."); return notFound(code); }
-    const forms = codeForms(code), i = D.myFoods.findIndex(x => x.code && forms.includes(x.code));          // one kept before from Open Food Facts: put right
+    if (!m) { toast(NOREAD); return back(); }
+    labelKeep(m, r, code, share);
+  }
+  function labelKeep(m, r, code, share) {
+    const forms = code ? codeForms(code) : [], i = code ? D.myFoods.findIndex(x => x.code && forms.includes(x.code)) : -1; if (!code) delete m.code;          // one kept before from Open Food Facts: put right
     const mine = i >= 0 ? Object.assign(D.myFoods[i], m, { id: D.myFoods[i].id }) : (D.myFoods.push(m), m);
     S.save(true);
     add = add || { meal: mealNow(), q: '', tab: 'my', cu: -1, online: [] };
-    openPick(myFood(mine)); toast('Kept with its barcode: the next scan finds it');
+    offNew = code && offAsked === code ? code : ''; openPick(myFood(mine)); toast(code ? 'Kept with its barcode: the next scan finds it' : 'Kept in My foods');
     if (r && r.label && r.label.brand) mine.brand = String(r.label.brand).slice(0, 60);
-    bcShare(mine, 'label', share).then(ok => { if (ok) toast('Kept with its barcode, and shared: the next person who scans it finds it too'); });
+    if (code) bcShare(mine, 'label', share).then(ok => { if (ok) toast('Kept with its barcode, and shared: the next person who scans it finds it too'); });
+  }
+  // what the phone read, next to the photo, for a yes: for 100 g and for one serving, as labels have it
+  function labelSheet(fix) {
+    const o = lab8; if (!o) return; const n = o.got.n, g = o.got.serv > 0 && o.got.serv !== 100 ? o.got.serv : 0, k = g / 100, per = g ? g1(g) + (o.got.servMl ? ' ml' : ' g') : '', hun = o.got.ml ? '100 ml' : '100 g', dec = (x, d) => { const p = d && x > 0 && x < 1 ? 100 : d ? 10 : 1; return (Math.round(x * p) / p).toLocaleString('en-US'); };
+    const row = (key, nm, u, d, sub) => (n[key] == null ? '' : `<tr${sub ? ' class="sub"' : ''}><th scope="row">${nm}</th><td>${dec(n[key], d)} ${u}</td>${per ? `<td>${dec(n[key] * k, d)} ${u}</td>` : ''}</tr>`), name = A.fl({ id: 'labName', label: 'What is it', kind: 'text', value: o.name || '', ph: 'e.g. Marie biscuits', attrs: 'maxlength="80" enterkeyhint="done"' }), num0 = (id, label, key, unit) => `<div class="grow">${A.fl({ id, label, kind: 'num', mode: 'decimal', value: n[key] > 0 ? Math.round(n[key] * 100) / 100 : '', suffix: unit || 'g' })}</div>`;
+    A.openSheet(`<h2>${fix ? 'Change the numbers' : 'Read by your phone'}</h2><img class="kc-shot kc-pack" src="${o.ph.big}" alt="The photo of the label">
+      ${fix ? `<div class="mt12">${name}</div><p class="xs muted mt12 r8-cap">What ${hun} holds, as on the label.</p><div class="row fl-row">${num0('labKcal', 'Calories', 'kcal', 'kcal')}${num0('labP', 'Protein', 'p')}</div><div class="row fl-row">${num0('labC', 'Carbs', 'c')}${num0('labF', 'Fat', 'f')}${num0('labFib', 'Fibre', 'fib')}</div><div class="row fl-row"><div class="grow">${A.fl({ id: 'labServ', label: 'One serving is (if it says)', kind: 'num', mode: 'decimal', value: g || '', suffix: o.got.ml || o.got.servMl ? 'ml' : 'g' })}</div></div><p class="xs dim mt8" id="labSay" role="status"></p>`
+      : `<p class="small mt8">Are these the numbers on the label?</p><div class="kc-read r8-box"><table class="r8-t"><thead><tr><td></td><th scope="col">${hun}</th>${per ? `<th scope="col">${per}</th>` : ''}</tr></thead><tbody>${row('kcal', 'Calories', 'kcal', 0)}${row('p', 'Protein', 'g', 1)}${row('c', 'Carbs', 'g', 1)}${row('sug', 'of which sugars', 'g', 1, 1)}${row('f', 'Fat', 'g', 1)}${row('sat', 'saturated', 'g', 1, 1)}${row('fib', 'Fibre', 'g', 1)}${n.salt != null ? row('salt', 'Salt', 'g', 1) : row('na', 'Sodium', 'mg', 0)}</tbody></table></div><div class="mt12">${name}</div>`}
+      ${fix ? '' : `<p class="xs dim mt8">Read on this phone; the photo was sent nowhere. Two readings agree, and the calories fit the protein, carbs and fat.</p>${aiHere() ? '<button class="btn block mt8" data-act="kcLabAi">Have the AI read it instead</button>' : ''}`}
+      <div class="row mt16"><button class="btn" data-act="${fix ? 'kcLabBack">Back' : 'kcLabFix">Change'}</button><button class="btn primary grow" data-act="kcLabKeep">${fix && o.warn ? 'Keep it anyway' : 'Keep it'}</button></div>`, s => { s.dataset.lab = fix ? 'fix' : 'see'; }, () => { delete $('#sheet').dataset.lab; });
+  }
+  const labName = () => (($('#labName') || {}).value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  ACT.kcLabFix = () => { if (lab8) { lab8.name = labName(); lab8.warn = 0; labelSheet(1); } };
+  ACT.kcLabBack = () => { if (lab8) { lab8.name = labName(); labelSheet(); } };
+  ACT.kcLabAi = () => { const o = lab8; if (!o) return; lab8 = null; A.openSheet(`<h2>Reading the label…</h2><img class="kc-shot" src="${o.ph.thumb || o.ph.big}" alt="The label"><p class="muted small mt8">A few seconds.</p>`); labelAi(o.code, o.share, o.ph); };
+  ACT.kcLabKeep = () => {
+    const o = lab8; if (!o) return; o.name = labName(); const bad = o.name ? [] : [['labName', 'Give it a name first.']];
+    if ($('#sheet').dataset.lab === 'fix') {
+      const v = id => num(($('#' + id) || {}).value), n = { kcal: v('labKcal'), p: v('labP'), c: v('labC'), f: v('labF'), fib: v('labFib') }, serv = v('labServ'); if (!(n.kcal > 0) || n.kcal > 905) bad.push(['labKcal', n.kcal > 905 ? '100 g holds 900 kcal at most.' : 'Type its calories.']); for (const [key, id] of [['p', 'labP'], ['c', 'labC'], ['f', 'labF'], ['fib', 'labFib']]) if (n[key] < 0 || n[key] > 100) bad.push([id, "That number doesn't look right."]); if (serv < 0 || serv > 2000) bad.push(['labServ', "That number doesn't look right."]); if (bad.length) return A.fieldErrs(bad);
+      if (!o.warn && labelDoubt(Object.assign({ g: 100 }, n))) { o.warn = 1; const t = $('#labSay'), b = $('#sheet [data-act="kcLabKeep"]'); if (t) { t.className = 'xs r8-say-bad mt8'; t.textContent = 'These numbers don’t add up: the calories are far from what the protein, carbs and fat give. Look at the label once more.'; } if (b) b.textContent = 'Keep it anyway'; return; }
+      const same = ['kcal', 'p', 'c', 'f'].every(key => Math.abs(n[key] - Math.round((o.got.n[key] || 0) * 100) / 100) < .006); o.got = Object.assign({}, o.got, { serv, n: same ? Object.assign({}, o.got.n, { fib: n.fib > 0 ? n.fib : o.got.n.fib }) : n });
+    } else if (bad.length) return A.fieldErrs(bad);
+    const r = window.Read178.asLabel(o.got, o.name), m = labelFood(r, o.code); if (!m) return; lab8 = null; labelKeep(m, r, o.code, o.share);
   };
   ACT.kcCodeType = el => ownSheet({ name: '', code: String((el && el.dataset.code) || '') });
   // 1.54: no nutrition label: a photo of the food or the pack, read as a meal with the AI's best guess
@@ -4791,8 +4838,9 @@
     c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q);
   }
-  function pickPhoto(camera) {
-    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res({ big: shrink(img, 1200, 0.85), thumb: shrink(img, 160, 0.6) }); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
+  // full (1.78): the picture itself comes along, for the phone's own reader, which reads small print from more than 1,200 pixels
+  function pickPhoto(camera, full) {
+    const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res(Object.assign({ big: shrink(img, 1200, 0.85), thumb: shrink(img, 160, 0.6) }, full ? { full: img } : null)); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
     if (window.__pickImage) return Promise.resolve(window.__pickImage(camera)).then(d => (d ? load(d).then(r => r || { big: d, thumb: d }) : null));      // tests
     return new Promise(resolve => {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; if (camera) inp.setAttribute('capture', 'environment'); inp.style.display = 'none'; document.body.appendChild(inp);
@@ -4815,6 +4863,9 @@
     for (const x of (list || []).slice(0, 4)) { if (typeof x !== 'string' || !/^data:image\//.test(x)) continue; out.push((await load(x)) || { big: x, thumb: x }); }
     return out;
   }
+  // 1.78: was this file just made by the camera? By its name: "shot-…jpg" from GymDay's own Android app, "image.jpg" from an iPhone, a
+  // number from Chrome on Android; or by the time in it (the last 3 minutes)
+  const camName = f => /^(?:shot-\d+\.jpg|image\.jpe?g|\d{12,14}\.jpe?g)$/i.test(String((f && f.name) || ''));
   async function pickPhotos(o) {
     o = o || {};
     // 1.35.2: every picture picked here is for GymDay's server to read: an account and a yes to AI reading come first
@@ -4823,7 +4874,7 @@
     const max = Math.max(1, Math.min(10, o.max || 1)), side = o.side || 1200, q = o.q || 0.85;
     const load = src => new Promise(res => { const img = new Image(); img.onload = () => { try { res(Object.assign({ big: shrink(img, side, q), thumb: shrink(img, 160, 0.6) }, scrOf(img, side))); } catch (e) { res(null); } }; img.onerror = () => res(null); img.src = src; });
     if (window.__pickImage) return Promise.resolve(window.__pickImage(!!o.camera, max)).then(async d => {          // tests: one picture, or a list of them
-      const out = []; for (const x of (Array.isArray(d) ? d : d ? [d] : []).slice(0, max)) out.push((await load(x)) || { big: x, thumb: x }); return out;
+      const out = []; for (const x of (Array.isArray(d) ? d : d ? [d] : []).slice(0, max)) { const r = (await load(x)) || { big: x, thumb: x }; if (o.camera || window.__pickCam) r.cam = 1; out.push(r); } return out;
     });
     return new Promise(resolve => {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none';
@@ -4834,7 +4885,7 @@
         const fs = Array.from(inp.files || []); inp.remove();
         if (fs.length > max) toast(`Up to ${o.limit || 4} ${o.limit > 4 ? 'screenshots' : 'photos'}: ${max === 1 ? 'the first one is' : `the first ${max} are`} used`);
         const out = [];
-        for (const f of fs.slice(0, max)) { const url = URL.createObjectURL(f); const r = await load(url); URL.revokeObjectURL(url); if (r) { const at = window.PhotoTime ? await window.PhotoTime.of(f) : 0; if (at) r.at = at; out.push(r); } }          // 1.77: at: when the photo was taken
+        for (const f of fs.slice(0, max)) { const url = URL.createObjectURL(f); const r = await load(url); URL.revokeObjectURL(url); if (r) { const at = window.PhotoTime ? await window.PhotoTime.of(f) : 0; if (at) r.at = at; if (o.camera || camName(f)) r.cam = 1; out.push(r); } }          // 1.77: at: when the photo was taken; 1.78: cam: just taken with the camera
         if (fs.length && !out.length) toast(fs.length > 1 ? "Those pictures couldn't be opened" : "That picture couldn't be opened");
         resolve(out);
       });
@@ -4844,7 +4895,7 @@
   // the photos of one meal or product side by side, each with an ✕ (del: its action), and room for more (add: its action)
   function photoStrip(pics, o) {
     o = o || {};
-    return `<div class="kc-strip${o.tall ? ' tall' : ''}">${pics.map((x, i) => `<div class="kc-sp"><img src="${x.big || x.thumb}" alt="${esc(o.what || 'Photo')} ${i + 1}"><span class="kc-sp-n">${i + 1}</span>${o.del && pics.length > 1 ? `<button class="kc-sp-x" data-act="${o.del}" data-i="${i}" aria-label="Remove ${esc((o.what || 'photo').toLowerCase())} ${i + 1}">✕</button>` : ''}</div>`).join('')}${o.add && pics.length < (o.max || 4) ? `<button class="kc-sp-add" data-act="${o.add}"><span>+</span>${esc(o.addText || 'Add a photo')}<small>${pics.length} of 4</small></button>` : ''}</div>`;
+    return `<div class="kc-strip${o.tall ? ' tall' : ''}">${pics.map((x, i) => `<div class="kc-sp"><img src="${x.big || x.thumb}" alt="${esc(o.what || 'Photo')} ${i + 1}">${o.one && pics.length === 1 ? '' : `<span class="kc-sp-n">${i + 1}</span>`}${o.del && (pics.length > 1 || o.one) ? `<button class="kc-sp-x" data-act="${o.del}" data-i="${i}" aria-label="Remove ${esc((o.what || 'photo').toLowerCase())} ${i + 1}">✕</button>` : ''}</div>`).join('')}${o.add && pics.length < (o.max || 4) ? `<button class="kc-sp-add" data-act="${o.add}"><span>+</span>${esc(o.addText || 'Add a photo')}<small>${pics.length} of ${o.max || 4}</small></button>` : ''}</div>`;
   }
   const bigsOf = d => (d.pics && d.pics.length ? d.pics.map(x => x.big) : d.big ? [d.big] : []);
   // answers: the person's answers to the AI's questions (the second read), or nothing (the first read, which may ask)
@@ -4877,7 +4928,7 @@
   ACT.kcSuppPhoto = async el => {
     const ds = (el && el.dataset) || {}, had = ds.more && suppDraft && suppDraft.pics ? suppDraft.pics : [];
     if (had.length >= 4) return;
-    const got = await pickPhotos({ max: 4 - had.length, camera: !!ds.cam, side: 1200, q: 0.85 }); if (!got.length) return;
+    const got = await pickPhotos({ max: 4 - had.length, camera: !!ds.cam, side: 1200, q: 0.85, noAi: ownRead() && !aiHere() }); if (!got.length) return;          // (1.78: the phone reads it itself when the AI can't be asked: then no account is needed)
     if (ds.more && (!suppDraft || suppDraft.pics !== had)) return;                       // the sheet was closed meanwhile
     const pics = had.concat(got).slice(0, 4);
     const mine = suppDraft = Object.assign(suppDraft || { kind: 'protein' }, { pics, thumb: pics[0].thumb, big: pics[0].big, busy: true, note: '', again: false });
@@ -4889,7 +4940,13 @@
     suppForm(mine, 'reading');
     let r;
     try { r = await readLabel(bigsOf(mine)); }
-    catch (e) { if (suppDraft !== mine) return; mine.busy = false; mine.note = (e && e.message) || 'Type what the label says.'; suppForm(mine, 'type'); return; }
+    catch (e) {
+      if (suppDraft !== mine) return;
+      if (ownRead()) {          // 1.78 (93): the AI can't be reached (no internet, not signed in): the phone reads the numbers, the name is typed
+        for (const x of bigsOf(mine)) { const got = await window.Read178.label(x); if (suppDraft !== mine) return; if (got.ok) { mine.busy = false; const n = got.n, was = { brand: mine.brand, name: mine.name }; useLabel(mine, window.Read178.asLabel(got, mine.name || ''), 'Your phone read these numbers itself. Check them against the label, and add its name with “Change something”.'); Object.assign(mine, { brand: mine.brand || was.brand || '', name: mine.name || was.name || '' }); return n; } }
+      }
+      mine.busy = false; mine.note = (e && e.message) || 'Type what the label says.'; suppForm(mine, 'type'); return;
+    }
     if (suppDraft !== mine) return;
     mine.busy = false;
     const qs = askList(r);
@@ -5389,10 +5446,9 @@
       l.splice(0, l.length, ...ks, ...rest); S.save(true);
     };
     // ≡ lifts at once (a mouse too)
-    list.addEventListener('pointerdown', e => { const g = e.target.closest('.fv-grip'); if (!g || dg) return; e.preventDefault(); lift(g.closest('.fv-row')); try { g.setPointerCapture(e.pointerId); } catch (x) { } });
-    list.addEventListener('pointermove', e => { if (dg && !dg.touch) moveTo(e.clientY); });
-    list.addEventListener('pointerup', () => { if (dg && !dg.touch) end(true); });
-    list.addEventListener('pointercancel', () => { if (dg && !dg.touch) end(false); });
+    list.addEventListener('pointerdown', e => { const g = e.target.closest('.fv-grip'); if (!g || dg) return; e.preventDefault(); lift(g.closest('.fv-row')); if (dg) { dg.id = e.pointerId; document.addEventListener('pointermove', gMove); document.addEventListener('pointerup', gUp); document.addEventListener('pointercancel', gOff); } try { g.setPointerCapture(e.pointerId); } catch (x) { } });          // (1.78, 115: only its own finger moves it)
+    const mine = e => dg && !dg.touch && e.pointerId === dg.id, gone = () => { document.removeEventListener('pointermove', gMove); document.removeEventListener('pointerup', gUp); document.removeEventListener('pointercancel', gOff); }, stop = ok => { gone(); if (list.isConnected) end(ok); else dg = null; };
+    function gMove(e) { if (mine(e)) moveTo(e.clientY); } function gUp(e) { if (mine(e)) stop(true); } function gOff(e) { if (mine(e)) stop(false); }          // (1.78, 115: heard on the whole page: a finger that lifts beside the list ends it too)
     // press and hold anywhere on a row; moving first is a scroll
     list.addEventListener('touchstart', e => {
       if (dg || e.touches.length !== 1 || e.target.closest('button, .fv-grip')) return;
@@ -5584,5 +5640,5 @@
     if (f.pic) setTimeout(() => { if (!D.food.some(x => x.pic === f.pic)) S.deletePhoto(f.pic); }, 8000);
   };
   const swipeCopy = id => { const e = D.food.find(x => x.id === id); if (e && e.src !== 'left') daysSheet([e], mealOf(e), 'swipe'); };
-  window.Food = { usualMeal: usualOf, history, scanPack, codeOk, copyAt: (e, meal, t) => { const o = copyOf(e, dayStartOf(t), meal); o.t = t; delete o.ok; return o; }, drinkKind, mlOf: x => (x ? mlPerG(x, portionsOf(x.ps).map(u => ({ label: u.label, g: u.g }))) : 1), plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
+  window.Food = { pickPhoto, GOALS, usualMeal: usualOf, history, scanPack, codeOk, copyAt: (e, meal, t) => { const o = copyOf(e, dayStartOf(t), meal); o.t = t; delete o.ok; return o; }, drinkKind, mlOf: x => (x ? mlPerG(x, portionsOf(x.ps).map(u => ({ label: u.label, g: u.g }))) : 1), plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
 })();

@@ -20,8 +20,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     // A reminder that comes while GymDay is open still shows, as a banner.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        if Push.shared.cameWhileOpen(notification) { completionHandler([]); return }          // 1.78 (18): from a club: the page looks for what is new
         completionHandler([.banner, .list, .sound])
     }
+
+    // 1.78 (18): this iPhone's address for notifications from clubs (asked for only when GymDay's server has them: Push.swift). No address: nothing changes.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Push.shared.address(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
 
     // Tapping a reminder opens the screen it is about (the Food tab, the supplements page, …); 1.66: its buttons answer it.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

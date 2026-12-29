@@ -15,6 +15,7 @@ import android.health.connect.ReadRecordsResponse;
 import android.health.connect.TimeInstantRangeFilter;
 import android.health.connect.datatypes.ActiveCaloriesBurnedRecord;
 import android.health.connect.datatypes.AggregationType;
+import android.health.connect.datatypes.DistanceRecord;
 import android.health.connect.datatypes.ExerciseSessionRecord;
 import android.health.connect.datatypes.ExerciseSessionType;
 import android.health.connect.datatypes.HeartRateRecord;
@@ -31,6 +32,7 @@ import android.health.connect.datatypes.StepsRecord;
 import android.health.connect.datatypes.TotalCaloriesBurnedRecord;
 import android.health.connect.datatypes.WeightRecord;
 import android.health.connect.datatypes.units.Energy;
+import android.health.connect.datatypes.units.Length;
 import android.os.OutcomeReceiver;
 
 import org.json.JSONArray;
@@ -61,6 +63,9 @@ final class HealthBridge implements HealthSource {
     static final String WEIGHT = "android.permission.health.READ_WEIGHT";
     static final String WRITE = "android.permission.health.WRITE_EXERCISE";
     static final String EXER = "android.permission.health.READ_EXERCISE";      // 1.28: "forgot to log?"
+    static final String DIST = "android.permission.health.READ_DISTANCE";      // 1.78: how far a run or a ride was
+    /** 1.78: everything about a workout, asked in one go. */
+    static final String[] BRING = {EXER, DIST, HR, ACTIVE, TOTAL};
     static final String[] PERMS = {HR, ACTIVE, TOTAL};
     // 1.24, automatic from the watch (read only): the day's steps, last night's sleep, and the night's heart, oxygen and breathing
     static final String STEPS = "android.permission.health.READ_STEPS";
@@ -128,7 +133,7 @@ final class HealthBridge implements HealthSource {
         }
     }
 
-    /** Answers {"ok":true, "avg","max","min" (beats a minute), "kcal", "kind":"active"|"total"}; a number is left out when nothing was recorded. */
+    /** Answers {"ok":true, "avg","max","min" (beats a minute), "kcal", "kind":"active"|"total", "km" (1.78)}; a number is left out when nothing was recorded. */
     @Override
     public void read(long start, long end, final Done done) {
         final JSONObject out = new JSONObject();
@@ -136,7 +141,7 @@ final class HealthBridge implements HealthSource {
             out.put("ok", true);
             final TimeInstantRangeFilter range = new TimeInstantRangeFilter.Builder()
                     .setStartTime(Instant.ofEpochMilli(start)).setEndTime(Instant.ofEpochMilli(end)).build();
-            readHeart(range, out, () -> readEnergy(range, out, () -> done.result(out.toString())));
+            readHeart(range, out, () -> readEnergy(range, out, () -> readDistance(range, out, () -> done.result(out.toString()))));
         } catch (Exception e) {
             done.result("{\"ok\":false}");
         }
@@ -218,6 +223,35 @@ final class HealthBridge implements HealthSource {
         }
     }
 
+    /** 1.78: how far, in km: Health Connect adds up what was written for that time and counts nothing twice. */
+    private void readDistance(TimeInstantRangeFilter range, final JSONObject out, final Runnable next) {
+        if (!has(DIST)) {
+            next.run();
+            return;
+        }
+        try {
+            AggregateRecordsRequest<Length> req = new AggregateRecordsRequest.Builder<Length>(range).addAggregationType(DistanceRecord.DISTANCE_TOTAL).build();
+            hc.aggregate(req, exec, new OutcomeReceiver<AggregateRecordsResponse<Length>, HealthConnectException>() {
+                @Override
+                public void onResult(AggregateRecordsResponse<Length> r) {
+                    try {
+                        Length d = r.get(DistanceRecord.DISTANCE_TOTAL);
+                        if (d != null && d.getInMeters() >= 1) out.put("km", d.getInMeters() / 1000.0);
+                    } catch (Exception ignored) {
+                    }
+                    next.run();
+                }
+
+                @Override
+                public void onError(HealthConnectException e) {
+                    next.run();
+                }
+            });
+        } catch (Exception e) {
+            next.run();
+        }
+    }
+
     /** Body-weight readings of the last 90 days: {"ok":true,"items":[{"t":ms,"kg":70.4}]}; {"ok":false,"need":true} when not allowed yet. */
     @Override
     public void readWeight(final Done done) {
@@ -260,6 +294,131 @@ final class HealthBridge implements HealthSource {
         }
     }
 
+    /** 1.78: the kind of a session as the page knows it (bring178.js): "running", "biking_stationary", "yoga" …; "other" for the rest. */
+    static String typeOf(int t) {
+        switch (t) {
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_BADMINTON:
+                return "badminton";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_BASEBALL:
+                return "baseball";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_BASKETBALL:
+                return "basketball";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING:
+                return "biking";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING_STATIONARY:
+                return "biking_stationary";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_BOOT_CAMP:
+                return "bootcamp";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_BOXING:
+                return "boxing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_CALISTHENICS:
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING:
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_WEIGHTLIFTING:
+                return "strength";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_CRICKET:
+                return "cricket";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_DANCING:
+                return "dancing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_ELLIPTICAL:
+                return "elliptical";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_EXERCISE_CLASS:
+                return "fitness_class";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_FENCING:
+                return "fencing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_FOOTBALL_AMERICAN:
+                return "american_football";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_FOOTBALL_AUSTRALIAN:
+                return "australian_football";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_FRISBEE_DISC:
+                return "frisbee";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_GOLF:
+                return "golf";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_GUIDED_BREATHING:
+                return "breathing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_GYMNASTICS:
+                return "gymnastics";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_HANDBALL:
+                return "handball";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING:
+                return "hiit";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_HIKING:
+                return "hiking";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_ICE_HOCKEY:
+                return "ice_hockey";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_ICE_SKATING:
+                return "ice_skating";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_MARTIAL_ARTS:
+                return "martial_arts";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_PADDLING:
+                return "paddling";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_PARAGLIDING:
+                return "paragliding";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_PILATES:
+                return "pilates";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_RACQUETBALL:
+                return "racquetball";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_ROCK_CLIMBING:
+                return "climbing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_ROLLER_HOCKEY:
+                return "hockey";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING:
+                return "rowing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING_MACHINE:
+                return "rowing_machine";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_RUGBY:
+                return "rugby";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING:
+                return "running";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING_TREADMILL:
+                return "running_treadmill";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SAILING:
+                return "sailing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SCUBA_DIVING:
+                return "diving";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SKATING:
+                return "skating";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SKIING:
+                return "skiing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SNOWBOARDING:
+                return "snowboarding";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SNOWSHOEING:
+                return "snowshoeing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SOCCER:
+                return "football";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SOFTBALL:
+                return "softball";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SQUASH:
+                return "squash";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_STAIR_CLIMBING:
+                return "stair_climbing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_STAIR_CLIMBING_MACHINE:
+                return "stair_machine";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_STRETCHING:
+                return "stretching";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SURFING:
+                return "surfing";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_OPEN_WATER:
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_POOL:
+                return "swimming";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_TABLE_TENNIS:
+                return "table_tennis";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_TENNIS:
+                return "tennis";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_VOLLEYBALL:
+                return "volleyball";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_WALKING:
+                return "walking";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_WATER_POLO:
+                return "water_polo";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_WHEELCHAIR:
+                return "wheelchair";
+            case ExerciseSessionType.EXERCISE_SESSION_TYPE_YOGA:
+                return "yoga";
+            default:
+                return "other";
+        }
+    }
+
     /** 1.28: the kind of a session in words (Android's own numbers). */
     static String kindOf(int t) {
         if (t == ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING || t == ExerciseSessionType.EXERCISE_SESSION_TYPE_WEIGHTLIFTING
@@ -280,7 +439,7 @@ final class HealthBridge implements HealthSource {
                 List<Sessions.Row> rows = new ArrayList<>();
                 for (ExerciseSessionRecord x : list(ExerciseSessionRecord.class, from, to, 200)) {
                     CharSequence t = x.getTitle();
-                    rows.add(new Sessions.Row(x.getStartTime().toEpochMilli(), x.getEndTime().toEpochMilli(), kindOf(x.getExerciseType()), t == null ? "" : t.toString(), origin(x)));
+                    rows.add(new Sessions.Row(x.getStartTime().toEpochMilli(), x.getEndTime().toEpochMilli(), kindOf(x.getExerciseType()), t == null ? "" : t.toString(), origin(x)).more(x.getMetadata().getId(), typeOf(x.getExerciseType())));
                 }
                 done.result(Sessions.json(rows, act.getPackageName()));
             } catch (Throwable e) {
@@ -451,11 +610,49 @@ final class HealthBridge implements HealthSource {
         });
     }
 
-    /** The workout as Health Connect's own kind of record: a strength-training session, typed in by the person. */
+    /** 1.78: a run goes there as a run; anything that isn't one of these kinds of cardio as "other", and a workout with sets as strength training. */
+    static int writeType(String type) {
+        switch (type) {
+            case "":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING;
+            case "running":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING;
+            case "running_treadmill":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING_TREADMILL;
+            case "walking":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_WALKING;
+            case "biking":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING;
+            case "biking_stationary":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_BIKING_STATIONARY;
+            case "swimming":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_SWIMMING_POOL;
+            case "rowing_machine":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_ROWING_MACHINE;
+            case "elliptical":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_ELLIPTICAL;
+            case "stair_climbing":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_STAIR_CLIMBING;
+            case "stair_machine":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_STAIR_CLIMBING_MACHINE;
+            case "hiit":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING;
+            case "dancing":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_DANCING;
+            case "boxing":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_BOXING;
+            case "skiing":
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_SKIING;
+            default:
+                return ExerciseSessionType.EXERCISE_SESSION_TYPE_OTHER_WORKOUT;
+        }
+    }
+
+    /** The workout as Health Connect's own kind of record: a strength-training session (or a run, 1.78), typed in by the person. */
     static ExerciseSessionRecord record(WorkoutEntry w) {
         Metadata md = new Metadata.Builder().setClientRecordId(w.clientId).setClientRecordVersion(w.version)
                 .setRecordingMethod(Metadata.RECORDING_METHOD_MANUAL_ENTRY).build();
-        ExerciseSessionRecord.Builder b = new ExerciseSessionRecord.Builder(md, w.start, w.end, ExerciseSessionType.EXERCISE_SESSION_TYPE_STRENGTH_TRAINING)
+        ExerciseSessionRecord.Builder b = new ExerciseSessionRecord.Builder(md, w.start, w.end, writeType(w.type))
                 .setStartZoneOffset(w.startZone).setEndZoneOffset(w.endZone).setTitle(w.title);
         if (!w.notes.isEmpty()) b.setNotes(w.notes);
         return b.build();

@@ -201,7 +201,14 @@
   const choices = w => { const out = []; for (const o of [w.fx, w.t0, w.t].concat(w.opts || [])) if (o && !out.some(x => fold(x) === fold(o))) out.push(o); return out; };
   const barH = i => { const v = P && P.rms[P.rms.length - 28 + i]; return Math.round(4 + (v == null ? 0 : Math.max(0, Math.min(1, (v + 2) / 12))) * 30); };
   function paint() { if (!P) return; if (P.mode === 'answer') { if (P.onState) P.onState(P.state); return; } const r = root(); if (P.held) { r.classList.add('hidden'); r.innerHTML = ''; return; } r.innerHTML = html(); r.classList.remove('hidden'); r.dataset.state = P.state; if (P.edit) { const i = document.getElementById('vxEditIn'); if (i) { i.focus(); i.select(); i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.vxEditOk(); } }); } } }
-  function close() { const a = P && P.mode === 'answer' ? P : null, h = P && P.held && !P.passed ? P.on : null; clearTimeout(P && P.guard); P = null; const r = document.getElementById('vxPanel'); if (r) { r.classList.add('hidden'); r.innerHTML = ''; } if (a && !a.given && a.onState) a.onState('none'); if (h) h.none(); }          // (1.71.2: the box whose own screen shows the wait is told that no words will come)
+  function close() { const a = P && P.mode === 'answer' ? P : null, h = P && P.held && !P.passed ? P.on : null; clearTimeout(P && P.guard); clearTimeout(P && P.qT); P = null; const r = document.getElementById('vxPanel'); if (r) { r.classList.add('hidden'); r.innerHTML = ''; } if (a && !a.given && a.onState) a.onState('none'); if (h) h.none(); }          // (1.71.2: the box whose own screen shows the wait is told that no words will come)
+  // 1.78 (idea 47): while it keeps listening, a minute without a word ends it: the microphone and the on-device model work hard all that
+  // time. What was heard is there to check, as after Stop; with nothing heard the panel closes. Only words count, not noise.
+  const QUIET = () => window.__quietMs || 60000;
+  function quiet(first) {
+    if (!P || !P.cont || P.state !== 'listen' || (first && P.qT)) return; clearTimeout(P.qT); const me = P;
+    P.qT = setTimeout(() => { if (P !== me || P.state !== 'listen') return; const any = P.segs.length || (P.partial && P.partial.trim()); if (any) ACT.vxStop(); else { engineStop(false); close(); } toast('Stopped listening after a minute of silence'); }, QUIET());
+  }
   let eng = '';          // 1.59: who is listening: 'ears' (GymDay's own listener) or 'phone' (the phone's speech service)
   function engineStart() {
     const l = lang(), w = JSON.stringify(bias(P.ctx));
@@ -360,17 +367,17 @@
   window.onSpeech = (kind, arg) => {
     if (!P) return;
     if (kind === 'asking') { P.asking = true; clearTimeout(P.guard); return; }          // 1.59.1: the phone is asking for the microphone
-    if (kind === 'ready' || kind === 'speech') { P.ready = true; P.asking = false; clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'listen') { if (P.cont) ACT.vxStop(); else engineStop(true); } }, P.cont ? 185000 : P.mode === 'answer' ? 9000 : 25000); return; }
+    if (kind === 'ready' || kind === 'speech') { P.ready = true; P.asking = false; clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'listen') { if (P.cont) ACT.vxStop(); else engineStop(true); } }, P.cont ? 185000 : P.mode === 'answer' ? 9000 : 25000); quiet(true); return; }
     if (kind === 'segment') {          // 1.58: one stretch of speech while it keeps listening
       if (!P.cont) return;
       const list = ((arg && arg.list) || []).map(String).map(s => tidy(s.trim())).filter(Boolean);
-      if (list.length) P.segs.push({ list, conf: (arg && arg.conf) || [] });
+      if (list.length) { P.segs.push({ list, conf: (arg && arg.conf) || [] }); quiet(); }
       P.partial = ''; if (P.state === 'listen') { const l = document.getElementById('vxLive'); if (l) l.innerHTML = liveHtml(); }
       return;
     }
     if (kind === 'end') { if (P.cont) { clearTimeout(P.guard); contDone(); } return; }
     if (kind === 'rms') { if (P.state !== 'listen') return; P.rms.push(+arg || 0); if (P.rms.length > 60) P.rms.splice(0, P.rms.length - 60); const bars = document.querySelectorAll('#vxPanel .vx-wave i'); bars.forEach((b, i) => { b.style.height = barH(i) + 'px'; }); return; }
-    if (kind === 'partial') { const t = Array.isArray(arg) ? arg[0] : arg; if (t && P.state === 'listen') { P.partial = tidy(String(t)); const l = document.getElementById('vxLive'); if (l) l.innerHTML = liveHtml(); } return; }
+    if (kind === 'partial') { const t = Array.isArray(arg) ? arg[0] : arg; if (t && P.state === 'listen') { const was = P.partial; P.partial = tidy(String(t)); if (P.partial !== was) quiet(); const l = document.getElementById('vxLive'); if (l) l.innerHTML = liveHtml(); } return; }
     if (kind === 'working') { if (P.state === 'listen') { P.state = 'work'; paint(); } return; }
     if (kind === 'cancel') { const a = P.mode === 'answer' ? P : null; close(); if (a && a.onText) a.onText(null); return; }
     if (kind === 'error') { P.asking = false; fail(+arg); return; }
@@ -392,7 +399,7 @@
   function toEn() { const t = said(P.orig); if (!P.en || P.enFrom !== t) { P.en = window.ToEnglish.words(t, lang(), P.ctx); P.enFrom = t; } P.words = P.en; P.view = 'en'; }
   ACT.vxView = el => { if (!P || !P.orig) return; if (el.dataset.v === 'en') toEn(); else { P.words = P.orig; P.view = 'orig'; } P.sel = null; P.edit = false; paint(); };
   ACT.vxAlways = () => { D.settings.vxEn = !D.settings.vxEn; S.save(); if (P && P.orig && D.settings.vxEn && P.view !== 'en') toEn(); P.sel = null; P.edit = false; paint(); };
-  ACT.vxLang = el => { D.settings.voiceLang = el.dataset.v; S.save(); if (P && (P.state === 'listen' || P.state === 'error')) { engineStop(false); P.state = 'listen'; P.partial = ''; P.segs = []; P.after = ''; P.ready = false; paint(); engineStart(); } };
+  ACT.vxLang = el => { D.settings.voiceLang = el.dataset.v; S.save(); if (P && (P.state === 'listen' || P.state === 'error')) { engineStop(false); clearTimeout(P.qT); P.qT = 0; P.state = 'listen'; P.partial = ''; P.segs = []; P.after = ''; P.ready = false; paint(); engineStart(); } };
   ACT.vxCancel = () => { engineStop(false); close(); };
   ACT.vxDone = () => { if (!P) return; engineStop(true); P.state = 'work'; if (P.on) { P.after = 'send'; hold(); } paint(); clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'work') fail(7); }, 8000); };
   // 1.58: Stop shows the words to check; Send puts them in the box straight away (both once the last stretch is in)

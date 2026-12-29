@@ -11,7 +11,7 @@
   const MEAL = { b: 'Breakfast', ms: 'Morning snack', l: 'Lunch', es: 'Evening snack', d: 'Dinner' };
   const day = t => { const d0 = new Date().setHours(0, 0, 0, 0), x = new Date(t).setHours(0, 0, 0, 0); return x === d0 ? 'today' : x === d0 - 86400000 ? 'yesterday' : A.fmtDate(t); };
   const KINDS = {
-    's:': ['🏋', 'Workout', r => `${r.dayName || 'Workout'}`, r => `${A.fmtDate(r.start)} · ${(n => `${n} set${n === 1 ? '' : 's'}`)((r.items || []).reduce((n, it) => n + (it.skipped ? 0 : (it.sets || []).filter(x => x.done).length), 0))}`],
+    's:': ['🏋', 'Workout', r => `${r.dayName || 'Workout'}`, r => `${A.fmtDate(r.start)} · ${window.Cardio178 ? window.Cardio178.did(r) : (n => `${n} set${n === 1 ? '' : 's'}`)((r.items || []).reduce((n, it) => n + (it.skipped ? 0 : (it.sets || []).filter(x => x.done).length), 0))}`],
     'd:': ['🗓', 'Day', r => r.name || 'A day', r => `${(r.items || []).length} exercise${(r.items || []).length === 1 ? '' : 's'}`],
     'f:': ['🍽', 'Food', r => r.name || 'A food', r => `${r.src === 'left' ? 'leftovers' : n0(r.kcal) + ' kcal'}${MEAL[r.meal] ? ' · ' + MEAL[r.meal].toLowerCase() : ''} · ${day(r.t)}`],
     'b:': ['⚖', 'Body weight', r => `${A.fmtW(r.kg)} ${A.unit()}`, r => A.fmtDate(r.t)],

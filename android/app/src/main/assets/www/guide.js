@@ -170,7 +170,20 @@
   const v175 = k => () => codeNow() >= 113 && !!window[k], foodOn = () => !window.Use || window.Use.food();
   // 1.77.0: each line goes with its own part (lifted177.js, records177.js, workin176.js, more177.js, and the seconds of a hold in app.js)
   const v177 = f => () => codeNow() >= 115 && !!f() && (!window.Use || window.Use.gym());
+  // 1.78.0: each line goes with its own part
+  const v178 = f => () => codeNow() >= 116 && !!f(), gymOn = () => !window.Use || window.Use.gym();
   const NEWS = [
+    [116, '1.78.0', [
+      ['🎨', 'Fun mode', 'The same GymDay, livelier: any colour you like, a big moment for a record, a small companion with one quest a day, stickers in your clubs. It stays off until you switch it on.', 'Have a look', go(() => A.go('fun', {})), v178(() => window.Fun178)],
+      ['🏃', 'Runs and rides without sets', 'Running, cycling and other cardio take time, distance and heart rate. Track it with a clock, or tap I’ve already done it: type it in, or have a screenshot of your watch read. It works for strength too.', 'How it works', go(() => helpGo('Running, cycling and other cardio')), v178(() => window.Cardio178 && gymOn())],
+      ['⌚', 'Workouts from your health app', 'GymDay can bring in runs, rides, swims and yoga by itself each time you open it. Switch on Bring in my workouts in Settings, under Workouts.', 'How it works', go(() => helpGo('Runs, rides and yoga by themselves')), v178(() => window.Bring178 && window.Bring178.can() && gymOn())],
+      ['📷', 'Your phone reads labels and weights', 'Point the camera at a packet’s nutrition table, or at the number on a plate or a stack. Your phone reads it itself, without internet, and you check it before it counts.', 'How it works', go(() => helpGo('A label read by your phone')), v178(() => window.Read178 && window.Read178.can())],
+      ['🍽', 'Several photos of one meal', 'Take up to 4 photos before a meal is read. Without internet they wait on the Food tab and are read by themselves once you’re online.', 'How it works', go(() => helpGo('More than one photo of a meal')), v178(() => window.Shots178 && foodOn())],
+      ['🥣', 'Left some? Take a photo', 'It stands under the meal you ate last on the Food tab. The AI compares the plate with the meal’s first photo and takes off what you didn’t eat.', 'How it works', go(() => helpGo('Leftovers')), v178(() => window.Leftover && window.Leftover.recent && foodOn())],
+      ['📝', 'Yesterday in one sentence', 'What you trained and ate, summed up in one line the next morning and at the top of Today. Every line is kept in Day by day.', '', null, v178(() => window.Dayline178)],
+      ['⚡', 'Quicker, and easier on your battery', 'GymDay opens faster and a year of logs no longer slows it down. Your phone sleeps as usual during a workout, and the dark theme is pure black. Settings → Look brings the dark blue back.', '', null, v178(() => true)],
+      ['📱', 'Two columns on a wide screen', 'On a tablet, an unfolded phone or a phone on its side, the exercise you are on is on the left and the others are on the right.', '', null, v178(() => window.Wide178 && !window.GYMDAY_IOS)],
+    ]],
     [115, '1.77.0', [
       ['🐘', 'Tap anything on Lifted so far', 'Each thing opens now: what it weighs, the workout in which you passed it, and the exercises that got you there. Those still to come say how far they are. Your shelf has every thing your workouts have been.', 'See Lifted so far', go(() => { A.setRoot('history'); A.go('lifted'); }), v177(() => window.Lifted177 && window.Lifted171.on())],
       ['🏆', 'Records for every exercise', 'Records lists every exercise you have logged. Tap one for all its milestones: the weights you passed, each with its day, and the ones still to come.', 'See your records', go(() => { A.setRoot('history'); A.go('records'); }), v177(() => window.Records177)],

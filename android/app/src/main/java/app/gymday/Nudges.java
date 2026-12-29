@@ -71,7 +71,7 @@ public class Nudges extends BroadcastReceiver {
 
     /** Opens the app on a screen: "supps" (the supplements page) or "foodtab" (the Food tab). */
     private static PendingIntent go(Context c, String to, int req) {
-        Intent i = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_GO).putExtra("to", to)
+        Intent i = new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", to)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
@@ -89,7 +89,7 @@ public class Nudges extends BroadcastReceiver {
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
-                .setColor(0xFF3D9BFF)
+                .setColor(Tint.of(0xFF3D9BFF))
                 .setAutoCancel(true)
                 .setContentIntent(tap);
         if (pic != null) n.setLargeIcon(pic);          // 1.66

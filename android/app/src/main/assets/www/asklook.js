@@ -298,18 +298,24 @@
   const NAMES = used => { const a = [...used.values()]; return a.slice(0, 6).join(', ') + (a.length > 6 ? ` and ${a.length - 6} more` : ''); };
 
   // ---------------- one lookup ----------------
-  // { text, label, ran } or null (not run)
-  function runOne(spec, now) {
+  // 1.78: the records of one lookup, before they are put into words: { sp, F, r, built } or null (not run)
+  function prep(spec, now) {
     const sp = norm(spec); if (!sp) return null;
     // the filters first: a word that matches nothing it can use means the lookup is not run (never "everything")
     const F = { exOk: sp.exercise ? exMatcher(sp.exercise) : null, mu: sp.muscle ? muscleOf(sp.muscle) : null, dayW: sp.day ? toks(sp.day) : null, fw: sp.food ? toks(sp.food) : null };
     if ((sp.exercise && !F.exOk) || (sp.muscle && !F.mu) || (sp.day && !F.dayW.length) || (sp.food && !F.fw.length)) return null;
-    const r = rangeOf(sp, now), lastY = new Date(r.hi).getFullYear(), isT = TIME_BY.includes(sp.by), words = [], short = [];
-    let built;
+    const r = rangeOf(sp, now); let built;
     if (r.empty) built = { recs: [], used: new Map() };
     else if (sp.from === 'workouts' || sp.from === 'sets') built = sessionRecs(sp, r, F);
     else if (sp.from === 'food') built = foodRecs(sp, r, F);
     else built = sp.from === 'sleep' ? sleepRecs(sp, r) : sp.from === 'weight' ? weightRecs(sp, r) : stepRecs(sp, r);
+    return { sp, F, r, built };
+  }
+  /** The same lookup as numbers, for the answers worked out on the phone (asklog178.js): { r, st: { n, sum, avg, max, min, first, last, list, days } or null, used: [names] } or null (not run). */
+  function pull(spec, now) { const p = prep(spec, now || Date.now()); return p ? { r: p.r, st: stats(p.built.recs), used: [...(p.built.used || new Map()).values()], used8: [...(p.built.used || new Map()).keys()] } : null; }
+  // { text, label, ran } or null (not run)
+  function runOne(spec, now) {
+    const P0 = prep(spec, now); if (!P0) return null; const { sp, F, r, built } = P0, lastY = new Date(r.hi).getFullYear(), isT = TIME_BY.includes(sp.by), words = [], short = [];
     const used = built.used || new Map(), lifts = sp.from === 'workouts' || sp.from === 'sets';
     if (lifts) {
       if (sp.exercise) { const n = used.size; words.push(sp.from === 'workouts' ? `that included ${n ? NAMES(used) : 'an exercise of that name'}` : `of ${n ? NAMES(used) : 'that exercise'}`); short.push(n ? [...used.values()][0] + (n > 1 ? ` +${n - 1}` : '') : 'that exercise'); }
@@ -360,5 +366,5 @@
     return { found: blocks.join('\n').slice(0, MAX_LETTERS), done };
   }
 
-  window.AskLook = { run, runOne, norm, rangeOf, firstDay, muscleOf, exMatcher, FROMS, GETS, OFS, BYS, MEALS };
+  window.AskLook = { pull, run, runOne, norm, rangeOf, firstDay, muscleOf, exMatcher, FROMS, GETS, OFS, BYS, MEALS };
 })();

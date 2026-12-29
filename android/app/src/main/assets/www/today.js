@@ -229,7 +229,7 @@
     if (!(f.right > f.left)) return false;
     return [...document.querySelectorAll('#view .btn')].some(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.left < f.right && r.right > f.left && r.top < f.bottom && r.bottom > f.top; });
   }
-  A.afterRender = name => { if (after0) after0(name); fabPaint(name); if (fab) fab.classList.toggle('away', onButton()); lastY = window.scrollY; };
+  A.afterRender = name => { if (after0) after0(name); fabPaint(name); if (fab) window.Fast.after(() => [onButton(), window.scrollY], ([o, y]) => { fab.classList.toggle('away', o); lastY = y; }); };          // (1.78, 26: without the + nothing is asked: that alone had the whole page laid out)
   // scrolling down: the + steps aside so it never sits on what is being read; scrolling up, or back at the top: it returns
   let lastY = 0, down = false, settleT = 0;
   window.addEventListener('scroll', () => {

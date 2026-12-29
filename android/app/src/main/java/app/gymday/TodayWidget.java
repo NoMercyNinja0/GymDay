@@ -63,7 +63,7 @@ public class TodayWidget extends AppWidgetProvider {
         float fs = Math.min(1.3f, WStyle.fontScale(c)), s = wide < 300 ? (low ? 70 : 78) : wide < 340 ? (low ? 74 : 90) : low ? 78 : 104, room = wide - (s + 24) - 27;
         RemoteViews v = new RemoteViews(c.getPackageName(), WStyle.pick(mode, R.layout.wg_today, R.layout.wg_today_l, R.layout.wg_today_d));
         v.setInt(R.id.t_root, "setBackgroundResource", WeekWidget.back(t.min >= Face.EVENING_FROM || t.min < Face.DAY_STARTS ? "eve" : t.min < Face.MORNING_TO ? "dawn" : "day", mode));
-        v.setOnClickPendingIntent(R.id.t_root, PendingIntent.getActivity(c, 31, new Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        v.setOnClickPendingIntent(R.id.t_root, PendingIntent.getActivity(c, 31, new Intent(c, Home.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         String[] r = Brief.ready(t.d, t.today);
         String said;
         if (r != null) {
@@ -96,6 +96,6 @@ public class TodayWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.t_next, next.isEmpty() ? Look.fit(c, 13.5f, false, line, "Plan your week in GymDay", "Plan your week") : next);
         v.setViewVisibility(R.id.t_nextr, !t.gym || low ? View.GONE : View.VISIBLE);
         if (low) v.setViewPadding(R.id.t_rows, 0, 0, 0, 0);
-        return v;
+        return Tint.dress(c, v, mode, R.id.t_root);
     }
 }

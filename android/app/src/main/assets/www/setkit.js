@@ -53,10 +53,12 @@
     play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
     upload: '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
     download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+    ruler: '<path d="M4 15.5L15.5 4l4.5 4.5L8.5 20zM8 11.5l2 2M11 8.5l2 2M14 5.5l2 2"/>',
     archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
   };
   // one icon, drawn in the colour of the text around it
-  const ic = (name, size) => (P[name] ? `<svg class="ico" width="${size || 20}" height="${size || 20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name]}</svg>` : '');
+  // (1.78: one that is not in this set is taken from the big one, icons166.js: a row had an empty square)
+  const shape = n => P[n] || (window.N166 && window.N166.icons && window.N166.icons[n]) || '', ic = (name, size) => (shape(name) ? `<svg class="ico" width="${size || 20}" height="${size || 20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape(name)}</svg>` : '');
   // the square an icon sits in at the start of a row (tone: '' blue, 'red', 'green')
   const tile = (name, tone) => `<span class="set-ic${tone ? ' ' + tone : ''}">${ic(name)}</span>`;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -67,5 +69,5 @@
   const seg = (bind, cur, opts, label, o) => `<div class="set-pills${o && o.wide ? ' wide' : ''}" role="radiogroup" aria-label="${esc(label || bind)}">${opts.map(([v, t, full]) => `<label><input type="radio" name="seg-${esc(bind)}" data-bind="${esc(bind)}" value="${esc(v)}"${String(cur) === String(v) ? ' checked' : ''}${o && o.off ? ' disabled' : ''}${full ? ` aria-label="${esc(full)}"` : ''}><span>${esc(t)}</span></label>`).join('')}</div>`;
   // what a row is set to, shown at its end
   const val = (text, tone) => (text ? `<span class="set-v${tone ? ' ' + tone : ''}">${esc(text)}</span>` : '');
-  window.SetKit = { ic, tile, seg, val, has: n => !!P[n] };
+  window.SetKit = { ic, tile, seg, val, has: n => !!shape(n) };
 })();

@@ -135,6 +135,18 @@ enum Words {
         return (word(d, "mt", "Good morning", on: day), week.isEmpty ? first : first + "\n" + week)
     }
 
+    /// 1.78 (97): yesterday in one sentence, first in the morning brief, as Android's (Brief.yesterday): "yl" holds it for the day the page wrote it on and the day
+    /// before: {"2026-12-28": ["Yesterday you did …", "… its training only"]}. "" when it is switched off, when nothing was logged, or when the card in GymDay
+    /// has said it this morning ("ySeen").
+    static func yesterday(_ d: [String: Any], on day: Date) -> String {
+        guard J.bool(d, "yOn"), J.str(d, "ySeen") != AppGroup.dayKey(day), let y = Calendar.current.date(byAdding: .day, value: -1, to: day),
+              let a = J.obj(d, "yl")?[AppGroup.dayKey(y)] as? [Any] else { return "" }
+        let more = WLog.sums(y), i = more.0 == 0 && more.1 == 0 ? 0 : 1          // (food added from a widget that day, not counted by the page yet: the training only)
+        guard i < a.count, let t = a[i] as? String else { return "" }
+        let s = t.trimmingCharacters(in: .whitespaces)
+        return s.count > 400 || s.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) ? "" : s
+    }
+
     static func tomorrow(_ d: [String: Any], after day: Date) -> String {
         guard let t = Calendar.current.date(byAdding: .day, value: 1, to: day), let p = plan(d, AppGroup.dayKey(t)) else { return "" }
         let w = J.str(p, "w"), up = J.str(p, "up")

@@ -18,7 +18,7 @@
   function choose(d, rows, ch, n, prev) {
     const busy = !!(window.Plus && window.Plus.busyNow && window.Plus.busyNow()), when = prev ? A.fmtDate(prev.start) : '', all = rows.length;
     const sub = !n ? 'Tick what you’re doing today' : `${n} of ${all} ticked${ch.pre === 'last' && when ? `, as on ${when}` : ''}`;
-    let h = `<div class="top r9-top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${esc(d.name)}</h1><div class="sub">${esc(sub)}</div></div></div>
+    let h = `<div class="top r9-top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${window.Fun178 ? window.Fun178.dot(d, 'sp') : ''}${esc(d.name)}</h1><div class="sub">${esc(sub)}</div></div></div>
       <div class="r9-words" role="group" aria-label="Tick several at once">${word('chooseAll', '', 'Tick all')}${word('chooseNone', '', 'Clear')}${prev ? word('chooseLast', '', 'Last time', { label: 'Tick what you did last time' }) : ''}${window.Plus && window.Plus.chooseChip ? `<button type="button" class="n-link r9-w${busy ? ' on' : ''}" data-act="busyToggle" aria-pressed="${busy}">${ic('bolt', 18, 2)}<span>Busy week</span></button>` : ''}</div>${window.Plus ? window.Plus.chooseNote(d, ch) : ''}
       <div class="card r9-list">`;
     for (const r of rows) {
@@ -37,7 +37,7 @@
   VIEWS.day.html = function (prm) {
     const id = prm.id, d = S.getDay(id), P = window.Pick; if (!d || !d.items.length) return day0Html.call(this, prm);
     const mins = W.aboutMin(d), picking = !!(P && P.on && P.on('day', id)), did = ` data-id="${esc(id)}"`;
-    let h = `<div class="top pg-top r9-top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${esc(d.name)}</h1><div class="sub">${plural(d.items.length, 'exercise')}${mins ? ` · about ${mins}\u00a0min` : ''}</div></div><span class="top-tools"><button type="button" class="n-ib" data-act="pgDayMenu"${did} aria-label="More for this day">${ic('more', 24)}</button></span></div>`;
+    let h = `<div class="top pg-top r9-top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${window.Fun178 ? window.Fun178.dot(d, 'sp') : ''}${esc(d.name)}</h1><div class="sub">${plural(d.items.length, 'exercise')}${mins ? ` · about ${mins}\u00a0min` : ''}</div></div><span class="top-tools"><button type="button" class="n-ib" data-act="pgDayMenu"${did} aria-label="More for this day">${ic('more', 24)}</button></span></div>`;
     if (!picking) h += `<button type="button" class="btn primary n-main pg-go r9-go" data-act="${window.Trainer171 && window.Trainer171.hired() && d.prog === 'me' ? 'trStart' : 'startDay'}"${did}>${ic('play', 20, 1.6)}<span>Start workout</span></button>
       <div class="r9-words r9-two">${word('pickFor', 'plus', 'Add exercises', { data: did })}${d.items.length > 1 && P ? word('pkStart', '', 'Select', { data: ` data-l="day"${did}`, label: 'Select exercises to move, copy or remove together' }) : ''}</div>`;
     else h += P.header('day', id, d.items.length);

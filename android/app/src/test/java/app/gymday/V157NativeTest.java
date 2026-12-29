@@ -37,7 +37,7 @@ public class V157NativeTest {
         Intent days = new Intent(Intent.ACTION_VIEW, Uri.parse("gymday://days/ABCDEFGHJK")).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(c.getPackageName());
         List<ResolveInfo> l = pm.queryIntentActivities(days, 0);
         assertEquals(1, l.size());
-        assertEquals(MainActivity.class.getName(), l.get(0).activityInfo.name);
+        assertEquals(Home.class.getName(), l.get(0).activityInfo.name);
         Intent join = new Intent(Intent.ACTION_VIEW, Uri.parse("gymday://join/ABC123")).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(c.getPackageName());
         assertEquals("invite links still open GymDay", 1, pm.queryIntentActivities(join, 0).size());
         Intent other = new Intent(Intent.ACTION_VIEW, Uri.parse("gymday://elsewhere/ABC123")).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(c.getPackageName());

@@ -20,7 +20,7 @@
     const d = S.getDay(id); if (!d) return '<div class="empty">Day not found</div>';
     const st = S.dayStats(id), mins = W.aboutMin(d), P = window.Pick, picking = !!(P && P.on && P.on('day', id)), did = ` data-id="${esc(id)}"`;
     const facts = [plural(d.items.length, 'exercise'), mins && d.items.length ? `about ${mins}\u00a0min` : '', st.count ? `done\u00a0${st.count}\u00a0${st.count === 1 ? 'time' : 'times'}` : 'not\u00a0done\u00a0yet'].filter(Boolean).join(' · ');
-    let h = `<div class="top pg-top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${nm(d.name)}</h1><div class="sub">${facts}</div></div>${moreBtn('pgDayMenu', 'More for this day', did)}</div>`;
+    let h = `<div class="top pg-top"><button class="back" data-act="back">‹</button><div class="grow"><h1>${window.Fun178 ? window.Fun178.dot(d, 'sp') : ''}${nm(d.name)}</h1><div class="sub">${facts}</div></div>${moreBtn('pgDayMenu', 'More for this day', did)}</div>`;
     if (!d.items.length) return h + `<div class="card n-hero"><h2 class="n-h">Nothing in it yet</h2><div class="n-p">Pick the exercises you do on this day. You can change them at any time.</div><button type="button" class="btn primary n-main" data-act="pickFor"${did}>${ic('plus', 22, 2.2)}<span>Add exercises</span></button></div>`;
     if (!picking) h += `<button type="button" class="btn primary n-main pg-go" data-act="startDay"${did}>${ic('play', 22, 1.6)}<span>Start workout</span></button>
       <div class="n-btns"><button type="button" class="btn grow" data-act="pickFor"${did}>${ic('plus', 20, 2.2)}<span>Add exercises</span></button>${d.items.length > 1 && P ? `<button type="button" class="btn grow" data-act="pkStart" data-l="day"${did} aria-label="Select exercises to move, copy or remove together">${ic('check', 20, 2.2)}<span>Select</span></button>` : ''}</div>`;
@@ -53,7 +53,7 @@
   ACT.pgExMenu = el => {
     const id = el.dataset.id, i = +el.dataset.i, d = S.getDay(id), it = d && d.items[i], ex = it && S.getEx(it.ex); if (!ex) return; const data = ` data-id="${esc(id)}" data-i="${i}"`;
     menu(nm(ex.name), esc(ex.primary.join(', ')), [
-      mrow('planOpen', 'list', 'Sets and reps', esc(K.planLine(it, ex)), { data }),
+      mrow('planOpen', window.Cardio178 && window.Cardio178.is(ex) ? 'timer' : 'list', window.Cardio178 && window.Cardio178.is(ex) ? 'How long' : 'Sets and reps', esc(K.planLine(it, ex)), { data }),
       mrow('pgThen', 'play', 'See how it is done', 'The animation, the steps, your numbers', { data: ` data-to="openEx" data-id="${esc(ex.id)}"` }),
       i > 0 ? mrow('pgMove', 'up', 'Move up', '', { data: data + ' data-by="-1"' }) : '',
       i < d.items.length - 1 ? mrow('pgMove', 'dn', 'Move down', '', { data: data + ' data-by="1"' }) : '',
@@ -157,8 +157,8 @@
   // ---------------- a finished workout: its numbers at the top ----------------
   { const d0 = VIEWS.sessionDetail.html;
     VIEWS.sessionDetail.html = function (p) {
-      const h = d0.call(this, p), s = D.sessions.find(x => x.id === (p && p.id)); if (!s) return h; const st = K.sessStatOf(s), u = A.unit(); if (!st.sets) return h;
-      const v = st.vol ? A.fmtBig(Math.round(st.vol)) : '', cells = [[esc(A.fmtDur(st.ms)), 'Gym time'], [st.sets, st.sets === 1 ? 'Set' : 'Sets'], v ? [`${v}<small> ${u}</small>`, 'Lifted'] : [(s.items || []).filter(i => !i.skipped).length, 'Exercises']];
+      const h = d0.call(this, p), s = D.sessions.find(x => x.id === (p && p.id)); if (!s) return h; const st = K.sessStatOf(s), u = A.unit(), run = window.Cardio178 ? window.Cardio178.cells(s) : null; if (!st.sets && !run) return h;
+      const v = st.vol ? A.fmtBig(Math.round(st.vol)) : '', cells = run || [[esc(A.fmtDur(st.ms)), 'Gym time'], [st.sets, st.sets === 1 ? 'Set' : 'Sets'], v ? [`${v}<small> ${u}</small>`, 'Lifted'] : [(s.items || []).filter(i => !i.skipped).length, 'Exercises']];
       const strip = `<div class="card n-stats pg-sum">${cells.map(([a, b]) => `<div class="n-stat"><span class="n-stn">${a}</span><span class="n-stl">${b}</span></div>`).join('')}</div>`, e = h.indexOf('data-act="editSession"'), i = e >= 0 ? h.indexOf('</div>', e) : -1;
       return i < 0 ? h : h.slice(0, i + 6).replace(/ · gym time [^<]*/, '') + strip + h.slice(i + 6);
     }; }

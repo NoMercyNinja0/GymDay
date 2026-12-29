@@ -9,7 +9,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let vc = WebViewController()
         Router.shared.host = vc
         w.rootViewController = vc
-        w.backgroundColor = UserDefaults.standard.bool(forKey: "light") ? Theme.light : Theme.dark
+        w.backgroundColor = Theme.page(UserDefaults.standard.bool(forKey: "light"))
         w.makeKeyAndVisible()
         window = w
         // opened from a link, a long-press shortcut on the icon, or a widget
@@ -82,7 +82,7 @@ final class Router {
 
     func go(_ to: String) {
         if to.hasPrefix("start:") { start(String(to.dropFirst(6))); return }
-        guard ["weight", "food", "foodtab", "supps", "mealphoto", "recovery"].contains(to) else { return }      // 1.61: recovery (the Recovery widget)
+        guard ["weight", "food", "foodtab", "supps", "mealphoto", "recovery", "waitread"].contains(to) || (!to.isEmpty && Push.place(to) == to) else { return }      // 1.61: recovery (the Recovery widget); 1.78: a meal photo that was read
         host?.handOver("go", to, fn: "onShortcut")
     }
 

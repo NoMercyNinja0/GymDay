@@ -32,13 +32,24 @@ jobs:
       - name: Install the Android 16 (API 36) platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" > /dev/null
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install the JavaScript parser that makes the page smaller
+        run: npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/parser" acorn
+
       - name: Build the app and run its unit tests
         working-directory: android
+        env:
+          GYMDAY_ACORN: ${{ runner.temp }}/parser/node_modules/acorn
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
-      - name: Check the shipped page matches tools/bundle.py
+      - name: Check the shipped page is the one android/tools/bundle.py makes
+        env:
+          GYMDAY_ACORN: ${{ runner.temp }}/parser/node_modules/acorn
         run: |
-          python3 tools/bundle.py android/app/src/main/assets/www /tmp/www-from-python
+          python3 android/tools/bundle.py android/app/src/main/assets/www /tmp/www-from-python --must
           diff -r /tmp/www-from-python android/app/build/www-bundle/www
 
       - name: Keep the test report

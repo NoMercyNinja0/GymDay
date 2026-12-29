@@ -6,8 +6,9 @@ GymDay works fully on the phone without a server. This folder is for accounts, c
 |---|---|
 | `gymday-supabase-setup.sql` | The whole database: tables, row-level security and functions. Run it in a new project's SQL Editor. It is safe to run again, and it brings a server made with an older copy of it up to date. |
 | `functions/gd-meal-photo/index.ts` | The Edge Function for everything the AI does: meals from a photo or from words, labels, barcodes, screenshots, Ask, and Do it for me. |
+| `functions/gd-push/index.ts` | Optional: sends notifications from clubs through Google (Firebase Cloud Messaging) and Apple. |
 | `server.js` | A stand-in for Supabase for the tests only (a real Postgres in memory, through PGlite). |
-| `test_*.js`, `test_fn_*.mjs` | The tests. |
+| `test_*.js`, `test_*.mjs` | The tests. |
 
 ## Set up
 
@@ -28,6 +29,17 @@ Optional secrets:
 | `GD_AI_MODEL`, `GD_ASK_MODEL`, `GD_CHECK_MODEL` | Another model for the quick reads, for Ask, and for the second look at an unsure answer |
 
 Each person has a daily limit (40 AI reads, 30 questions), and all accounts together have one too (1,500 a day). An account in the `gd_ai_free` table has no daily limit.
+
+## Notifications from clubs (optional)
+
+They are switched off until you set them up; the app asks the server once a day whether they are on, so switching them on needs no new version of it.
+
+1. Create the Edge Function `gd-push` with `functions/gd-push/index.ts`. It checks a secret of its own, so it must take calls without a sign-in.
+2. For Android: a Firebase project with your app in it. Its service account key (JSON) goes into the secret `GD_FCM`. The project id, app id, sender id and web API key are not secret: they go into the table `gd_push_cfg` (`android`), and the app gets them from there.
+3. For iPhone: a key for the Apple Push Notification service. Secrets: `GD_APNS_KEY` (the .p8 text), `GD_APNS_KID`, `GD_APNS_TEAM`, `GD_APNS_TOPIC` (your bundle id). Set `ios` to true in `gd_push_cfg`.
+4. Set `is_on` to true in `gd_push_cfg`. For what has to wait (nothing is sent between 10 pm and 7 am where the person is), call the function every minute with the secret of that row in the header `x-gd-secret`, for example with `pg_cron` and `pg_net`.
+
+A notification says who and in which club, never the words of a message.
 
 ## Who can read what
 

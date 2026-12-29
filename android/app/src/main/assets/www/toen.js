@@ -64,7 +64,7 @@ window.ToEnglish = (() => {
 
   // ---------------- the word lists ('' = a little word that only says "I ate" and is left out) ----------------
   const L = (s) => { const m = {}; for (const line of s.trim().split('\n')) { const [en, words] = line.split('='); for (const w of words.trim().split(/\s+/)) m[w] = en.trim() === '-' ? '' : en.trim(); } return m; };
-  const TA = L(`
+  const TA = () => L(`
     1 = ஒன்று ஒண்ணு ஒரு ஓர்
     2 = இரண்டு ரெண்டு இரெண்டு
     3 = மூன்று மூணு
@@ -249,7 +249,7 @@ window.ToEnglish = (() => {
     reps = ரெப்ஸ் தடவை முறை
     set = செட்
     sets = செட்டுகள்`);
-  const HI = L(`
+  const HI = () => L(`
     1 = एक
     2 = दो
     3 = तीन
@@ -422,10 +422,9 @@ window.ToEnglish = (() => {
     machine = मशीन
     reps = रेप्स बार
     set = सेट`);
-  const WL = { 'ta-IN': TA, 'hi-IN': HI };
+  const WL = { 'ta-IN': window.Fast.lazy(TA), 'hi-IN': window.Fast.lazy(HI) };          // 1.78 (23): each made when that language is first heard, not when the app opens
   // each list's words also by their sound, so a spelling the list doesn't have is still found
-  const BYKEY = {};
-  for (const [l, m] of Object.entries(WL)) { const k = BYKEY[l] = new Map(); for (const [w, en] of Object.entries(m)) { const s = key(latin(w, l)); if (s.length >= 3 && !k.has(s)) k.set(s, en); } }
+  const BYKEY = {}; for (const l of Object.keys(WL)) BYKEY[l] = window.Fast.lazy(() => { const k = new Map(); for (const [w, en] of Object.entries(WL[l]())) { const s = key(latin(w, l)); if (s.length >= 3 && !k.has(s)) k.set(s, en); } return k; });
   const UNITS = new Set(['cup', 'glass', 'bowl', 'katori', 'ladle', 'spoon', 'teaspoon', 'plate', 'thali', 'piece', 'scoop', 'slice', 'grams', 'kilo', 'litre', 'ml', 'packet', 'bottle', 'handful']);
   const NOPLURAL = new Set(['katori', 'grams', 'kilo', 'litre', 'ml', 'thali']);
   const plural = u => (NOPLURAL.has(u) ? u : /(s|sh|ch)$/.test(u) ? u + 'es' : u + 's');
@@ -457,7 +456,7 @@ window.ToEnglish = (() => {
     const m = String(raw).normalize('NFC').match(/^(.*?)([,.!?;।]*)$/), w = m[1], comma = /[,;]/.test(m[2]);
     if (!w) return null;
     if (!/[ऀ-ॿ஀-௿]/.test(w)) return { t: w, comma };          // already in English letters or a number
-    const L = WL[l], K = BYKEY[l];
+    const L = WL[l](), K = BYKEY[l]();
     if (L[w] != null) return { t: L[w], comma };
     if (l === 'ta-IN') for (const [end, put] of TA_END) if (w.endsWith(end) && w.length > end.length + 1) { const b = w.slice(0, -end.length) + put; if (L[b] != null && L[b] !== '') return { t: L[b], comma }; }
     const lat = latin(w, l), s = key(lat);

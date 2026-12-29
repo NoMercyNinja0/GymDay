@@ -21,7 +21,11 @@
     platform: function () { return 'ios'; },
     // the workout data and this phone's own sign-in notes
     load: function () { return G.data || ''; },
-    save: function (json) { G.data = json; post('save', [json]); return true; },
+    save: function (json) { G.data = json; G.log = ''; post('save', [json]); return true; },
+    // 1.78: the small file of what changed since (store.js); a line the app could not write is told by window.onLogFail
+    logLoad: function () { return G.log || ''; },
+    logAppend: function (line) { G.log = (G.log || '') + line; post('logAppend', [line]); return true; },
+    logClear: function () { G.log = ''; post('logClear'); return true; },
     metaLoad: function () { return G.meta || ''; },
     metaSave: function (json) { G.meta = json; post('metaSave', [json]); return true; },
     // photos
@@ -39,8 +43,11 @@
     hcOpen: function () { post('hcOpen'); },
     hcWeight: function (key) { post('hcWeight', [String(key)]); },
     hcWeightAsk: function () { post('hcWeightAsk'); },
+    hcBody: function (key) { post('hcBody', [String(key)]); },          // 1.78: the newest height and weight
+    hcBodyAsk: function () { post('hcBodyAsk'); },
     hcSessions: function (key, from, to) { post('hcSessions', [String(key), +from, +to]); },
     hcSessionsAsk: function () { post('hcSessionsAsk'); },
+    hcBringAsk: function () { post('hcBringAsk'); },          // 1.78: workouts with how far, the heart rate and the calories
     hcWrite: function (key, json) { post('hcWrite', [String(key), String(json)]); },
     hcRemove: function (key, ids) { post('hcRemove', [String(key), String(ids)]); },
     hcWriteAsk: function () { post('hcWriteAsk'); },
@@ -62,6 +69,10 @@
     notifOpen: function () { post('openSettings'); },
     notifTest: function () { post('notifTest'); },          // 1.73: "Show me one now" in Settings, Notifications
     stillAt: function (ms) { post('stillAt', [String(ms)]); },
+    tellNow: function (json) { post('tellNow', [json]); },          // 1.78 (118)
+    waitReads: function (json) { post('waitReads', [json]); },
+    pushOn: function (json) { post('pushOn', [json]); },          // 1.78 (18): notifications from clubs; the address goes to window.__push
+    pushOff: function () { post('pushOff'); },
     remindersSet: function (json) { post('remindersSet', [String(json)]); },
     suppRemindSet: function (json) { post('suppRemindSet', [String(json)]); },
     proteinNudgeSet: function (json) { post('proteinNudgeSet', [String(json)]); },
@@ -75,7 +86,11 @@
     widgetLogsDone: function (ids) { G.wlogs = ''; post('widgetLogsDone', [String(ids || '[]')]); },
     // the phone
     themeBars: function (light) { post('themeBars', [!!light]); },
+    blackBars: function (on) { post('blackBars', [!!on]); },
     widgetTheme: function (t) { post('widgetTheme', [String(t)]); },          // 1.60: the widgets follow GymDay's theme
+    funLook: function (j) { post('funLook', [String(j || '')]); },          // 1.78 (81): and the colour chosen in Fun mode
+    // 1.78 (81): the sign on the Home Screen; '' asks which one it is. iOS tells the person itself when it has changed (window.__iconIs hears it too)
+    appIcon: function (id) { if (id && /^(electric|sunset|lava|sand|mint|ocean|grape|mono)$/.test(id)) { G.icon = id; post('appIcon', [id]); } return G.icon || 'electric'; },
     fontScale: function () { return +G.font || 1; },
     voiceOk: function () { return !!G.voice; },
     voiceListen: function (lang, prompt) { post('voiceListen', [String(lang || 'en-IN'), String(prompt || '')]); },
@@ -106,6 +121,8 @@
     importBackup: function () { post('importBackup'); },
     keepAwake: function (on) { post('keepAwake', [!!on]); },
     scanBarcode: function (key) { post('scanBarcode', [String(key || '')]); },
+    canReadText: function () { return true; },          // 1.78 (88, 93): the words on a photo, read by the iPhone itself; the answer comes to window.onText(id, json)
+    readText: function (id, dataUrl) { post('readText', [String(id || ''), String(dataUrl || '')]); },
     hideKeyboard: function () { try { var a = document.activeElement; if (a && a.blur) a.blur(); } catch (e) { } },
     vibrate: function (ms) { post('vibrate', [+ms || 20]); },
     openUrl: function (url) { post('openUrl', [String(url || '')]); }

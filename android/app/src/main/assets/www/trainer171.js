@@ -85,9 +85,11 @@
   const hasOwn = () => D.days.some(d => d.prog !== 'me' && d.items.length) && D.sessions.length >= 3;
 
   // the answers so far: kept on this phone until the plan is made, so nothing is lost if GymDay is closed half way
+  const WEEKS8 = { 2: [1, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 5, 6], 6: [1, 2, 3, 4, 5, 6] };          // 1.78: the days to start from, for the workouts a week asked for in the first questions
+  const week8 = () => { const w = M.setup && M.setup.w && M.setup.w.week; return Array.isArray(w) && w.length >= 2 && w.length <= 6 ? ord(w) : null; };          // (the very days, when they were picked there)
   function Q() {
     if (M.trQ) return M.trQ; const g = P.guess(), t = tr() || {};
-    M.trQ = { mode: t.mode || '', goal: t.goal || '', lvl: t.lvl != null ? String(t.lvl) : '', lvl0: g.lvl == null ? '' : String(g.lvl), week: t.week || g.week || [1, 3, 5], mins: t.mins || g.mins || 45, n: g.n, place: t.place || '', kit: t.kit || [], focus: t.focus || '', care: t.care || [], voice: t.voice || '' }; return M.trQ;
+    M.trQ = { mode: t.mode || '', goal: t.goal || '', lvl: t.lvl != null ? String(t.lvl) : '', lvl0: g.lvl == null ? '' : String(g.lvl), week: t.week || g.week || week8() || WEEKS8[+st().weekGoal] || [1, 3, 5], mins: t.mins || g.mins || 45, n: g.n, place: t.place || '', kit: t.kit || [], focus: t.focus || '', care: t.care || [], voice: t.voice || '' }; return M.trQ;
   }
   const keep = () => S.saveMeta(), steps = () => (hasOwn() ? ['mode'] : []).concat(Q().mode === 'own' ? ['goal', 'lvl', 'when', 'voice'] : ['goal', 'lvl', 'when', 'where', 'more', 'voice']);
   ACT.trBegin = () => { Q(); keep(); A.closeSheet(); A.go('trSetup', { s: steps()[0] }); };
@@ -206,8 +208,8 @@
   ACT.trAgain = () => { const one = draft && draft.change; draft = null; if (one) { A.back(); return; } A.reset('days'); A.go('trSetup', { s: steps()[0] }); };
   ACT.trNew = () => { delete M.trQ; Q(); keep(); A.go('trSetup', { s: steps()[0] }); };
   const dayOf = (name, prog) => D.days.find(d => d.name === name && d.prog === prog);
-  ACT.trUse = () => {
-    if (!draft) return; const now = Date.now(), t = Object.assign({ at: now }, draft.t), same = draft.change && P.where() && P.where().days.map(d => d.name).join() === draft.days.map(d => d.name).join(), old = D.days.filter(d => d.prog === 'me'), ids = [];
+  function usePlan() {          // the days of the plan being looked at, kept and used from now on. True: the first plan
+    const now = Date.now(), t = Object.assign({ at: now }, draft.t), same = draft.change && P.where() && P.where().days.map(d => d.name).join() === draft.days.map(d => d.name).join(), old = D.days.filter(d => d.prog === 'me'), ids = [];
     for (const x of draft.days) {
       const items = x.items.map(it => { const o = { ex: it.ex, sets: it.sets, reps: it.reps, p: it.p, c: it.c, planAt: now }; if (it.rr) o.rr = it.rr; if (it.min) o.min = it.min; return o; });
       let d = old.find(o => o.name === x.name && !ids.includes(o.id)); if (d) d.items = items; else d = Object.assign(S.addDay(x.name, items), { prog: 'me' }); d.mins = x.mins; ids.push(d.id);
@@ -216,10 +218,17 @@
     const mine = ids.map(id => S.getDay(id)).filter(Boolean), rest = D.days.filter(d => !ids.includes(d.id)); D.days.splice(0, D.days.length, ...mine, ...rest);          // the plan's days first
     const had = st().program && st().program.id === 'me' ? st().program : null; st().program = same && had ? Object.assign(had, { dayIds: ids }) : { id: 'me', start: now, at: 0, dayIds: ids };
     if (st().schedule) { t.sched = 1; st().schedule = false; } delete st().nextPick;
-    st().tr = t; st().trainer = true; st().trAsk = 'yes'; st().weekGoal = t.week.length; const first = !had; draft = null; delete M.trQ; keep(); S.save(true);
-    A.reset('days'); window.scrollTo(0, 0); toast(first ? 'Your trainer is ready' : 'Your plan is changed'); if (window.Native && window.Native.changed) window.Native.changed();
+    st().tr = t; st().trainer = true; st().trAsk = 'yes'; st().weekGoal = t.week.length; const first = !had; draft = null; delete M.trQ; keep(); S.save(true); if (window.Native && window.Native.changed) window.Native.changed(); return first;
+  }
+  ACT.trUse = () => {
+    if (!draft) return; const first = usePlan(); A.reset('days'); window.scrollTo(0, 0); toast(first ? 'Your trainer is ready' : 'Your plan is changed');
     const go = after; after = null; if (go) setTimeout(() => { if (A.top().name === 'days' && $('#sheet').classList.contains('hidden')) go('hired'); }, 2600);
   };
+  /** 1.78: the first questions (setup178.js) ask what the trainer needs, so the week is there when they are done. look(answers): the week as it would be, nothing is
+      kept: { t, days, rows: [{ wd, name, n, mins }] }, the next workout first. hire(look): used from now on. */
+  function look(q) { const t = clean(Object.assign({ mode: 'plan', kit: [], care: [], focus: '', voice: 'calm' }, q)), days = P.make(t).days, was = draft; draft = { t, days }; const wd = wdOf(t, days.length); draft = was; return { t, days, rows: days.map((d, i) => ({ wd: wd(i), name: d.name, n: d.items.length, mins: d.mins || P.minsOf(d.items, t) })) }; }
+  function hire(x) { setPlace(x.t); draft = { t: x.t, days: x.days }; usePlan(); }
+  window.Hire178 = { GOAL, LVL, PLACE, KIT, CARE, WD, MINS, ord, look, hire };
   function startOwn(t) {
     st().tr = Object.assign({ at: Date.now() }, t); st().trainer = true; st().trAsk = 'yes'; st().weekGoal = t.week.length; if (st().program && st().program.id === 'me') delete st().program; delete M.trQ; keep(); S.save(true); A.reset('days'); window.scrollTo(0, 0); toast('Your trainer is ready');
     const go = after; after = null; if (go) setTimeout(() => go('hired'), 2600);
@@ -279,7 +288,7 @@
     if (!P.on() || D.active) return ''; const x = today(); if (!x) return ''; const s = strip(x), w = x.w, d = x.day, PLAY = ic('play', 22, 1.6);
     if (!w || !d) return into(base(), s).replace(/<button type="button" class="n-link" data-act="nextPickOpen"[^>]*>Change day<\/button>/, m => (x.state === 'go' && d ? link('trToday', 'Change today', { data: ` data-id="${esc(d.id)}"` }) : m));
     const mins = W.aboutMin(d) || d.mins || P.minsOf(d.items, tr()), n = `${plural(d.items.length, 'exercise')} · ${mins}\u00a0min`, id = ` data-id="${esc(d.id)}"`, g = groupsOf(d.items), F = figs(d.items, `Trains ${listOf(g).toLowerCase()}`), when = x.wk.next ? x.wk.next.name : '';
-    if (x.state === 'done') return into(W.hero(`<span class="n-ok">${ic('check', 16, 2.6)}</span>Done today`, esc(x.did.dayName || 'Workout'), [`${esc(A.fmtDur(S.gymMs ? S.gymMs(x.did) : x.did.end - x.did.start))} · ${plural(W.workSets(x.did), 'set')}`, `Next: ${esc(d.name)}${when ? `, ${when}` : ''}`], figs((x.did.items || []).filter(i => !i.skipped), 'The muscles you trained today'), '', link('openSession', 'See the workout', { data: ` data-id="${esc(x.did.id)}"` }) + link('trOpen', 'My plan'), 'n-did'), s);
+    if (x.state === 'done') return into(W.hero(`<span class="n-ok">${ic('check', 16, 2.6)}</span>Done today`, esc(x.did.dayName || 'Workout'), [`${esc(A.fmtDur(S.gymMs ? S.gymMs(x.did) : x.did.end - x.did.start))} · ${window.Cardio178 ? window.Cardio178.did(x.did, S.work) : plural(W.workSets(x.did), 'set')}`, `Next: ${esc(d.name)}${when ? `, ${when}` : ''}`], figs((x.did.items || []).filter(i => !i.skipped), 'The muscles you trained today'), '', link('openSession', 'See the workout', { data: ` data-id="${esc(x.did.id)}"` }) + link('trOpen', 'My plan'), 'n-did'), s);
     if (x.state === 'first') return into(W.hero(first(), esc(d.name), [cap(when), n], F, `<button type="button" class="btn primary n-main" data-act="trStart"${id}>${PLAY}<span>Start today</span></button>`, link('trToday', 'Change today', { data: id }) + link('openDay', 'See the exercises', { data: id })), s);
     if (x.state === 'rest') return into(W.hero('Rest day', `Next: ${esc(d.name)}`, [when ? cap(when) : '', n], F, '', link('trStart', 'Train anyway', { data: id }) + link('trOpen', 'My plan'), 'n-did'), s);
     return into(W.hero(w.at === 0 && !x.wk.n && w.week === 1 ? first() : `Week ${w.week} · workout ${x.wk.n + 1} of ${Math.max(x.wk.of, x.wk.n + 1)}`, esc(d.name), [n, S.dayStats(d.id).count ? `Last done ${esc(A.fmtDate(S.dayStats(d.id).last))}` : ''], F, `<button type="button" class="btn primary n-main" data-act="trStart"${id} aria-label="Start workout: ${esc(d.name)}">${PLAY}<span>Start workout</span></button>`, link('trToday', 'Change today', { data: id }) + link('openDay', 'See the exercises', { data: id })), s);

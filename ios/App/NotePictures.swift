@@ -107,9 +107,10 @@ enum NotePictures {
 
     /// key: what is on the picture (the same key gives the same picture).
     static func attach<V: View>(_ key: String, _ view: V) -> UNNotificationAttachment? {
-        let fm = FileManager.default
+        let fm = FileManager.default, look = AppGroup.defaults.string(forKey: Tint.key) ?? ""
+        Tint.load(look)
         var h: UInt64 = 0xcbf29ce484222325          // FNV-1a: the same name each time the app runs
-        for b in key.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        for b in (Tint.on ? key + "|" + look : key).utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
         let kept = folder.appendingPathComponent(String(h, radix: 16) + ".jpg")
         if !fm.fileExists(atPath: kept.path) {
             tidy()

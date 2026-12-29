@@ -154,7 +154,7 @@
   { const a0 = A.afterRender; A.afterRender = name => { if (a0) a0(name); if (on()) after(); }; }
   const again = () => { if (on() && !fixing && document.querySelector('.g8-card')) { fix = null; A.rerender(); } };
   let rsT = 0; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(again, 180); });
-  try { if (document.fonts) { if (document.fonts.ready) document.fonts.ready.then(() => { K.newFont(); again(); }); if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { K.newFont(); again(); }); } } catch (e) { /* no font events: the first measure stays */ }
+  window.Fast.fonts(() => { K.newFont(); again(); });
 
   window.Graph168 = { on, body, measure, exercise, state: () => ({ back: Object.assign({}, back), fix }), reset: () => { for (const k in back) delete back[k]; fix = null; } };
 })();

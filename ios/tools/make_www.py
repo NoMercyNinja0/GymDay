@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
-"""Makes the iPhone app's copy of the page (www/) from the Android build's joined copy (app/build/www-bundle/www, made by the
-bundleWww Gradle task or tools/bundle.py), with the words that are about Android changed to their iPhone versions: Apple Health
-for Health Connect, Control Center for Quick Settings, Face ID for the fingerprint, the Lock Screen for Android 16's capsule.
-Only whole phrases of the page's text are changed, never the code. Each change must be found, so a reworded Android text is
-noticed here rather than slipping through. 1.59.1: the exercise pictures and clips (the Android build's media pack, 1115
-files) go in too, into www/media, where the page looks for them. Run:
-    python3 tools/make_www.py [path to the Android www bundle] [path to the Android media folder (…/assets/www/media)]"""
-import os, re, shutil, sys
+"""Makes the iPhone app's page (www/) from the page's own files, the ones the Android app is built from (…/app/src/main/assets/www), with the
+words that are about Android changed to their iPhone versions: Apple Health for Health Connect, Control Center for Quick Settings,
+Face ID for the fingerprint, the Lock Screen for Android 16's capsule. Only whole phrases of the page's text are changed, never the
+code. Each change must be found, so a reworded Android text is noticed here rather than slipping through. 1.59.1: the exercise pictures
+and clips (the Android build's media pack, 1115 files) go in too, into www/media, where the page looks for them.
+1.78: the words are changed in the page's own files, and only then are these joined and made smaller, by the same tool as Android's
+(tools/bundle.py of the Android project; it needs Node with the package acorn). lines.txt beside www/ says which line of gymday.js is which. Run:
+    python3 tools/make_www.py [path to the page's files] [path to the Android media folder (…/assets/www/media)]"""
+import os, re, shutil, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, '..', 'android', 'app', 'build', 'www-bundle', 'www')
-MEDIA = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, '..', 'android', 'media', 'src', 'main', 'assets', 'www', 'media')
+ANDROID = os.path.join(ROOT, '..', 'android')
+SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ANDROID, 'app', 'src', 'main', 'assets', 'www')
+MEDIA = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ANDROID, 'media', 'src', 'main', 'assets', 'www', 'media')
 DST = os.path.join(ROOT, 'www')
+sys.path.insert(0, os.path.join(ANDROID, 'tools'))
+import bundle
 
 # (Android words, iPhone words, how many times at least)
 WORDS = [
     # 1.70: Apple's guideline 2.3.10: no other mobile platform is named anywhere in the iPhone app. Longer phrases first
+    # 1.78: the workouts that come in by themselves
+    ('it looks in Health Connect (on an iPhone: Apple Health) for the workouts', 'it looks in Apple Health for the workouts', 1),
+    ('open your watch’s app (Samsung Health, Fitbit, Garmin Connect, Strava and others) and allow it to share workouts with Health Connect or Apple Health.',
+     'open your watch’s app (Fitbit, Garmin Connect, Strava and others) and allow it to share workouts with Apple Health.', 1),
     ('some of which may come from Health Connect or Apple Health', 'some of which may come from Apple Health', 1),
     ('Some of it may come from Health Connect or Apple Health.', 'Some of it may come from Apple Health.', 1),
     ('Health Connect or Apple Health', 'Apple Health', 0),
@@ -54,7 +62,7 @@ WORDS = [
      'These terms are between you and us only, not Apple. Apple is not responsible for GymDay or what is in it, does not have to support or maintain it, and is not the one', 1),
     # 1.47.1: the iPhone's screen reader is VoiceOver
     ('and TalkBack reads every box by its own name.', 'and VoiceOver reads every box by its own name.', 1),
-    ('Text size and TalkBack (1.21)', 'Text size and VoiceOver (1.21)', 1),
+    ('Text size and TalkBack', 'Text size and VoiceOver', 4),          # (1.78: also where Help puts its new entries after this one)
     ('Every screen also works with TalkBack, the phone’s screen reader', 'Every screen also works with VoiceOver, the iPhone’s screen reader', 1),
     # 1.46.1: the camera on Android; the iPhone's own camera answer, and what 1.46.1 changes there (a photo picker closed without a photo)
     ('On Android, the first time you take a photo GymDay asks to use the camera: tap Allow. If you tap Don’t allow, your gallery opens instead, so you can still pick a photo. To allow the camera later: the phone’s Settings → Apps → GymDay → Permissions → Camera. On iPhone: Settings → GymDay → Camera.',
@@ -94,6 +102,10 @@ WORDS = [
     ('The meal reminder and the evening protein reminder have the same button, and a supplement reminder has Taken.',
      'The meal reminder and the evening protein reminder have the same button, and a supplement reminder has Taken: press and hold the reminder to see them.', 1),
     ('Each one has its own picture, and buttons for the next step', 'Each one has its own picture, and buttons for the next step when you press and hold it', 1),
+    # 1.78: Help on photos without signal and Fun mode's colours
+    ('If GymDay is closed, an Android phone tells you when you’re online again, and a tap has the photo read; an iPhone reminds you after an hour.',
+     'If GymDay is closed, your iPhone reminds you after an hour.', 1),
+    (' On Android 12 or newer, Like my phone takes the colour of your wallpaper.', '', 1),
     # 1.73: an iPhone asks once only; after that it is a switch in its Settings
     ('Your phone won’t let GymDay remind you yet, so a day can slip by without a word. Tap the button once more and choose <b>Allow</b>.',
      'Your iPhone won’t let GymDay remind you yet, so a day can slip by without a word. Tap the button once more and switch on <b>Allow Notifications</b>.', 1),
@@ -106,19 +118,22 @@ ALLOWED = ('Capsule not showing? On a OnePlus', 'Ready for Android 16')
 
 
 def main():
-    if not os.path.isfile(os.path.join(SRC, 'gymday.js')):
-        sys.exit('No joined page at ' + SRC + ': build the Android app (or run tools/bundle.py) first')
-    if os.path.isdir(DST):
-        shutil.rmtree(DST)
-    shutil.copytree(SRC, DST)
-    p = os.path.join(DST, 'gymday.js')
-    s = open(p, encoding='utf-8').read()
+    if os.path.isfile(os.path.join(SRC, 'gymday.js')) or not os.path.isfile(os.path.join(SRC, 'app.js')):
+        sys.exit('Not the page\'s own files at ' + SRC + ': give …/app/src/main/assets/www (this changes the words first and joins the files itself)')
+    tmp = tempfile.TemporaryDirectory(); W = os.path.join(tmp.name, 'www'); shutil.copytree(SRC, W)
+    names = bundle.TAG.findall(open(os.path.join(W, 'index.html'), encoding='utf-8').read())
+    page = {n: open(os.path.join(W, n), encoding='utf-8', newline='').read() for n in names}
     for old, new, at_least in WORDS:
-        n = s.count(old)
+        n = sum(t.count(old) for t in page.values())
         if n < at_least:
             sys.exit(f'Expected "{old}" at least {at_least}× in the page, found {n}: the Android words changed, so update tools/make_www.py')
-        s = s.replace(old, new)
-    open(p, 'w', encoding='utf-8').write(s)
+        if n:
+            page = {k: t.replace(old, new) for k, t in page.items()}
+    for n, t in page.items():
+        open(os.path.join(W, n), 'w', encoding='utf-8', newline='').write(t)
+    s = '\n'.join(page.values())
+    _, _, where = bundle.make(W, DST, must=True)
+    open(os.path.join(ROOT, 'lines.txt'), 'w', encoding='utf-8').write('\n'.join(where) + '\n')
     # a few touches for Safari's engine: no grey flash on a tap, no callout on a long press, no text selection on buttons
     h = os.path.join(DST, 'index.html')
     html = open(h, encoding='utf-8').read()
@@ -130,20 +145,19 @@ def main():
     html = html.replace('</head>', css + '</head>', 1)
     if 'viewport-fit' not in html:
         html = html.replace('name="viewport" content="', 'name="viewport" content="viewport-fit=cover, ', 1)
-    if '127.0.0.1' in html:          # the tests' copy of the page (bundle157.py) lets it reach the stand-in server; the app's own page (app/build/www-bundle/www) doesn't
-        sys.exit('This is the tests\' copy of the page: run gradle\'s bundleWww and give app/build/www-bundle/www')
+    if '127.0.0.1' in html:          # the tests' copy of the page lets it reach the stand-in server; the app's own page doesn't
+        sys.exit('This is the tests\' copy of the page')
     open(h, 'w', encoding='utf-8').write(html)
     left = [w for w in ('Health Connect', 'Quick Settings', 'pull-down shade') if w in s]
     # 1.70: any other visible line that names Android or Google stops the build here (Apple turns such an app down). A line counts when
     # the word stands in a text of its own words; the code's own names (S.isAndroid, window.Android) are not texts
-    ok = re.compile(r"Google Sheets|Sleep as Android|An Android phone|'Android ' \+|, Android \$|\? 'Android' :|/Android \(")
+    # 1.78: looked for in the finished file, which has no comments any more
+    ok = re.compile(r"Google Sheets|Sleep as Android|An Android phone|'Android ' ?\+|, ?Android \$|\? ?'Android' ?:|/Android \(")
     seen = []
-    for line in re.sub(r"^[ \t]*/\*.*?\*/", "", s, flags=re.S | re.M).split('\n'):          # without the notes at the top of each part
-        if line.lstrip().startswith(('//', '*', '/*')):
-            continue
-        for m in re.finditer(r"(?<![\w.$])(?:Android|Google|TalkBack|Play Store)\b(?!\.| &&|\)|\?|;| \|\|)", line):
+    for line in open(os.path.join(DST, 'gymday.js'), encoding='utf-8').read().split('\n'):
+        for m in re.finditer(r"(?<![\w.$])(?:Android|Google|TalkBack|Play Store)\b(?!\.| ?&&|\)|\?|;| ?\|\|)", line):
             near = line[max(0, m.start() - 70):m.end() + 70]
-            if re.search(r"[a-z]{2,} [a-z]{2,}", near) and not ok.search(line[max(0, m.start() - 30):m.end() + 30]) and not re.search(r"\s//\s[^'\"`]*$", line[max(0, m.start() - 300):m.start()]):
+            if re.search(r"[a-z]{2,} [a-z]{2,}", near) and not ok.search(line[max(0, m.start() - 30):m.end() + 30]):
                 seen.append(near.strip())
     seen = [x for x in seen if not any(k in x for k in ALLOWED)]
     # 1.59.1: the exercise pictures and clips (media/s, v, f, p), where the page looks for them

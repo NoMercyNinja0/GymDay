@@ -121,7 +121,7 @@ public class MealCheck extends BroadcastReceiver {
         JSONObject u = t.usual(meal);
         if (u != null) b.addAction(Notes.action(c, "Add " + u.optString("s", u.optString("n")), Nudges.adds(c, u, meal, req, id)));
         else b.addAction(Notes.action(c, "Add food", open));
-        Intent pic = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP).setAction(MainActivity.ACTION_GO).putExtra("to", "mealphoto");
+        Intent pic = new Intent(c, Home.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP).setAction(MainActivity.ACTION_GO).putExtra("to", "mealphoto");
         b.addAction(Notes.action(c, "Meal photo", PendingIntent.getActivity(c, 78, pic, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)));
     }
 
@@ -171,12 +171,12 @@ public class MealCheck extends BroadcastReceiver {
         NotificationChannel ch = new NotificationChannel(CH, r3 ? "Afternoon" : "Meal reminder", NotificationManager.IMPORTANCE_DEFAULT);
         ch.setDescription(r3 ? "In the afternoon, when nothing was logged: what to add or do next" : "One notification on a day with no food logged by the time you chose");
         nm.createNotificationChannel(ch);
-        Intent go = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent go = new Intent(c, Home.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (!to.isEmpty()) go.setAction(MainActivity.ACTION_GO).putExtra("to", to);
         PendingIntent open = PendingIntent.getActivity(c, REQ_OPEN, go, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(c, CH)
                 .setSmallIcon(R.drawable.ic_stat_gym)
-                .setColor(0xFF3D9BFF)
+                .setColor(Tint.of(0xFF3D9BFF))
                 .setContentTitle(l[0])
                 .setContentText(l[1].replace("\n", " "))
                 .setStyle(new Notification.BigTextStyle().bigText(l[1]))
@@ -187,7 +187,7 @@ public class MealCheck extends BroadcastReceiver {
         Face.Day t = new Face.Day(c, now);
         if (r3 && t.kt > 0 && t.kcal > 0 && foodFirst(d)) b.setLargeIcon(Notes.ring(c, (float) Math.min(1, t.kcal / t.kt), Look.kcal(t.kcal, t.kt), Brief.n0(t.kcal)));
         if (!day.isEmpty()) {          // 1.73: the workout: Start begins it
-            Intent start = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", day).putExtra("tok", MainActivity.widgetToken(c))
+            Intent start = new Intent(c, Home.class).setAction(MainActivity.ACTION_START).putExtra("day", day).putExtra("tok", MainActivity.widgetToken(c))
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             b.addAction(Notes.action(c, "Start", PendingIntent.getActivity(c, 84, start, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)));
         }

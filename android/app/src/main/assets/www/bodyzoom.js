@@ -4,6 +4,9 @@
      · zoomed in, a tap picks the part under the finger; a tap just off a part (on the skin or a line) picks the nearest one;
      · two fingers pinch to zoom in or out, one finger drags the zoomed body, and "Whole body" zooms back out.
    A zoom stays when the page is drawn again (picking a part redraws the list under it), until another page opens.
+   1.78 (idea 20, a tester's picture of 28 Dec): pinching back out after a tap-zoom left the figure bigger than its box, lying over the
+   cards. A pinch now never goes past the whole body, near it the figure snaps back to exactly the whole one (its hint and bar with
+   it), it cannot be dragged out of its box, and while a finger is on it nothing is drawn outside the box.
    The small maps (an exercise's page, a workout's page) get a ⤢ button that opens the same map full screen. */
 (function () {
   const A = window.App, F = window.BodyFig; if (!A || !F) return;
@@ -57,11 +60,53 @@
     if (bar) bar.innerHTML = on ? `<span class="bz-name">${A.esc(name || 'Zoomed in')}</span><button class="bz-out" data-act="bzOut" aria-label="Whole body: zoom out">Whole body</button>` : '';
     if (!on && bar) bar.remove();
   }
+  // one movement at a time for a figure: a new one, or a finger, first puts the running one at its end
+  const running = new WeakMap();
+  const settle = svg => { const a = running.get(svg); if (!a) return; running.delete(svg); set(svg, a.to); if (a.done) a.done(); };
   function animate(svg, to, done) {
+    settle(svg);
     const from = get(svg); if (reduce()) { set(svg, to); if (done) done(); return; }
-    const t0 = performance.now(), T = 220, ease = t => 1 - Math.pow(1 - t, 3);
-    const step = now => { const t = Math.max(0, Math.min(1, (now - t0) / T)), k = ease(t); set(svg, from.map((v, i) => v + (to[i] - v) * k)); if (t < 1) requestAnimationFrame(step); else if (done) done(); };
+    const t0 = performance.now(), T = 220, ease = t => 1 - Math.pow(1 - t, 3), me = { to, done };
+    running.set(svg, me);
+    const step = now => {
+      if (running.get(svg) !== me) return;
+      const t = Math.max(0, Math.min(1, (now - t0) / T)), k = ease(t); if (t >= 1) { settle(svg); return; }
+      set(svg, from.map((v, i) => v + (to[i] - v) * k)); requestAnimationFrame(step);
+    };
     requestAnimationFrame(step);
+  }
+  // what a box of this shape shows of the figure's plane: the whole body, or the view box widened to the box's own shape
+  function shown(svg, vb) {
+    const r = svg.getBoundingClientRect(); if (!r.width || !r.height) return vb;
+    const ar = r.width / r.height; let [x, y, w, h] = vb;
+    if (w / h < ar) { x -= (h * ar - w) / 2; w = h * ar; } else { y -= (w / ar - h) / 2; h = w / ar; }
+    return [x, y, w, h];
+  }
+  // never past the whole body, and never dragged out of its box: zoomed in, the middle of what is shown stays on the body (closer to
+  // the body's own middle the more of it is shown); as wide or as high as the body, it stands in the middle
+  function inBox(svg, vb) {
+    const F0 = shown(svg, FULL), w = Math.min(F0[2], Math.max(FULL[2] / 7, vb[2])), h = w * F0[3] / F0[2];
+    const mid = (from, len, size, c) => {
+      if (size >= len) return from + len / 2;
+      const slack = size / 2 * Math.min(1, 1.6 * (1 - size / len)), lo = from + size / 2 - slack; return Math.max(lo, Math.min(2 * from + len - lo, c));
+    };
+    return [mid(FULL[0], FULL[2], w, vb[0] + vb[2] / 2) - w / 2, mid(FULL[1], FULL[3], h, vb[1] + vb[3] / 2) - h / 2, w, h];
+  }
+  const isWhole = (svg, vb) => vb[2] >= shown(svg, FULL)[2] * 0.9;          // nine tenths of it is the whole body
+  // the area in the middle of what is shown, for the name in the bar after a pinch or a drag
+  function areaName(svg) {
+    const [x, y, w, h] = get(svg), cx = x + w / 2, cy = y + h / 2, v = isBack(svg) ? 'b' : 'f', sx = svg.dataset.sex === 'f' ? 'f' : 'm'; let best = null;
+    for (const a of AREA[v]) for (const id of a[2].split(' ')) {
+      const b = boxOf(sx, v, id); if (!b || cy < b[1] || cy > b[3]) continue;
+      if ((cx >= b[0] && cx <= b[2]) || (200 - cx >= b[0] && 200 - cx <= b[2])) { const s = (b[2] - b[0]) * (b[3] - b[1]); if (!best || s < best[1]) best = [a[0], s]; }
+    }
+    return best ? best[0] : 'Zoomed in';
+  }
+  // the line under the figure says what a tap does now
+  function hint(bz) {
+    const tip = bz.closest('.bodies, .sore-big, .bp-wrap'), line = tip && tip.parentNode && tip.parentNode.querySelector('.bf-tip'); if (!line || line.classList.contains('on')) return;
+    if (line.dataset.h0 == null) line.dataset.h0 = line.textContent;
+    line.textContent = bz.classList.contains('zoomed') ? 'Now tap the exact part' : line.dataset.h0;
   }
   const keep = (bz, svg, name) => { const k = bz.dataset.bzk; if (k) kept[k] = { vb: get(svg), name }; keptView = (A.top() || {}).name || ''; };
   const drop = bz => { const k = bz.dataset.bzk; if (k) delete kept[k]; };
@@ -71,11 +116,13 @@
     const p = at(svg, x, y); if (!p) return;
     const a = (part && areaOf(svg, part, p[0])) || ['Zoomed in', p[0] - 24, p[1] - 38, p[0] + 24, p[1] + 38];
     const to = fit(svg, a[1], a[2], a[3], a[4]);
-    zoomed(bz, true, a[0]); animate(svg, to, () => keep(bz, svg, a[0]));
-    const tip = bz.closest('.bodies, .sore-big, .bp-wrap'), line = tip && tip.parentNode && tip.parentNode.querySelector('.bf-tip');
-    if (line && !line.classList.contains('on')) line.textContent = 'Now tap the exact part';
+    zoomed(bz, true, a[0]); animate(svg, to, () => keep(bz, svg, a[0])); hint(bz);
   }
-  function out(bz) { const svg = bz.querySelector('svg.bodyfig'); if (!svg) return; drop(bz); zoomed(bz, false); animate(svg, FULL); }
+  // back to the whole body; the box stays shut until the figure is inside it again
+  function out(bz) {
+    const svg = bz.querySelector('svg.bodyfig'); if (!svg) return;
+    settle(svg); drop(bz); zoomed(bz, false); bz.classList.add('live'); animate(svg, FULL, () => { if (!g || g.bz !== bz) bz.classList.remove('live'); }); hint(bz);
+  }
   ACT.bzOut = el => { const bz = el.closest('.bz'); if (bz) out(bz); };
   // a tap just off a part: the nearest part within about 12 px of the finger
   function nearest(x, y) {
@@ -105,33 +152,45 @@
   document.addEventListener('pointerdown', e => {
     const bz = e.target && e.target.closest ? e.target.closest('.bz') : null; if (!bz || e.target.closest('.bz-bar')) return;
     const svg = bz.querySelector('svg.bodyfig'); if (!svg || !svg.contains(e.target)) return;
+    if (e.isPrimary && P.size) lift();                          // a first finger: whatever was still held was lost (a call, a dialog)
+    if (g && g.bz !== bz) return;                               // a finger on the other figure while this one is held
     P.set(e.pointerId, [e.clientX, e.clientY]);
-    if (!g || g.bz !== bz) g = { bz, svg, moved: false };
-    const pts = [...P.values()]; g.vb0 = get(svg); g.p0 = pts.map(p => p.slice()); g.n = pts.length;
-    if (g.n === 2) g.d0 = dist(pts[0], pts[1]);
+    settle(svg); if (!g) g = { bz, svg, moved: false }; bz.classList.add('live');
+    begin();
   }, { passive: true });
+  function begin() {
+    const pts = [...P.values()]; g.vb0 = shown(g.svg, get(g.svg)); g.p0 = pts.map(p => p.slice()); g.n = pts.length; g.d0 = pts.length >= 2 ? Math.max(24, dist(pts[0], pts[1])) : 0;
+  }
+  // the last finger is up: near the whole body it becomes exactly the whole body, else the zoom is kept
+  function lift() {
+    const { bz, svg, moved } = g || {}; P.clear(); g = null; if (!bz) return;
+    if (moved && svg.isConnected && svg.getClientRects().length) {
+      if (isWhole(svg, shown(svg, get(svg)))) { out(bz); return; }
+      const name = areaName(svg); zoomed(bz, true, name); keep(bz, svg, name); hint(bz);
+    }
+    if (!running.has(svg)) bz.classList.remove('live');
+  }
   document.addEventListener('pointermove', e => {
     if (!g || !P.has(e.pointerId)) return;
+    if (!g.svg.isConnected || !g.svg.getClientRects().length) { lift(); return; }          // the page was drawn again, or the other side was chosen, under the finger
     P.set(e.pointerId, [e.clientX, e.clientY]); const pts = [...P.values()], svg = g.svg, r = svg.getBoundingClientRect(), vb0 = g.vb0;
     const upx = vb0[2] / Math.max(1, r.width);          // figure units in one pixel
     if (pts.length >= 2 && g.d0) {
       const d = dist(pts[0], pts[1]); if (Math.abs(d - g.d0) < 6 && !g.moved) return;
-      g.moved = true; const s = Math.max(0.4, d / g.d0);
-      let w = Math.min(FULL[2] * 1.6, Math.max(FULL[2] / 7, vb0[2] / s)); const h = w * vb0[3] / vb0[2];
-      const mx = (g.p0[0][0] + g.p0[1][0]) / 2 - r.left, my = (g.p0[0][1] + g.p0[1][1]) / 2 - r.top;     // keep the point between the fingers where it was
-      const fx = vb0[0] + mx * upx, fy = vb0[1] + my * upx;
-      const vb = [fx - (mx / r.width) * w, fy - (my / r.height) * h, w, h];
-      set(svg, vb);
-      const z = w < FULL[2] * 0.95; if (z !== g.bz.classList.contains('zoomed')) zoomed(g.bz, z, 'Zoomed in');
+      g.moved = true; const s = Math.max(0.2, d / g.d0), w = Math.min(shown(svg, FULL)[2], vb0[2] / s), h = w * vb0[3] / vb0[2];
+      // the point that was between the fingers stays between them, also when both fingers move along
+      const mx0 = (g.p0[0][0] + g.p0[1][0]) / 2 - r.left, my0 = (g.p0[0][1] + g.p0[1][1]) / 2 - r.top, mx = (pts[0][0] + pts[1][0]) / 2 - r.left, my = (pts[0][1] + pts[1][1]) / 2 - r.top;
+      set(svg, inBox(svg, [vb0[0] + mx0 * upx - (mx / r.width) * w, vb0[1] + my0 * upx - (my / r.height) * h, w, h]));
+      const z = !isWhole(svg, get(svg)); if (z !== g.bz.classList.contains('zoomed')) { zoomed(g.bz, z, 'Zoomed in'); hint(g.bz); }
     } else if (pts.length === 1 && g.bz.classList.contains('zoomed')) {
       const dx = pts[0][0] - g.p0[0][0], dy = pts[0][1] - g.p0[0][1]; if (!g.moved && Math.hypot(dx, dy) < 7) return;
-      g.moved = true; set(svg, [vb0[0] - dx * upx, vb0[1] - dy * upx, vb0[2], vb0[3]]);
+      g.moved = true; set(svg, inBox(svg, [vb0[0] - dx * upx, vb0[1] - dy * upx, vb0[2], vb0[3]]));
     }
   }, { passive: true });
   const up = e => {
     if (!g || !P.has(e.pointerId)) return; P.delete(e.pointerId);
-    if (g.moved) { swallow = e.type === 'pointerup'; setTimeout(() => { swallow = false; }, 350); if (g.bz.classList.contains('zoomed')) keep(g.bz, g.svg, (kept[g.bz.dataset.bzk] || {}).name || 'Zoomed in'); else drop(g.bz); }
-    if (!P.size) g = null; else { const pts = [...P.values()]; g.vb0 = get(g.svg); g.p0 = pts.map(p => p.slice()); g.n = pts.length; g.d0 = 0; }
+    if (g.moved) { swallow = e.type === 'pointerup'; setTimeout(() => { swallow = false; }, 350); }
+    if (!P.size) lift(); else begin();
   };
   document.addEventListener('pointerup', up, { passive: true });
   document.addEventListener('pointercancel', up, { passive: true });
@@ -139,8 +198,10 @@
   function restore() {
     const v = (A.top() || {}).name || '';
     if (v !== keptView) { for (const k of Object.keys(kept)) delete kept[k]; keptView = v; }
-    $$('.bz[data-bzk]').forEach(bz => { const k = kept[bz.dataset.bzk], svg = bz.querySelector('svg.bodyfig'); if (!k || !svg) return; set(svg, k.vb); zoomed(bz, true, k.name); });
+    $$('.bz[data-bzk]').forEach(bz => { const k = kept[bz.dataset.bzk], svg = bz.querySelector('svg.bodyfig'); if (!k || !svg) return; set(svg, k.vb); zoomed(bz, true, k.name); hint(bz); });
   }
+  // Front and Back are two figures with one hint line: it follows the one that is shown
+  { const side0 = ACT.bfSide; if (side0) ACT.bfSide = (el, e) => { const r = side0(el, e), w = el.closest('.bodies'), bz = w && w.querySelector(`.bz.bf-${w.dataset.side === 'b' ? 'b' : 'f'}`); if (bz) hint(bz); return r; }; }
   { const after0 = A.afterRender; A.afterRender = name => { if (after0) after0(name); restore(); }; }
   // the soreness sheet and the full-screen map are drawn in a sheet: they keep their zoom by the same box
   window.BodyZoom = { restore, out, zoomAt, forget: pre => { for (const k of Object.keys(kept)) if (k.startsWith(pre)) delete kept[k]; } };

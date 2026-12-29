@@ -1,0 +1,32 @@
+/* GymDay 1.78 · small controls a finger could miss, found by the random walk of the last tests (touch178.css): each answers to 44 px now, and looks the same. */
+html .tip .tip-row button[data-act][data-act]::after { content: ''; position: absolute; inset: -8px -9px; }          /* Got it, How it works */
+.kc-chk { position: relative; } .kc-chk::after { content: ''; position: absolute; inset: -14px -8px; }          /* "Check this: counted as …" under a food */
+input[type="range"], #view #rcSl, #sheet #rcSl { height: 44px; margin: 0; }          /* hours asleep: the whole line can be dragged, not only the thin bar */
+.kc-starb { position: relative; } .kc-starb::after { content: ''; position: absolute; inset: 0 -5px; }          /* the star of a food in Search */
+.rd-p.off { opacity: 1; }          /* Readiness, a part that isn't counted: it says so in words, and they are as easy to read as the rest in light too */
+.pwf165 .qlink, #sheet .qlink#npwForgot, #sheet .qlink#pwForgot { min-height: 44px; }          /* Forgot your password? */
+/* In a browser a swipe to the right on an open menu went back a page and left GymDay (the page itself already kept it; a menu lies over it). Rows inside that slide sideways still do. */
+.sheet .panel { touch-action: pan-y pinch-zoom; }
+html.n166 .sec-h .seg .btn.sm { min-height: 44px; margin-block: -5px; }          /* Clear beside "Recent" in Search */
+.stuck > .grow[data-act] { min-height: 44px; display: flex; flex-direction: column; justify-content: center; }          /* "Stuck for 4 weeks" on a wide screen, where its words fit on two lines */
+#kcAddDone, #kcUnits .chip { min-width: 46px; justify-content: center; text-align: center; }          /* Done and "g" on the narrowest phones */
+html.n166 .btn.sm { min-width: 44px; }          /* All, OK */
+:where(.chips, .chipwrap, .kc-units) > .chip, .kc-dr .chip { min-width: 44px; }          /* Short chips: ¼, ½, g */
+
+/* "Same as phone" can be 1.6 times the normal size, past GymDay's own largest (1.3). From 1.4 on a line of buttons, the time beside a set and the numbers of a label take a second line instead of running out of their box */
+html[data-fsx].s169 #view .s9-row > button.n { flex-wrap: wrap; row-gap: 0; } html[data-fsx] .s9-x { flex: 1 1 auto; }
+html[data-fsx] .r8-t :is(td, th) { padding: 7px 5px; } html[data-fsx] .r8-t tr.sub th { padding-left: 12px; } @media (max-width: 345px) { html[data-fsx] .r8-t :is(td, th) { white-space: normal; } html[data-fsx] .r8-t tbody th { width: auto; } }
+html[data-fsx] .row:has(> .btn.grow) { flex-wrap: wrap; } html[data-fsx] .row:has(> .btn.grow) > .btn:not(.icon) { flex: 1 1 auto; }
+html[data-fsx] :is(.rd-p > .row, .cmp-row) { flex-wrap: wrap; column-gap: 8px; } html[data-fsx] :is(.rd-p > .row, .cmp-row) > .grow { flex: 1 1 auto; } html[data-fsx] .cd8-3 > .fl > label { font-size: calc(14px * var(--fs)); } @media (max-width: 345px) { html[data-fsx] .cd8-3 > .fl > label { font-size: calc(12px * var(--fs)); max-width: calc(100% - 22px); } } html[data-fsx] .club-main .cm-seg svg { display: none; }
+html.n166 .us-own .btn.sm { background: var(--n-sel); }          /* on a card of the same colour these two looked like plain words */
+.v1651 #setUse .row > .grow > .xs.dim { display: block; overflow: visible; }          /* "Nothing you logged is deleted" is said in full */
+.kc-line .kc-row > .ib.x { flex: none; width: 44px; height: 44px; margin: 0 -12px 0 -6px; display: inline-flex; align-items: center; justify-content: center; } .kc-line .kc-row > .ib.x::after { content: none; }          /* "Remove this line" of a meal was 20 by 22 */
+:is([data-act="libRqClear"], [data-act="kcRqClear"]).chip { min-width: 44px; text-align: center; justify-content: center; }          /* forget the last searches: 41 px */
+.sp-sum .muted { color: var(--n-second, var(--text)); opacity: 1; }          /* "each time" on its tinted box: 4.3 to 1 */
+
+/* leftovers within reach (leftover.js, 30 Dec) */
+.lv-ask { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 0; text-align: left; } .lv-ask svg, .lv-chip svg { flex: none; }
+.kci-move .lv-chip { display: inline-flex; align-items: center; gap: 6px; }
+.lv-get .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; } .lv-get svg { flex: none; }
+.lv-n { overflow-wrap: anywhere; line-height: 1.3; }
+.kc-sp-x { top: 0; right: 0; width: 44px; height: 44px; padding: 0; border-radius: 0; background: radial-gradient(circle 14px at center, rgba(0, 0, 0, .62) 96%, transparent); font-size: 13px; }          /* the whole corner can be tapped, not only its circle of 28 px */

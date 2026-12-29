@@ -32,10 +32,10 @@
   function cardOf(a) {
     const q = A.quickState();
     const btns = q.paused ? [['resume', 'Resume'], ['finish', 'Finish workout']]
-      : [q.canTick && ['tick', 'Tick set ✓'], q.canNext && ['next', q.nextLabel], q.allDone && ['finish', 'Finish workout'], ['pause', 'Pause']].filter(Boolean).slice(0, 3);
+      : [q.canTick && ['tick', q.tickOn && window.Cardio178 && window.Cardio178.is(S.getEx(q.tickOn.ex)) ? 'Stop ✓' : 'Tick set ✓'], q.canNext && ['next', q.nextLabel], q.allDone && ['finish', 'Finish workout'], ['pause', 'Pause']].filter(Boolean).slice(0, 3);
     // 1.63: sub: the line with the next set and its weight, for the line under the timer on the lock screen card (WorkoutNotifier)
     // 1.66: ex, set and aim: the exercise in hand, its next set and what is in its boxes, for the new look's widget and card
-    const it = q.tickOn, k = it ? it.sets.findIndex(s => !s.done) : -1, e = it ? S.getEx(it.ex) : null, big = k >= 0 && e ? { ex: e.name, set: `Set ${k + 1} of ${it.sets.length}`, aim: A.setWords(it.sets[k], e) } : { ex: '', set: '', aim: '' };
+    const it = q.tickOn, k = it ? it.sets.findIndex(s => !s.done) : -1, e = it ? S.getEx(it.ex) : null, cd = e && window.Cardio178 && window.Cardio178.is(e), big = k >= 0 && cd ? { ex: e.name, set: it.run ? 'Clock running' : 'Ready', aim: '' } : k >= 0 && e ? { ex: e.name, set: `Set ${k + 1} of ${it.sets.length}`, aim: A.setWords(it.sets[k], e) } : { ex: '', set: '', aim: '' };
     return { ...big, title: a.dayName || 'Workout', text: q.text, sub: window.__v163 !== false ? q.text : '', chip: q.chip, base: a.start + (a.paused || 0), paused: q.paused, elapsed: q.paused ? S.liveMs(a) : 0,
       done: q.done, total: q.total, segs: q.segs, btns };
   }
@@ -44,7 +44,7 @@
     const a = D.active, r = A.quick(String(what));
     if (r === 'saved' && a) {
       const sets = a.items.reduce((n, it) => n + (it.skipped ? 0 : it.sets.filter(s => s.done).length), 0);
-      const title = (a.dayName || 'Workout') + ' saved', text = `${A.fmtDur(S.gymMs(a))} in the gym · ${sets} set${sets === 1 ? '' : 's'}. Tap to see how it went.`, big = has('workoutSavedCard') && window.Out166 ? window.Out166.saved(a, title, text) : null;          // 1.66: with its picture
+      const title = (a.dayName || 'Workout') + ' saved', C8 = window.Cardio178, run = C8 && C8.only(a), text = `${A.fmtDur(S.gymMs(a))}${run ? '' : ' in the gym'} · ${C8 ? C8.did(a) : `${sets} set${sets === 1 ? '' : 's'}`}. Tap to see how it went.`, big = has('workoutSavedCard') && window.Out166 ? window.Out166.saved(a, title, text) : null;          // 1.66: with its picture
       if (big) call('workoutSavedCard', JSON.stringify(big)); else if (has('workoutSaved')) call('workoutSaved', title, text);
     } else if (r === 'empty' && has('noteToast')) call('noteToast', 'No set is ticked yet, so there is nothing to save');
     syncAll();
@@ -103,7 +103,7 @@
     // the full widget: which days of this week were trained (Monday first), the day planned for each weekday
     // (Sunday first, as the phone counts them) so it can show and start today's day by itself, and the running workout
     const days = [0, 0, 0, 0, 0, 0, 0]; D.sessions.forEach(s => { if (s.start >= ws) days[Math.min(6, Math.floor((s.start - ws) / 86400000))] = 1; });
-    if (window.Sports && window.Sports.showMode() === 'goal') (D.sports || []).forEach(x => { if (x.t >= ws && +x.mins >= window.Sports.GOAL_MIN) days[Math.min(6, Math.floor((x.t - ws) / 86400000))] = 1; });     // v1.17
+    if (window.Sports && window.Sports.showMode() === 'goal') (D.sports || []).forEach(x => { if (x.t >= ws && window.Sports.forGoal(x)) days[Math.min(6, Math.floor((x.t - ws) / 86400000))] = 1; });     // v1.17
     const wd0 = new Date().getDay(), plan = [0, 1, 2, 3, 4, 5, 6].map(i => { const id = wp && (wp.by[i] || (i === wd0 ? wp.today : '')), d = id && S.getDay(id); return d ? { id: d.id, name: d.name, n: (d.items || []).length } : null; });      // 1.60: n exercises
     const data = { l1, l2, sched, n, goal: g, ws, days, mins: window.Out166 ? window.Out166.weekMins(ws) : [0, 0, 0, 0, 0, 0, 0], plan, last: D.sessions[0] ? D.sessions[0].dayName : '', w: D.active ? cardOf(D.active) : null };
     const sig = JSON.stringify(data); if (sig === lastWid) return; lastWid = sig;
@@ -240,6 +240,7 @@
       for (let i = done ? 1 : 0; i < 8; i++) { const d = at(i), w = planned(d); if (w) { o.next = w; o.when = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()]; break; } }
     } else if (nd) o.next = nd.name;
     try { const r = gymOn() && R && R.readiness ? R.readiness(now) : null; if (r) { o.ready = r.score; o.rword = r.advice; } } catch (e) { }
+    try { if (window.Dayline178) Object.assign(o, window.Dayline178.forPhone(now)); } catch (e) { }          // 1.78 (97): yesterday in one sentence, for the morning
     try { if (window.Out166) o.x = window.Out166.x(now); } catch (e) { }          // 1.66: what the new look's widgets need beside this (out166.js)
     // 1.33 (38): the brief says when last night's sleep was in the safe or the danger zone
     try { const z = o.rword != null && window.Daily && window.Daily.zoneNow ? window.Daily.zoneNow('sleep') : ''; if (z) o.rword += z === 's' ? ' · sleep in the safe zone ✓' : ' · sleep in the danger zone ⚠'; } catch (e) { }
@@ -373,6 +374,7 @@
     else if (b === 'briefAt') { D.settings.briefAt = /^\d\d:\d\d$/.test(el.value) ? el.value : AT.brief(); S.save(); todaySync(); if (el.closest('.nt-card')) A.rerender(); }
     else if (b === 'optMealChk') { D.settings.mealChk = el.checked; S.save(); if (el.checked && has('notifAllowed') && !call('notifAllowed')) call('notifAsk'); A.rerender(); todaySync(); }
     else if (b === 'mealChkAt') { D.settings.mealChkAt = /^\d\d:\d\d$/.test(el.value) ? el.value : AT.meal(); S.save(); todaySync(); A.rerender(); }
+    else if (b === 'optYday') { if (el.checked) delete D.settings.yday; else D.settings.yday = false; S.save(); A.rerender(); todaySync(); }          // 1.78 (97)
     else if (b === 'optRemAll') { if (el.checked) D.settings.remAll = true; else delete D.settings.remAll; S.save(); A.rerender(); todaySync(); }          // 1.73.1
     else if (b === 'optWrap') { D.settings.wrap = el.checked; S.save(); if (el.checked && has('notifAllowed') && !call('notifAllowed')) call('notifAsk'); A.rerender(); todaySync(); }
     else if (b === 'wrapAt') { D.settings.wrapAt = /^\d\d:\d\d$/.test(el.value) ? el.value : AT.wrap(); S.save(); todaySync(); if (el.closest('.nt-card')) A.rerender(); }
@@ -386,16 +388,18 @@
   function notifPage() {
     if (!N3() || !has('todayData')) return '';
     const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), food = !!(window.Calories && window.Calories.on && window.Calories.on());
-    const card = (icon, title, sub, bind, on, at, mins, off) => `<div class="card nt-card${on && !off ? '' : ' nt-off'}"><div class="row"><span class="nt-ic" aria-hidden="true">${icon}</span><div class="grow nt-t">${title}</div><input type="checkbox" data-bind="${bind}" aria-label="${title}" ${on && !off ? 'checked' : ''} ${off ? 'disabled' : ''}></div>
-      <div class="small muted nt-s">${sub}</div>${on && !off ? `<label class="nt-time"><span aria-hidden="true">🕒</span><span>${esc(A.clockOf(Math.floor(mins / 60), mins % 60, 12))}</span><input type="time" data-bind="${at}" value="${hhmm(mins)}" aria-label="${title}: the time, now ${esc(A.clockOf(Math.floor(mins / 60), mins % 60, 12))}"></label>` : ''}</div>`;
-    const blocked = has('notifAllowed') && !call('notifAllowed') && (briefOn() || wrapOn() || mealChkOn()), foodNow = R3() && food && todayData().fo;
-    return `<p class="small muted" style="margin:0 4px 12px">Up to three a day. Tap a time to change it.</p>
+    const card = (icon, title, sub, bind, on, at, mins, off, more) => `<div class="card nt-card${on && !off ? '' : ' nt-off'}"><div class="row"><span class="nt-ic" aria-hidden="true">${icon}</span><div class="grow nt-t">${title}</div><input type="checkbox" data-bind="${bind}" aria-label="${title}" ${on && !off ? 'checked' : ''} ${off ? 'disabled' : ''}></div>
+      <div class="small muted nt-s">${sub}</div>${on && !off ? `<label class="nt-time"><span aria-hidden="true">🕒</span><span>${esc(A.clockOf(Math.floor(mins / 60), mins % 60, 12))}</span><input type="time" data-bind="${at}" value="${hhmm(mins)}" aria-label="${title}: the time, now ${esc(A.clockOf(Math.floor(mins / 60), mins % 60, 12))}"></label>${more || ''}` : ''}</div>`;
+    const PU = window.Push178, blocked = has('notifAllowed') && !call('notifAllowed') && (briefOn() || wrapOn() || mealChkOn() || (PU && PU.card() && PU.wants())), foodNow = R3() && food && todayData().fo;
+    return `<p class="small muted" style="margin:0 4px 12px">${PU && PU.card() ? 'GymDay’s own: up to three a day' : 'Up to three a day'}. Tap a time to change it.</p>
       ${blocked ? `<div class="card nt-warn" id="ntBlocked"><div class="small"><b>Notifications are switched off for GymDay on this phone.</b> Nothing below can show until they are on.</div><button class="btn primary block mt8" data-act="notifFix">Turn on notifications</button></div>` : ''}
-      ${card('☀️', 'Morning', 'Readiness, last night’s sleep and your workouts this week', 'optBrief', briefOn(), 'briefAt', briefMin())}
+      ${card('☀️', 'Morning', window.Dayline178 && window.Dayline178.on() ? 'Yesterday in one sentence, then readiness, last night’s sleep and your workouts this week' : 'Readiness, last night’s sleep and your workouts this week', 'optBrief', briefOn(), 'briefAt', briefMin(), false,
+        window.Dayline178 ? `<label class="row nt-more"><span class="grow">Start with yesterday in one sentence</span><input type="checkbox" data-bind="optYday" ${window.Dayline178.on() ? 'checked' : ''}></label>` : '')}
       ${R3() ? card('🍽', 'Afternoon', everyDay() ? gymOn() ? food ? 'What to do next: add your lunch, or the workout still to come' : 'What to do next: the workout still to come' : 'What to add next, and what is left of the day' : foodNow ? 'Only when nothing was logged yesterday, and nothing yet today' : 'Only after three days without a workout, and not on a rest day', 'optMealChk', mealChkOn(), 'mealChkAt', mealChkMin())
       : card('🍽', 'Meal reminder', food ? 'Only on days with no food logged by this time' : 'Needs food logging: Settings → Food → Calories', 'optMealChk', mealChkOn(), 'mealChkAt', mealChkMin(), !food)}
       ${card('🌙', 'Evening', R3() && !everyDay() ? foodNow ? 'Only when nothing is logged that day' : 'Only when a workout is missing, and not on a rest day' : R3() ? !gymOn() ? 'The day’s meals, and what is still missing' : food ? 'The day’s meals and your workout, and what is still missing' : 'Your workout, and what is next' : 'The day’s meals, and your workout or a reminder of it', 'optWrap', wrapOn(), 'wrapAt', wrapMin())}
       ${R3() && (mealChkOn() || wrapOn()) ? `<div class="card nt-card"><div class="row"><span class="nt-ic" aria-hidden="true">📅</span><div class="grow nt-t">Every day</div><input type="checkbox" data-bind="optRemAll" aria-label="Afternoon and evening every day" ${everyDay() ? 'checked' : ''}></div><div class="small muted nt-s">Also when you’ve logged: what to do next in the afternoon, and how your day went in the evening</div></div>` : ''}
+      ${PU ? PU.card() : ''}
       ${R3() && has('notifTest') && !blocked ? '<button type="button" class="n-link rm3-one" data-act="notifOne">Show me one now</button>' : ''}
       <p class="xs dim" style="margin:12px 6px 0">Gym-day, protein and supplement reminders are separate: Settings → More features.</p>`;
   }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- made by tools/gen_icons.mjs -->
+<resources>
+    <color name="ic_bg_sunset">#0F0604</color>
+    <color name="ic_bg_lava">#0F0604</color>
+    <color name="ic_bg_sand">#090805</color>
+    <color name="ic_bg_mint">#020A07</color>
+    <color name="ic_bg_ocean">#03090C</color>
+    <color name="ic_bg_grape">#0B060F</color>
+    <color name="ic_bg_mono">#080807</color>
+</resources>

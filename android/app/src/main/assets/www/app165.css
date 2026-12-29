@@ -219,7 +219,7 @@ html[data-theme="light"] { --bf-skin: #D3DCEB; --bf-headc: #DAE2EF; --bf-hair: #
   --bg-h1a: #A8C8FF; --bg-h1b: #93B9FA; --bg-h2a: #5EA2FF; --bg-h2b: #3F86F6; --bg-h3a: #1E8BFF; --bg-h3b: #0B55E0;
   --bg-ga: #53D69A; --bg-gb: #27A86C; --bg-ya: #FFD257; --bg-yb: #E8A81F; --bg-ra: #FF8579; --bg-rb: #DE463E; --bg-ba: #6BB4FF; --bg-bb: #2F78EA;
   --bg-s1a: #FFD257; --bg-s1b: #E8A81F; --bg-s2a: #FFA65C; --bg-s2b: #EA7326; --bg-s3a: #FF8579; --bg-s3b: #DA3B33; }
-.bodyfig.anat { overflow: visible; } .bz.zoomed .bodyfig.anat { overflow: hidden; }
+.bodyfig.anat { overflow: visible; } .bz.zoomed .bodyfig.anat, .bz.live .bodyfig.anat { overflow: hidden; }
 .bodyfig.anat .bf-base path { stroke: none; }
 .bodyfig.anat .bf-base .bf-skin { fill: var(--bf-skin); } .bodyfig.anat .bf-base .bf-head { fill: var(--bf-headc); } .bodyfig.anat .bf-base .bf-hair { fill: var(--bf-hair); }
 .bodyfig.anat .bm, .bodyfig.anat.xl .bm, .bodyfig.anat.big .bm { stroke: none; filter: none; }

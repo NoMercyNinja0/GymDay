@@ -61,6 +61,6 @@
   const V = A.VIEWS && A.VIEWS.recovery; if (V) { const l0 = V.leave; V.leave = function () { end = 0; back = 0; seen = null; return l0 ? l0.apply(this, arguments) : undefined; }; }          // opened again: the newest nights
   let t = 0; const again = () => { if (on() && !fixing && $('#rcTrend.rn-card')) { fixed = 0; redraw(); } };
   window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(again, 180); });
-  try { if (document.fonts) { if (document.fonts.ready) document.fonts.ready.then(again); if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again); } } catch (e) { /* no font events: the first measure stays */ }
+  window.Fast.fonts(again);
   window.Nights169 = { on, card, state: () => ({ k, week, end, back }), reset: () => { k = 'sleep'; week = false; end = 0; back = 0; fixed = 0; seen = null; } };
 })();

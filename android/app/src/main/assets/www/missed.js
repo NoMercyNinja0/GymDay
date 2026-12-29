@@ -31,7 +31,7 @@
       try { n.hcSessions(key, Math.round(from), Math.round(to)); } catch (e) { delete waiting[key]; res({ ok: false }); }
     });
   }
-  const gymish = x => x.kind === 'gym' || (x.kind === 'other' && /gym|weight|strength|lift/i.test(x.title || ''));
+  const gymish = x => (x.e - x.s < 600000 || x.e - x.s > 5 * HOUR ? false : x.kind === 'gym' || (x.kind === 'other' && /gym|weight|strength|lift/i.test(x.title || '')));          // (1.78: the length is looked at here: the phone gives short ones too now)
 
   // ---------------- the estimate: the day due then, from its last time
   function dayDue(t) {
@@ -54,12 +54,12 @@
     const day = dayDue(x.s); let items = [], from = null, name = '', dayId = '';
     if (day) {
       name = day.name; dayId = day.id;
-      for (const p of day.items) { const l = lastBefore(p.ex, x.s); if (!l) continue; if (!from || l.s.start > from.start) from = l.s; items.push({ ex: p.ex, sets: l.sets.map(y => ({ w: y.w, r: y.r, done: true, ...(y.kind ? { kind: y.kind } : {}) })), skipped: false, ms: 0 }); }
+      for (const p of day.items) { const l = lastBefore(p.ex, x.s); if (!l) continue; if (!from || l.s.start > from.start) from = l.s; items.push({ ex: p.ex, sets: l.sets.map(y => ({ w: y.w, r: y.r, done: true, ...(y.kind ? { kind: y.kind } : {}), ...(y.cd ? { cd: 1 } : {}), ...(y.km > 0 ? { km: y.km } : {}) })), skipped: false, ms: 0 }); }
     }
     if (!items.length) {                 // no plan (or nothing of it done before): the last workout again
       const last = D.sessions.filter(s => s.start < x.s && !s.est).sort((a, b) => b.start - a.start)[0]; if (!last) return null;
       from = last; name = last.dayName; dayId = last.dayId;
-      items = last.items.filter(it => !it.skipped && it.sets.some(y => y.done)).map(it => ({ ex: it.ex, sets: it.sets.filter(y => y.done).map(y => ({ w: y.w, r: y.r, done: true, ...(y.kind ? { kind: y.kind } : {}) })), skipped: false, ms: 0 }));
+      items = last.items.filter(it => !it.skipped && it.sets.some(y => y.done)).map(it => ({ ex: it.ex, sets: it.sets.filter(y => y.done).map(y => ({ w: y.w, r: y.r, done: true, ...(y.kind ? { kind: y.kind } : {}), ...(y.cd ? { cd: 1 } : {}), ...(y.km > 0 ? { km: y.km } : {}) })), skipped: false, ms: 0 }));
     }
     if (!items.length) return null;
     return { id: S.uid(), dayId, dayName: name || 'Workout', start: x.s, end: x.e, keep: true, items,

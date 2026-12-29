@@ -6,4 +6,10 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowSplashScreenBackground">@color/bg_light</item>
     </style>
+    <style name="Theme.GymDay.Blue">
+        <item name="android:windowBackground">@color/bg_blue</item>
+        <item name="android:statusBarColor">@color/bg_blue</item>
+        <item name="android:navigationBarColor">@color/bg_blue</item>
+        <item name="android:windowSplashScreenBackground">@color/bg_blue</item>
+    </style>
 </resources>

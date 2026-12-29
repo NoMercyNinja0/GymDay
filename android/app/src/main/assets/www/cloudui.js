@@ -59,7 +59,7 @@
     const fig = window.BodyFig && window.BodyFig.svg ? window.BodyFig.svg(id => LIT[id] || 0, false, {}) : '';
     return `<div class="a2-hero" aria-hidden="true"><div class="a2-art">
       <svg class="a2-ring" viewBox="0 0 400 370"><defs><linearGradient id="heroGrad" x1="60" y1="60" x2="340" y2="320" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stop-color="${light ? '#1565E0' : '#3D8BFF'}"/><stop offset="1" stop-color="${light ? '#0B84BC' : '#22E3FF'}"/></linearGradient></defs>
+        <stop offset="0" stop-color="${light ? K178('#1565E0') : K178('#3D8BFF')}"/><stop offset="1" stop-color="${light ? K178('#0B84BC') : K178('#22E3FF')}"/></linearGradient></defs>
         ${ticks}<circle class="inner" cx="${cx}" cy="${cy}" r="116"/><circle class="track" cx="${cx}" cy="${cy}" r="138"/>
         <circle class="arc glow" cx="${cx}" cy="${cy}" r="138" pathLength="100" transform="rotate(-90 ${cx} ${cy})"/>
         <circle class="arc" cx="${cx}" cy="${cy}" r="138" pathLength="100" transform="rotate(-90 ${cx} ${cy})"/>
@@ -101,7 +101,10 @@
   VIEWS.signin = { noNav: true, html: startHtml, mount: startMount };
   // the first start draws the same screen; it is also where "Use this phone only" is offered
   VIEWS.welcome = { noNav: true, html() { auth.first = true; auth.from = 'days'; return startHtml(); }, mount: startMount };
-  ACT.authSkip = () => { A.closeSheet(); M.welcomed = true; S.saveMeta(); A.reset('days'); toast('Saving on this phone only'); };
+  ACT.authSkip = () => {
+    A.closeSheet(); const go = () => { M.welcomed = true; S.saveMeta(); if (window.Setup178 && window.Setup178.begin()) return; A.reset('days'); toast('Saving on this phone only'); };
+    if (window.Setup178 && !M.born && !S.hasData()) ageAsk(go, true); else go();          // 1.78 (55): the birth month is asked here too, for the age: on this phone only, whatever the age
+  };
 
   // 51 · "More options": what used to be two extra buttons and three lines of small print
   ACT.authMore = () => {
@@ -115,7 +118,9 @@
   // 1.61: accounts are for people 13 and older (the rules for children's data; GymDay's privacy policy). Before the first sign-in
   // code is sent (a code makes the account), GymDay asks once on this phone when you were born, month and year, saying nothing of
   // the age that counts. It keeps only the outcome: M.age13 = 1, or M.ageNo = when (for a day, so another year can't just be
-  // tried at once). The date itself is never kept. A password sign-in is only for an account that already exists: not asked.
+  // tried at once). A password sign-in is only for an account that already exists: not asked.
+  // 1.78 (50): the month and year are kept too, on this phone only (M.born; calories.js ageNow): the age for the food numbers is worked out from them. Someone who
+  // uses this phone only is asked the same (55), and every age is fine there.
   // 1.62 (26): the sheet says the age back ("You're 25. Is that right?") and only "Yes, continue" counts.
   const AGE_MIN = 13, AGE_WAIT = 86400000;
   const ageNoNow = () => !!M.ageNo && Date.now() - M.ageNo < AGE_WAIT;
@@ -133,7 +138,8 @@
       <button class="btn primary block mt16" data-act="ageLocal">Use this phone only</button>
       <button class="btn ghost block mt8" data-act="closeSheet">Close</button>`);
   }
-  let ageThen = null, ageSure = false;
+  let ageThen = null, ageSure = false, ageHere = false;          // ageHere: for this phone only, no account
+  const bornNow = () => (M.born ? ageFrom(M.born.y, M.born.m, Date.now()) : -1);
   const ageBoth = () => { const m = ($('#ageM') || {}).value, y = ($('#ageY') || {}).value; return m !== '' && y !== '' && m != null && y != null ? [+y, +m] : null; };
   function agePaint() {
     const line = $('#ageLine'), btns = $('#ageBtns'); if (!line || !btns) return;
@@ -142,13 +148,17 @@
     btns.innerHTML = ageSure ? `<button class="btn grow" data-act="ageEdit">Change</button><button class="btn primary grow" data-act="ageGo">Yes, continue</button>`
       : `<button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="ageGo">Continue</button>`;
   }
-  function ageAsk(then) {
-    if (M.age13) { then(); return; }
-    if (ageNoNow()) { ageNoSheet(); return; }
-    ageThen = then; ageSure = false;
+  function ageAsk(then, here) {
+    if (!here) {
+      if (M.age13) { then(); return; }
+      if (bornNow() >= AGE_MIN) { M.age13 = 1; delete M.ageNo; S.saveMeta(); then(); return; }          // 1.78: known already, from the first questions on this phone
+      if (ageNoNow()) { ageNoSheet(); return; }
+      if (M.born && !M.ageNo) { M.ageNo = Date.now(); S.saveMeta(); ageNoSheet(); return; }
+    }
+    ageThen = then; ageSure = false; ageHere = !!here;
     const y0 = new Date().getFullYear();
     const years = Array.from({ length: 100 }, (_, i) => y0 - i);
-    A.openSheet(`<h2>When were you born?</h2><p class="small muted">GymDay asks this once on this phone before it makes an account. Only whether you can have one is kept, never the date.</p>
+    A.openSheet(`<h2>When were you born?</h2><p class="small muted">${window.Setup178 ? `${here ? 'For your age: your food numbers depend on it.' : 'GymDay asks this once on this phone before it makes an account, and works out your age from it for your food numbers.'} The month and year stay on this phone and are never sent.` : 'GymDay asks this once on this phone before it makes an account. Only whether you can have one is kept, never the date.'}</p>
       <div class="row mt12" style="gap:8px;align-items:flex-start">
         <div class="grow"><div class="fl"><select class="input" id="ageM"><option value="">Choose</option>${MONTHS.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select><label for="ageM">Month</label></div><p class="fl-msg" id="ageMMsg" role="alert" hidden></p></div>
         <div class="grow"><div class="fl"><select class="input" id="ageY"><option value="">Choose</option>${years.map(y => `<option value="${y}">${y}</option>`).join('')}</select><label for="ageY">Year</label></div><p class="fl-msg" id="ageYMsg" role="alert" hidden></p></div>
@@ -163,8 +173,10 @@
     const b = ageBoth();
     if (!b) { A.fieldErrs([['ageM', ($('#ageM') || {}).value ? '' : 'Pick the month.'], ['ageY', ($('#ageY') || {}).value ? '' : 'Pick the year.']].filter(x => x[1])); return; }
     if (!ageSure) { ageSure = true; agePaint(); return; }          // the age comes first: only "Yes, continue" counts
-    const then = ageThen; ageThen = null; ageSure = false;
-    if (ageFrom(b[0], b[1], Date.now()) >= AGE_MIN) { M.age13 = 1; delete M.ageNo; S.saveMeta(); A.closeSheet(); if (then) setTimeout(then, 60); return; }
+    const then = ageThen, here = ageHere, old = ageFrom(b[0], b[1], Date.now()); ageThen = null; ageSure = false; ageHere = false;
+    if (window.Setup178 && old >= 1 && old <= 100) { M.born = { y: b[0], m: b[1] }; S.saveMeta(); }          // (the log isn't touched here: what the account holds comes first, calories.js bornAuto)
+    if (here) { if (old >= AGE_MIN) { M.age13 = 1; S.saveMeta(); } A.closeSheet(); if (then) setTimeout(then, 60); return; }
+    if (old >= AGE_MIN) { M.age13 = 1; delete M.ageNo; S.saveMeta(); A.closeSheet(); if (then) setTimeout(then, 60); return; }
     M.ageNo = Date.now(); S.saveMeta(); ageNoSheet();
   };
   ACT.ageEdit = () => { ageSure = false; agePaint(); const m = $('#ageM'); if (m) try { m.focus(); } catch (e) { } };
@@ -250,7 +262,7 @@
     html() {
       const len = codeLen(), v = auth.code || '', st = auth.state || 'idle', left = resendLeft(), light = document.documentElement.dataset.theme === 'light';
       return `<div class="auth2 code"><button class="back" data-act="back" aria-label="Back">‹</button>
-        <div class="otp-top"><div class="otp-ring" data-state="${st}"><svg viewBox="0 0 80 80"><defs><linearGradient id="otpGrad" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${light ? '#1565E0' : '#3D8BFF'}"/><stop offset="1" stop-color="${light ? '#0B84BC' : '#22E3FF'}"/></linearGradient></defs>
+        <div class="otp-top"><div class="otp-ring" data-state="${st}"><svg viewBox="0 0 80 80"><defs><linearGradient id="otpGrad" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${light ? K178('#1565E0') : K178('#3D8BFF')}"/><stop offset="1" stop-color="${light ? K178('#0B84BC') : K178('#22E3FF')}"/></linearGradient></defs>
           <circle class="t" cx="40" cy="40" r="34"/><circle class="p" cx="40" cy="40" r="34" pathLength="100"/><path class="tick" d="M27 41.5l9 9 17.5-19"/></svg><span class="otp-ic">${ic('mail', 26)}</span></div>
           <h1>${st === 'ok' ? 'You’re in' : 'Enter the code'}</h1>
           <p class="muted">${st === 'ok' ? `Signed in as <b>${esc(auth.email)}</b>` : `Sent to <b>${esc(auth.email)}</b> · <span class="accent" role="button" tabindex="0" data-act="authOther">Change</span>`}</p>${auth.thenPw && st !== 'ok' ? `<p class="small dim mt4" id="otpThenPw">Then you choose a new password.</p>` : ''}</div>
@@ -435,7 +447,7 @@
     const name = (($('#authName') || {}).value || '').trim();
     if (!name) { A.fieldErr('authName', 'Type a name first.'); return; }
     if (auth.busy) return; auth.busy = true; setBusy('authBtn', true, 'Saving…');
-    try { await C.setProfile(name, null); A.reset(auth.from || 'days'); toast('Welcome, ' + name); }
+    try { await C.setProfile(name, null); if (window.Setup178 && window.Setup178.begin()) toast('Welcome, ' + name); else { A.reset(auth.from || 'days'); toast('Welcome, ' + name); } }          // 1.78 (51): the first questions, for someone new
     catch (e) { A.fieldErr('authName', e.message); setBusy('authBtn', false); }
     finally { auth.busy = false; }
   };
@@ -1112,7 +1124,7 @@
       const fl = liftKg(f, 'lifted', 'volume'), more = nw ? [(fl ? big(fl) + (has(f, 'lifted') ? ' lifted' : '') : ''), (+f.prs ? `🏆 ${plural(+f.prs, 'record')}` : '')].filter(Boolean).join(' · ') : '';
       const body = `<div data-act="feedOpen" data-i="${i}"><div class="small ellipsis"><b>${esc(f.name)}</b>${f.me ? ' <span class="dim">(you)</span>' : ''} · ${esc(f.day_name || 'Workout')}</div>
         <div class="xs muted">${A.fmtDate(t)} · ${A.fmtClock(t)}${+f.gym_ms > 0 || window.__v1651 === false ? ` · gym time ${A.fmtDur(+f.gym_ms || 0)}` : ''}</div>
-        <div class="xs dim">${plural(f.ex_count, 'exercise')} · ${plural(f.set_count, 'set')}${more ? ' · ' + more : ''}${f.detail ? ' · tap for the sets' : ''}</div></div>`;
+        <div class="xs dim">${+f.set_count > 0 ? `${plural(f.ex_count, 'exercise')} · ${plural(f.set_count, 'set')}` : (it => (it ? esc(it.text) : plural(f.ex_count, 'exercise')))(f.detail && (f.detail.items || []).length === 1 ? f.detail.items[0] : null)}${more ? ' · ' + more : ''}${f.detail && +f.set_count > 0 ? ' · tap for the sets' : ''}</div></div>`;
       if (!nw) return `<div class="feed-item">${av(f.name)}<div class="grow" style="min-width:0">${body}</div>
         <button class="cheer ${f.cheered ? 'on' : ''}" data-act="cheer" data-i="${i}" aria-label="Cheer" ${f.me ? 'disabled' : ''}>👏${+f.cheers ? `<span>${f.cheers}</span>` : ''}</button></div>`;
       return `<div class="feed-item v2"><span data-act="memberOpen" data-u="${esc(f.owner_id)}" data-id="${esc(d.club.id)}">${face(f.owner_id, f.name, f.avatar_at)}</span><div class="grow" style="min-width:0">${body}<div class="rx" id="rx${i}">${reactHtml(f, i)}</div></div></div>`;
@@ -1166,6 +1178,7 @@
   // 1.62: a message that was sent and has not been confirmed yet is shown at the end at once (dimmed), and goes when the server's list has it
   let chatPend = {}, chatSeq = 0;
   const gone162 = new Set();             // 1.62: your own messages and comments that are hidden while their Undo is on (the server is told when it ends)
+  const stk = b => (window.FunClub178 ? window.FunClub178.sticker(b) : '');          // 1.78 (74): one emoji of the set, in Fun mode
   function chatRows(id) {
     const c = chatNow(id);
     if (!c && !(chatPend[id] || []).length) return A.skel ? A.skel(3) : `<p class="small muted">Loading…</p>`;          // 1.33 (31): placeholders, not a blank
@@ -1180,7 +1193,7 @@
     const shown = (sf ? base.filter(m => !sf.isBlocked(m.user_id)) : base).concat(pend);      // 1.30: blocked people's messages are not shown
     return (c && c.more ? `<button class="btn sm ghost block" data-act="chatEarlier" data-id="${esc(id)}">Earlier messages</button>` : '') + shown.map(m => {
       const t = new Date(m.at).getTime(), d = A.fmtDate(t), head = d !== day ? `<div class="msg-day">${d}</div>` : ''; day = d;
-      return `${head}<div class="msg ${m.me ? 'me' : ''}${m.pending ? ' pending' : ''}">${m.me ? '' : face(m.user_id, m.name, m.avatar_at)}<div class="bub">${m.me ? '' : `<div class="who">${esc(m.name)}</div>`}<div class="txt">${esc(sf ? sf.clean(m.body) : m.body)}</div><div class="when">${m.pending ? 'sending…' : A.fmtClock(t)}${m.can_delete ? ` · <span data-act="chatDel" data-m="${esc(m.id)}" data-id="${esc(id)}">delete</span>` : ''}${!m.me && sf ? ' · ' + sf.msgLink('message', m, id) : ''}</div></div></div>`;
+      return `${head}<div class="msg ${m.me ? 'me' : ''}${m.pending ? ' pending' : ''}">${m.me ? '' : face(m.user_id, m.name, m.avatar_at)}<div class="bub${stk(m.body) ? ' stk8-m' : ''}">${m.me ? '' : `<div class="who">${esc(m.name)}</div>`}<div class="txt">${stk(m.body) || esc(sf ? sf.clean(m.body) : m.body)}</div><div class="when">${m.pending ? 'sending…' : A.fmtClock(t)}${m.can_delete ? ` · <span data-act="chatDel" data-m="${esc(m.id)}" data-id="${esc(id)}">delete</span>` : ''}${!m.me && sf ? ' · ' + sf.msgLink('message', m, id) : ''}</div></div></div>`;
     }).join('');
   }
   function paintChat(id, toEnd) {
@@ -1203,7 +1216,7 @@
   }
   function chatHtml(id) {
     return `<div class="card chat"><div id="chatList" class="chat-list" data-id="${esc(id)}">${chatRows(id)}</div>
-      <div class="row mt12"><input class="input grow" id="chatIn" maxlength="500" placeholder="Message the club" enterkeyhint="send" autocomplete="off" value="${esc(chatDraft[id] || '')}" data-id="${esc(id)}"><button class="btn primary" id="chatBtn" data-act="chatSend" data-id="${esc(id)}">Send</button></div>
+      <div class="row mt12">${window.FunClub178 ? window.FunClub178.button(id) : ''}<input class="input grow" id="chatIn" maxlength="500" placeholder="${window.FunClub178 && window.Fun178.on() ? 'Message' : 'Message the club'}" enterkeyhint="send" autocomplete="off" value="${esc(chatDraft[id] || '')}" data-id="${esc(id)}"><button class="btn primary" id="chatBtn" data-act="chatSend" data-id="${esc(id)}">Send</button></div>
       <div class="auth-err hidden mt8" id="authErr"></div></div>`;
   }
   document.addEventListener('input', e => { const t = e.target; if (t && t.id === 'chatIn') chatDraft[t.dataset.id] = t.value; });
@@ -1686,15 +1699,15 @@
   ACT.acctPic = () => {
     const p = C.profile(); if (!p) { toast('Choose your name first'); return; }
     A.openSheet(`<h2>Profile picture</h2><p class="muted mb12">Your club mates see it next to your name.</p>
-      <div class="menu"><button class="btn block" data-act="acctPicPick">🖼&nbsp; Choose a photo</button>${+p.avatar_at ? `<button class="btn block" data-act="acctPicNone">✕&nbsp; Remove my picture</button>` : ''}</div>
+      <div class="menu"><button class="btn block" data-act="acctPicPick">🖼&nbsp; Choose a photo</button>${window.FunClub178 && window.Fun178.on() ? '<button class="btn block" data-act="avOpen">✨&nbsp; Make a face from parts</button>' : ''}${+p.avatar_at ? `<button class="btn block" data-act="acctPicNone">✕&nbsp; Remove my picture</button>` : ''}</div>
       <div class="auth-err hidden" id="authErr"></div><button class="btn block" data-act="closeSheet">Cancel</button>`);
   };
   async function saveAvatar(pic) {
     try {
       const p = await C.setAvatar(pic), uid = C.user().id, P = M.pics || (M.pics = { u: {}, c: {} });
       if (pic) { S.savePhoto('av_' + uid, pic); picMem['av_' + uid] = pic; P.u[uid] = +p.avatar_at; } else { S.deletePhoto('av_' + uid); delete picMem['av_' + uid]; delete P.u[uid]; }
-      S.saveMeta(); clubData = {}; A.closeSheet(); A.rerender(); toast(pic ? 'Picture saved' : 'Picture removed');
-    } catch (e) { showErr(e.code === 'PGRST202' ? "The server needs its update first." : e.message); }
+      S.saveMeta(); clubData = {}; A.closeSheet(); A.rerender(); toast(pic ? 'Picture saved' : 'Picture removed'); return true;
+    } catch (e) { showErr(e.code === 'PGRST202' ? "The server needs its update first." : e.message); return false; }
   }
   ACT.acctPicPick = async () => { const pic = await pickSquare(); if (pic) saveAvatar(pic); };
   ACT.acctPicNone = () => saveAvatar(null);
@@ -1783,7 +1796,7 @@
       if (!d.me) h += compareCard(d);
       if (!SH && (d.bests || []).length) h += `<div class="card"><h3>Best lifts</h3><div class="mt8">${d.bests.slice(0, 30).map(b => { const ex = S.getEx(b.ex); return `<div class="list-item"><div class="grow small ellipsis" style="font-weight:600">${esc(ex ? ex.name : (b.name || 'Exercise'))}</div><div class="small"><b>${wt(b.w)}</b>${+b.reps ? ` <span class="muted">× ${+b.reps}</span>` : ''}</div></div>`; }).join('')}</div></div>`;
       if (!SH) h += `<div class="card"><h3>Latest workouts</h3><div class="mt8">${(d.recent || []).length ? d.recent.map((w, i) => { const t = new Date(w.started_at).getTime();
-        return `<div class="list-item" data-act="memberWorkout" data-u="${esc(u)}" data-i="${i}"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(w.day_name || 'Workout')}${+w.prs ? ' 🏆' : ''}</div><div class="xs muted">${A.fmtDate(t)} · ${A.fmtDur(+w.gym_ms || 0)} · ${plural(w.set_count, 'set')}${liftKg(w, 'lifted', 'volume') ? ' · ' + big(liftKg(w, 'lifted', 'volume')) + (has(w, 'lifted') ? ' lifted' : '') : ''}</div></div>${w.detail ? '<span class="chev">›</span>' : ''}</div>`; }).join('') : `<p class="small muted">None shared yet.</p>`}</div></div>`;
+        return `<div class="list-item" data-act="memberWorkout" data-u="${esc(u)}" data-i="${i}"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(w.day_name || 'Workout')}${+w.prs ? ' 🏆' : ''}</div><div class="xs muted">${A.fmtDate(t)} · ${A.fmtDur(+w.gym_ms || 0)}${+w.set_count > 0 ? ` · ${plural(w.set_count, 'set')}` : ''}${liftKg(w, 'lifted', 'volume') ? ' · ' + big(liftKg(w, 'lifted', 'volume')) + (has(w, 'lifted') ? ' lifted' : '') : ''}</div></div>${w.detail ? '<span class="chev">›</span>' : ''}</div>`; }).join('') : `<p class="small muted">None shared yet.</p>`}</div></div>`;
       if (window.Safety) h += window.Safety.memberCard(u, d.name, d.me);          // 1.30: report and block (the app stores ask for these)
       return h;
     },
@@ -1815,7 +1828,7 @@
     if (!force && Date.now() - newsAt < 60000) return;
     newsAt = Date.now();
     const u0 = ccUid();
-    C.clubs.news(new Date(Date.now() - 7 * 86400000).toISOString()).then(l => { if (ccUid() !== u0) return; news = l || []; ccPut('news', null, news); paintDot(); if (onView('clubs')) soft(); })
+    return C.clubs.news(new Date(Date.now() - 7 * 86400000).toISOString()).then(l => { if (ccUid() !== u0) return; news = l || []; ccPut('news', null, news); paintDot(); if (onView('clubs')) soft(); })
       .catch(e => { if (e.code === 'PGRST202') C.old = true; });
   }
   function newsLine(n) {
@@ -1840,7 +1853,8 @@
   }
   ACT.newsAll = () => { newsAll = !newsAll; A.rerender(); };
   function newsSeen() { if (!news || !unread()) return; M.newsSeen = Math.max(M.newsSeen || 0, ...news.map(newsT)); S.saveMeta(); paintDot(); }
-  setInterval(() => { if (!document.hidden) loadNews(); }, 180000);
+  if (C.beat && !C.beat.off()) C.beat.add('news', { want: () => C.signedIn() && !!C.profile() && !C.old, last: () => newsAt, every: () => 180000, go: () => loadNews(true) });          // 1.78 (32)
+  else setInterval(() => { if (!document.hidden) loadNews(); }, 180000);
 
   // =====================================================================================================
   // "A new version is out" banner, and (for the person who looks after GymDay) telling friends about one
@@ -1944,8 +1958,9 @@
   // 1.66: the round button at the top of every tab: your picture, when you have one
   const mePic = () => { try { const C = window.Cloud, u = C && C.signedIn && C.signedIn() ? C.user() : null, p = u ? C.profile() : null; return p && +p.avatar_at ? picGet('u', u.id, +p.avatar_at) || '' : ''; } catch (e) { return ''; } };
   window.CloudUI = { mePic, ccGet, ccPut, ccUid, forgetLast, settingsCard, accountPage, banner, noticeCard, checkNotice, aboutRow, feedAt: i => { if (String(i).includes('|')) return window.Posts171 ? window.Posts171.find(String(i)) : null; const d = curClub(); return d && d.feed ? d.feed[+i] || null : null; },
-    loadClubs: () => Promise.resolve(loadClubs(true)), openComments, news: () => news, newsLine, agoShort, live: () => liveList, openClub: (id, part) => { openClub(id); if (part) { clubTab = part; A.rerender(); } },          // 1.71: for posts
-    soft, face, KINDS, whoLine, whoList, clubs: () => clubList, daysTab: id => { clubTab = 'days'; refreshClub(id); } };          // 1.57: daysTab for sharing days (sharedays.js)                                          // 1.48: for food in clubs (clubfood.js)      // v1.28: feedAt for "Do this workout"
+    loadClubs: () => Promise.resolve(loadClubs(true)), openComments, news: () => news, newsNow: () => Promise.resolve(loadNews(true)), chatLook: id => { if (clubTab === 'chat' && onView('club', id)) loadChat(id); },          // 1.78 (18): something came while GymDay is open
+     newsLine, agoShort, live: () => liveList, openClub: (id, part) => { openClub(id); if (part) { clubTab = part; A.rerender(); } },          // 1.71: for posts
+    soft, face, KINDS, whoLine, whoList, clubs: () => clubList, clubsKept: clubListNow, saveAvatar, daysTab: id => { clubTab = 'days'; refreshClub(id); } };          // 1.57: daysTab for sharing days (sharedays.js)                                          // 1.48: for food in clubs (clubfood.js)      // v1.28: feedAt for "Do this workout"
   // 1.55: the first screen is drawn once every script has loaded (DOMContentLoaded), not halfway through: what the scripts after
   // this one add to a screen (the Ask bar on Today, "I use GymDay for", the last touches) is there from the first look, not only
   // after the screen is drawn again. Before, Today opened without its Ask bar.

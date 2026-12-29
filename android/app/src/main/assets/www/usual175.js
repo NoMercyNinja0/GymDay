@@ -166,7 +166,7 @@
   }
   function put(mine, i, c, o) {          // the person's own food in the place of what the AI read; the reading stays beside it (one tap back)
     const was = mine.items[i], a = o && o.g ? { g: o.g } : amountFor(c, was), it = itemOf(c, a.g, a); if (!it) return null;
-    it.was = was; it.sure = o && o.sure != null ? o.sure : 1; if (a.g === Kt.grams(was) && was.g0) it.g0 = was.g0; for (const k of ['bx', 'ph', 'lk', 'cr', 'open', 'more', 'hd']) if (was[k] != null) it[k] = was[k];
+    it.was = was; if (was.r8 != null) it.r8 = was.r8; it.sure = o && o.sure != null ? o.sure : 1; if (a.g === Kt.grams(was) && was.g0) it.g0 = was.g0; for (const k of ['bx', 'ph', 'lk', 'cr', 'open', 'more', 'hd']) if (was[k] != null) it[k] = was[k];
     mine.items[i] = it; return it;
   }
   const tally = (c, x) => { const a = U().ans, p = a[c.key] || {}, q = a[c.key + '|' + fold(x)] || {}; return { y: num(p.y), n: num(p.n), py: num(q.y), pn: num(q.n) }; };
@@ -265,7 +265,7 @@
     } else if (v === 'l') {          // one of the foods in the log
       const key = el.dataset.u, c = byKey(key), n = c && put(mine, i, c, { sure: 2 }); if (!n) return; n.done5 = 1; n.hd = 1; learn(key, x.name, 1); wrong(x.name, key, mine.meal); pair(mine, x.name, key); toast(c.name); keepAsk(mine, n); if (!mine.keep5 && wantScan(c) && !(u.hint || {})[key]) { mine.scan5 = { n: c.name }; (u.hint = u.hint || {})[key] = Date.now(); }
     } else if (v === 'y') { if (q.first) learn(q.first, it.name, -1); const o = u.ok[fold(it.name)] || (u.ok[fold(it.name)] = { n: 0 }); o.n++; o.t = Date.now(); cap(u.ok, 80); it.sure = Math.max(1, it.sure); it.kn = 2; it.hd = Math.max(1, it.hd || 0); toast(it.name); }
-    else if (v === 'a') { const a = it.al, n = Kt.fresh({ name: a.name, n: it.n, unit: it.unit, each: it.each, per: Object.assign({ fib: 0, sug: null, sat: null, salt: null }, a.per), src: it.src, proc: it.proc, sure: 1 }); for (const z of ['bx', 'ph', 'lk', 'cr']) if (it[z] != null) n[z] = it[z]; n.kn = 2; n.hd = 1; { const k2 = setOf(cut(n.name)).k; wrong(it.name, k2, mine.meal); pair(mine, it.name, k2); } mine.items[i] = n; const o = u.ok[fold(n.name)] || (u.ok[fold(n.name)] = { n: 0 }); o.n++; o.t = Date.now(); toast(n.name); }
+    else if (v === 'a') { const a = it.al, n = Kt.fresh({ name: a.name, n: it.n, unit: it.unit, each: it.each, per: Object.assign({ fib: 0, sug: null, sat: null, salt: null }, a.per), src: it.src, proc: it.proc, sure: 1 }); for (const z of ['bx', 'ph', 'lk', 'cr']) if (it[z] != null) n[z] = it[z]; n.kn = 2; n.hd = 1; if (it.r8 != null) n.r8 = it.r8; { const k2 = setOf(cut(n.name)).k; wrong(it.name, k2, mine.meal); pair(mine, it.name, k2); } mine.items[i] = n; const o = u.ok[fold(n.name)] || (u.ok[fold(n.name)] = { n: 0 }); o.n++; o.t = Date.now(); toast(n.name); }
     S.save(true);
     if (v === 'e') { mine.items.forEach(z => { z.open = ''; }); mine.items[i].open = 'name'; mine.items[i].more = 1; Kt.paint(); const b = document.querySelector(`.mr-row[data-i="${i}"] .mr-edit input`); if (b) { try { b.scrollIntoView({ block: 'center' }); b.focus(); } catch (e) { /* fine */ } } return; }
     mine.questions.splice(k, 1); Kt.sheet();
@@ -373,5 +373,6 @@
   document.addEventListener('change', e => { const t = e.target; if (!t || !t.dataset) return; if ('usme' in t.dataset) { S.setPerm('aiMe', t.checked ? 1 : 0); S.save(true); } else if ('uschips' in t.dataset) { if (t.checked) delete U().chips; else U().chips = 0; S.save(true); } });
   const forget = () => { const s = st(), was = JSON.stringify(s.kcUs || {}), P = JSON.stringify(pics()); s.kcUs = {}; keepPics({}); memo = null; return () => { s.kcUs = JSON.parse(was); try { keepPics(JSON.parse(P)); } catch (e) { /* gone */ } memo = null; }; };
 
-  window.Us175 = { on, all, usuals, mays, rivals, tint, forMeal, byKey, keyOf, numsOf, itemOf, setOf, cut, head, single, words, send, settle, shots, waitHtml, addedHtml, qHtml, ownHtml, picked, said, saving, saved, earlier, keepHtml, meHtml, memHtml, forget, pics, U, amt, whenOf, learn, fold, count: () => usuals().length };
+  const imgs = async photos => { if (!crops()) return null; const z = await Promise.all(photos.map(size)); return z.every(Boolean) ? z.map(q => q.i) : null; };          // 1.78: the pictures of a meal read earlier, for the small ones beside its foods
+  window.Us175 = { imgs, on, all, usuals, mays, rivals, tint, forMeal, byKey, keyOf, numsOf, itemOf, setOf, cut, head, single, words, send, settle, shots, waitHtml, addedHtml, qHtml, ownHtml, picked, said, saving, saved, earlier, keepHtml, meHtml, memHtml, forget, pics, U, amt, whenOf, learn, fold, count: () => usuals().length };
 })();

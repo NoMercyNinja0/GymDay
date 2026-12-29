@@ -1,0 +1,35 @@
+/* GymDay 1.78 · reading a picture on the phone (read178.js): the small camera in the number pad (88) and what a label says (93) */
+/* ---- the camera button in the pad's top line, first in the row of numbers */
+.np-camb { display: inline-flex; align-items: center; justify-content: center; padding: 0; width: 48px; color: var(--n-link, var(--accent2)); }
+.np-camb svg { width: 20px; height: 20px; }
+#npad.one-chip .np-chips { flex: none; }
+#npad.cam .np-camb { background: var(--accent-soft, var(--bg3)); border-color: var(--accent); }
+.np-chip.c8-n { border-color: var(--accent); }
+.np-chip small { margin-left: 2px; font-size: calc(12px * var(--fs)); font-weight: 500; color: var(--muted); }
+/* ---- its picture in place of the keys: as high as they are, so nothing on the page moves */
+#npad.cam .np-grid { display: none; }
+.np-cam[hidden] { display: none; }
+.np-cam { display: flex; flex-direction: column; gap: 8px; min-height: 237px; }
+.c8-view { position: relative; flex: 1 1 auto; min-height: 138px; height: 138px; border-radius: 16px; overflow: hidden; background: #000; }
+.c8-vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.c8-aim { position: absolute; left: 50%; top: 50%; width: min(220px, 62%); height: 64%; transform: translate(-50%, -50%); border: 2px solid rgba(255, 255, 255, .85); border-radius: 16px; box-shadow: 0 0 0 999px rgba(0, 0, 0, .28); pointer-events: none; }
+.c8-view.off { display: none; }
+.np-cam:has(.c8-view.off) { justify-content: center; gap: 14px; }
+.c8-x { position: absolute; right: 6px; top: 6px; width: 44px; height: 44px; border-radius: 22px; border: 0; background: rgba(0, 0, 0, .55); color: #fff; font-size: calc(16px * var(--fs)); }
+.c8-say { margin: 0; text-align: center; color: var(--muted); font-size: calc(13px * var(--fs)); }
+.c8-got { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; min-height: 48px; }
+.c8-got .np-chip { height: 48px; min-width: 64px; padding: 0 16px; border-radius: 24px; font-size: calc(18px * var(--fs)); }
+html[data-fs="big"] .c8-view { height: 118px; min-height: 118px; }
+/* ---- what a label says: a small table, for 100 g and for one serving */
+#sheet[data-lab] .kc-pack { max-height: 19vh; }
+.r8-cap { margin-bottom: 8px; }
+.r8-box { overflow: hidden; }
+.r8-t { width: 100%; border-collapse: collapse; font-size: calc(14px * var(--fs)); font-variant-numeric: tabular-nums; }
+.r8-t th, .r8-t td { padding: 6px 12px; border-top: 1px solid var(--hair, var(--line)); text-align: right; font-weight: 600; white-space: nowrap; }
+.r8-t thead th, .r8-t thead td { border-top: 0; background: var(--bg3); color: var(--muted); font-size: calc(12px * var(--fs)); }
+.r8-t tbody th { text-align: left; font-weight: 500; color: var(--text); white-space: normal; width: 99%; }
+.r8-t tr.sub th { padding-left: 26px; color: var(--muted); font-size: calc(13px * var(--fs)); }
+.r8-t tr.sub td { font-weight: 500; color: var(--muted); }
+.r8-lab { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px; }
+.r8-say-bad { color: var(--amber, #F5B544); }
+@media (max-width: 345px) { .r8-t th, .r8-t td { padding: 7px 8px; } .r8-t tr.sub th { padding-left: 16px; } }

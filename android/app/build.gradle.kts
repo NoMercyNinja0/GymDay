@@ -19,8 +19,8 @@ android {
         applicationId = "app.gymday"
         minSdk = 26
         targetSdk = 36      // 1.30: Google Play needs Android 16 (API 36) for new apps and updates
-        versionCode = 115
-        versionName = "1.77.0"
+        versionCode = 116
+        versionName = "1.78.0"
         // 1.44: the barcode reader's native code only for phone chips (no x86 emulators), which keeps the APK small
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -40,8 +40,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // 1.78 (idea 19): library code and pictures that nothing uses are left out (proguard-rules.pro: nothing renamed, GymDay's own classes whole)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseKey != null) signingConfig = signingConfigs.getByName("release")
         }
         debug {
@@ -90,40 +92,21 @@ android {
     }
 }
 
-// ---- 1.24, the speed pass: the page's 41 scripts are shipped joined into one file, gymday.js (a phone opens one file instead of
-// 41, and the first screen comes about a fifth sooner). This makes app/build/www-bundle/www from src/main/assets/www before every
-// build. tools/bundle.py makes the very same copy for the tests; before a release the APK's files are compared with that copy,
-// so the two must stay the same, byte for byte. Every script is a self-running function, so joined they run as they did apart;
-// each is in its own try block so that one failing leaves the others running (tools/shape.js checks the scripts' shape).
-val bundleWww by tasks.registering {
+// ---- 1.24, the speed pass: the page's scripts are shipped joined into one file, gymday.js; since 1.78 its style files too (gymday.css), and both
+// without their comments and spare spaces (a phone opens two files instead of 180, and reads a fifth less). tools/bundle.py makes them, from
+// src/main/assets/www into app/build/www-bundle/www, before every build; the iPhone app, the website and the tests use the same tool. It needs
+// Python 3, and Node with the package acorn for the smaller files (without them the files are only joined; GYMDAY_RELEASE=1 then stops the build).
+// app/build/www-bundle/lines.txt says which line of gymday.js is which line of which script, to read a problem report.
+val bundleWww by tasks.registering(Exec::class) {
     val src = file("src/main/assets/www")
     val outDir = layout.buildDirectory.dir("www-bundle").get().asFile
     inputs.dir(src)
+    inputs.files(rootProject.file("tools/bundle.py"), rootProject.file("tools/shrink.js"))
+    inputs.property("release", System.getenv("GYMDAY_RELEASE") ?: "")
     outputs.dir(outDir)
-    doLast {
-        val dst = File(outDir, "www")
-        outDir.deleteRecursively()
-        dst.mkdirs()
-        val html = File(src, "index.html").readText(Charsets.UTF_8)
-        val tag = Regex("<script src=\"([^\"]+)\"></script>\n")
-        val names = tag.findAll(html).map { it.groupValues[1] }.toList()
-        if (names.size < 30) throw GradleException("index.html does not list the scripts as expected")
-        val sb = StringBuilder("/* GymDay: the page's scripts in one file, in the page's order. Made at build time from the files named below (tools/bundle.py). */\n")
-        for (n in names) {
-            val t = File(src, n).readText(Charsets.UTF_8)
-            sb.append("/* ==== ").append(n).append(" ==== */\ntry {\n").append(t)
-            if (!t.endsWith("\n")) sb.append("\n")
-            sb.append("} catch (e) { setTimeout(function () { throw e; }, 0); }\n")
-        }
-        File(dst, "gymday.js").writeText(sb.toString(), Charsets.UTF_8)
-        var first = true
-        File(dst, "index.html").writeText(tag.replace(html) { if (first) { first = false; "<script src=\"gymday.js\"></script>\n" } else "" }, Charsets.UTF_8)
-        val skip = names.toSet() + "index.html"
-        src.walkTopDown().filter { it.isFile }.forEach { f ->
-            val rel = f.relativeTo(src).invariantSeparatorsPath
-            if (rel !in skip) f.copyTo(File(dst, rel), overwrite = true)
-        }
-    }
+    doFirst { outDir.deleteRecursively(); outDir.mkdirs() }
+    val must = if (System.getenv("GYMDAY_RELEASE") == "1") listOf("--must") else emptyList()
+    commandLine(listOf(System.getenv("GYMDAY_PYTHON") ?: "python3", "-I", rootProject.file("tools/bundle.py").path, src.path, File(outDir, "www").path, "--lines=" + File(outDir, "lines.txt").path) + must)
 }
 tasks.named("preBuild") { dependsOn(bundleWww) }
 
@@ -140,8 +123,10 @@ dependencies {
     implementation("androidx.camera:camera-view:1.6.2")
     implementation("androidx.activity:activity:1.12.4")                           // ScanActivity is a ComponentActivity (back handling, the camera's lifecycle)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")          // 1.78 (88, 93): the words on a photo, read on the phone; the reader itself comes with Play services, so the app grows by about 0.3 MB
     // 1.55: the page is served from https://appassets.androidplatform.net (WebViewAssetLoader) instead of file://
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("com.google.firebase:firebase-messaging:24.1.2")          // 1.78 (18): notifications from clubs; started only when the server hands out what it needs (Push.java)
     // 1.59: GymDay's own listener (Ears.java): Moonshine's speech library (MIT licence, github.com/moonshine-ai/moonshine).
     // Only its own classes and native code: the extras it lists (AppCompat, Material, OkHttp, WorkManager) are for its sample
     // screens and its downloader, which GymDay doesn't use.

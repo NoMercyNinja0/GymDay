@@ -115,7 +115,7 @@
   function card(f, whole) {
     const k = key(f), p = f.post, ph = photos(f), r = real(f), kg = kgOf(f), many = clubs().length > 1, L = window.Lifted171;
     const to = p && many && Array.isArray(p.clubs) && p.clubs.length === 1 ? ` · ${esc(p.clubs[0].name)}` : '', fig = [];
-    if (num(f.gym_ms) > 0) fig.push([esc(A.fmtDur(+f.gym_ms)), 'in the gym']); if (kg > 0) fig.push([big(kg), 'lifted']); fig.push([num(f.set_count), num(f.set_count) === 1 ? 'set' : 'sets']); if (fig.length < 3) fig.push([num(f.ex_count), num(f.ex_count) === 1 ? 'exercise' : 'exercises']);
+    if (num(f.gym_ms) > 0) fig.push([esc(A.fmtDur(+f.gym_ms)), 'in the gym']); if (kg > 0) fig.push([big(kg), 'lifted']); if (num(f.set_count) > 0) fig.push([num(f.set_count), num(f.set_count) === 1 ? 'set' : 'sets']); if (fig.length < 3) fig.push([num(f.ex_count), num(f.ex_count) === 1 ? 'exercise' : 'exercises']);
     const SH = window.Share172, ls = SH && !whole ? SH.lines(f, 3) : '';          // 1.72: what was done, in the post itself
     const opens = !!sess(f) || !!(f.detail && (f.detail.items || []).length), body = `<span class="po-tx"><span class="po-t">${esc(f.day_name || 'Workout')}</span><span class="po-f">${fig.map(([a, b]) => `<span><b>${a}</b><i>${b}</i></span>`).join('')}</span></span>${!ph && r ? `<span class="po-art">${L.pic(r.k, '', true)}</span>` : ''}${ls}`;
     const chips = [r ? `<span class="po-c">${ph ? L.pic(r.k) : ''}${esc(r.words)}</span>` : '', !num(f.prs) ? '' : SH ? (whole && SH.recs(f).length ? '' : SH.chip(f, k)) : `<span class="po-c rec">${ic('trophy', 17, 2)}${plural(num(f.prs), 'new record')}</span>`, window.WorkIn176 ? window.WorkIn176.chip(f) : ''].join('');
@@ -126,7 +126,7 @@
 
   // ---------------- the page ----------------
   // the finished workouts that can be posted, newest first; the one offered is the newest that has no post yet
-  const done = () => D.sessions.filter(s => s.end && s.keep !== false).slice(0, 40).filter(s => A.sessStat(s).sets > 0), posted = s => { const f = mineOf(s); return !!(f && f.post); };
+  const done = () => D.sessions.filter(s => s.end && s.keep !== false).slice(0, 40).filter(s => A.sessStat(s).sets + (A.sessStat(s).cd || 0) > 0), posted = s => { const f = mineOf(s); return !!(f && f.post); };
   const newest = () => { const l = done(); return l.slice(0, 15).find(s => !posted(s)) || l[0] || null; };
   function newCard() { const s = newest(); return `<button type="button" class="card po-new" data-act="poNew"><span class="po-cam">${ic('camera', 24, 2)}</span><span class="grow"><b>Share a workout</b><span>${!s ? 'Finish one, then post it here' : posted(s) || Date.now() - s.start > 3 * 86400000 ? 'With a photo or a few words' : `${esc(s.dayName || 'Workout')}, ${esc(A.fmtDate(s.start).toLowerCase().replace(/^(?!today|yesterday).*/, () => A.fmtDate(s.start)))}`}</span></span>${ic('chevR', 20, 2, 'n-chev')}</button>`; }
   function liveRow() {
@@ -221,9 +221,10 @@
     // two fingers make a photo bigger; one moves it then; a tap closes, or takes it back to its size
     d.querySelectorAll('.po-fp img').forEach(im => {
       let z = 1, x = 0, y = 0, d0 = 0, z0 = 1, px = 0, py = 0, moved = false; const set = () => { im.style.transform = z > 1.01 ? `translate(${x}px, ${y}px) scale(${z})` : ''; s.style.overflowX = z > 1.01 ? 'hidden' : ''; }, gap = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-      im.addEventListener('touchstart', e => { moved = false; if (e.touches.length === 2) { d0 = gap(e.touches); z0 = z; moved = true; } else { px = e.touches[0].clientX - x; py = e.touches[0].clientY - y; } }, { passive: true });
-      im.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { e.preventDefault(); z = Math.max(1, Math.min(4, z0 * gap(e.touches) / d0)); if (z <= 1.01) { x = 0; y = 0; } set(); } else if (z > 1.01) { e.preventDefault(); moved = true; const mx = im.clientWidth * (z - 1) / 2, my = im.clientHeight * (z - 1) / 2; x = Math.max(-mx, Math.min(mx, e.touches[0].clientX - px)); y = Math.max(-my, Math.min(my, e.touches[0].clientY - py)); set(); } }, { passive: false });
-      im.addEventListener('touchend', () => { d0 = 0; }, { passive: true }); im.addEventListener('click', () => { if (moved) { moved = false; return; } if (z > 1.01) { z = 1; x = 0; y = 0; set(); } else shut(); });
+      const within = () => { const mx = im.clientWidth * (z - 1) / 2, my = im.clientHeight * (z - 1) / 2; x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y)); }, hold1 = t => { px = t.clientX - x; py = t.clientY - y; };          // 1.78 (115): the photo's edge never comes inside the screen, also while it shrinks; and the finger that stays after a pinch takes hold where it is (the photo jumped)
+      im.addEventListener('touchstart', e => { moved = false; if (e.touches.length === 2) { d0 = gap(e.touches); z0 = z; moved = true; } else hold1(e.touches[0]); }, { passive: true });
+      im.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { e.preventDefault(); z = Math.max(1, Math.min(4, z0 * gap(e.touches) / d0)); if (z <= 1.01) { x = 0; y = 0; } else within(); set(); } else if (z > 1.01) { e.preventDefault(); moved = true; x = e.touches[0].clientX - px; y = e.touches[0].clientY - py; within(); set(); } }, { passive: false });
+      const lift = e => { d0 = 0; if (e.touches.length) hold1(e.touches[0]); }; im.addEventListener('touchend', lift, { passive: true }); im.addEventListener('touchcancel', lift, { passive: true }); im.addEventListener('click', () => { if (moved) { moved = false; return; } if (z > 1.01) { z = 1; x = 0; y = 0; set(); } else shut(); });
     });
   }
 
@@ -267,12 +268,12 @@
   const askFor = () => { check().catch(() => { /* no internet: it is asked again before the post is sent */ }); };
   async function check() { const d = dr; if (!d || d.known) return; const f = await C.clubs.postGet(uid(), String(d.s.id)).catch(e => { if (/not in a club/i.test(e.message || '')) return null; throw e; }); if (dr !== d) return; d.known = true; if (f && f.post) { const w = d.words, ph = d.ph; begin(d.s, f); if (w) dr.words = w; if (ph.length) dr.ph = dr.ph.concat(ph).slice(0, LIMIT); one[key(f)] = f; if (A.top().name === 'postNew') A.rerender(); } }
   ACT.poNew = el => { const id = el && el.dataset ? el.dataset.id : '', s = id ? D.sessions.find(x => String(x.id) === String(id)) : newest(); if (!s) { toast('Finish a workout first, then share it here'); A.setRoot('workouts'); return; } if (!$('#sheet').classList.contains('hidden')) A.closeSheet(); if (!clubs().length) { A.setRoot('clubs'); return; } const go = () => { if (dr && !dr.edit && !id && (dr.ph.length || dr.words)) compose(dr.s); else compose(s); }; const sf = window.Safety; if (sf && sf.rulesOk && !sf.rulesOk() && sf.rules) sf.rules(go); else go(); };
-  const WEBP = (() => { try { const c = document.createElement('canvas'); c.width = c.height = 2; return c.toDataURL('image/webp').startsWith('data:image/webp'); } catch (e) { return false; } })();
+  const WEBP = window.Fast.lazy(() => { try { const c = document.createElement('canvas'); c.width = c.height = 2; return c.toDataURL('image/webp').startsWith('data:image/webp'); } catch (e) { return false; } }, true);
   // a photo made small enough for a phone's data: at most 1440 px, about 250 KB. Drawing it again leaves out the place and the camera's notes
   const shrink = src => new Promise(res => {
     const im = new Image(); im.onerror = () => res(null);
     im.onload = () => { try {
-      const W = im.naturalWidth, H = im.naturalHeight, type = WEBP ? 'image/webp' : 'image/jpeg', to = (w, h, t, q) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, w, h); return c.toDataURL(t, q); }; if (!(W >= 40 && H >= 40)) { res(null); return; }
+      const W = im.naturalWidth, H = im.naturalHeight, type = WEBP() ? 'image/webp' : 'image/jpeg', to = (w, h, t, q) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, w, h); return c.toDataURL(t, q); }; if (!(W >= 40 && H >= 40)) { res(null); return; }
       let side = 1440, q = 0.8, out = '', w = 0, h = 0; for (let i = 0; i < 9; i++) { const k = Math.min(1, side / Math.max(W, H)); w = Math.max(40, Math.round(W * k)); h = Math.max(40, Math.round(H * k)); out = to(w, h, type, q); if (out.length <= 330000) break; if (q > 0.62) q -= 0.09; else side = Math.round(side * 0.84); }
       if (!okPic(out) || out.length > 430000) { res(null); return; } const k = 26 / Math.max(w, h); let t = to(Math.max(4, Math.round(w * k)), Math.max(4, Math.round(h * k)), type, 0.5); if (!PIC.test(t) || t.length > 2300) t = '';
       res({ data: out, w, h, t, url: address(out) });
@@ -291,7 +292,7 @@
   const ready = d => !d.busy && !d.wait && (d.ph.length > 0 || !!tidy(d.words));
   function wake() { const d = dr, b = $('#poGo'), n = $('#poCount'); if (!d) return; if (b) b.disabled = !ready(d); if (n) { const left = WORDS - d.words.length; n.textContent = left <= 60 ? `${left} left` : ''; } }
   document.addEventListener('input', e => { if (e.target && e.target.id === 'poWords' && dr) { dr.words = e.target.value; dr.err = ''; const x = $('#poErr'); if (x) x.remove(); fitBox(e.target); wake(); } });
-  const statLine = s => { const w = window.Lifted171 ? window.Lifted171.sum(s).v : A.sessStat(s).vol; return [esc(A.fmtDate(s.start)), esc(A.fmtDur(S.gymMs(s))), w > 0 ? `${A.fmtBig(Math.round(w))}\u00a0${unit()}` : plural(A.sessStat(s).sets, 'set')].join(', '); };
+  const statLine = s => { const w = window.Lifted171 ? window.Lifted171.sum(s).v : A.sessStat(s).vol; return [esc(A.fmtDate(s.start)), esc(A.fmtDur(S.gymMs(s))), w > 0 ? `${A.fmtBig(Math.round(w))}\u00a0${unit()}` : window.Cardio178 ? esc(window.Cardio178.did(s)) : plural(A.sessStat(s).sets, 'set')].join(', '); };
   const goText = d => (d.busy ? d.say || 'Posting…' : d.edit ? 'Save' : 'Post');
   VIEWS.postNew = {
     noNav: true,

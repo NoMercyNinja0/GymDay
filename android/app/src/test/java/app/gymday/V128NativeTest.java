@@ -35,8 +35,8 @@ public class V128NativeTest {
         List<Sessions.Row> rows = new ArrayList<>();
         rows.add(new Sessions.Row(5 * H, 6 * H, "gym", "Weights", "com.oplus.health"));
         rows.add(new Sessions.Row(2 * H, 3 * H, "gym", "Strength", "app.gymday"));                 // GymDay's own: left out
-        rows.add(new Sessions.Row(1 * H, 1 * H + 5 * MIN, "gym", "", "com.watch"));                // 5 minutes: left out
-        rows.add(new Sessions.Row(0, 6 * H, "other", "", "com.watch"));                              // 6 hours: left out
+        rows.add(new Sessions.Row(1 * H, 1 * H + 40000, "gym", "", "com.watch"));                  // 40 seconds: left out (1.78: from a minute on; missed.js wants ten)
+        rows.add(new Sessions.Row(0, 25 * H, "other", "", "com.watch"));                             // more than a day: left out
         rows.add(new Sessions.Row(3 * H, 3 * H + 40 * MIN, "sport", null, null));
         rows.add(new Sessions.Row(4 * H, 5 * H, "hiit", "A very long title that goes on and on and on and on past sixty letters", "com.x"));
         JSONObject o = new JSONObject(Sessions.json(rows, "app.gymday"));
@@ -53,10 +53,13 @@ public class V128NativeTest {
     }
 
     @Test
-    public void atMostSixty() throws Exception {
+    public void atMostTwoHundredTheNewest() throws Exception {
         List<Sessions.Row> rows = new ArrayList<>();
-        for (int i = 0; i < 80; i++) rows.add(new Sessions.Row(i * H, i * H + 30 * MIN, "gym", "", "w"));
-        assertEquals(60, new JSONObject(Sessions.json(rows, "app.gymday")).getJSONArray("items").length());
+        for (int i = 0; i < 230; i++) rows.add(new Sessions.Row(i * H, i * H + 30 * MIN, "gym", "", "w"));
+        JSONArray a = new JSONObject(Sessions.json(rows, "app.gymday")).getJSONArray("items");
+        assertEquals(200, a.length());
+        assertEquals(30 * H, a.getJSONObject(0).getLong("s"));
+        assertEquals(229 * H, a.getJSONObject(199).getLong("s"));
         assertEquals(0, new JSONObject(Sessions.json(new ArrayList<>(), "app.gymday")).getJSONArray("items").length());
     }
 
@@ -98,7 +101,7 @@ public class V128NativeTest {
         assertEquals(MainActivity.ACTION_GO, i.getAction());
         assertEquals("mealphoto", i.getStringExtra("to"));
         assertTrue((i.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
-        assertEquals(MainActivity.class.getName(), i.getComponent().getClassName());
+        assertEquals(Home.class.getName(), i.getComponent().getClassName());
         assertEquals("food", new GoTile.Food().to());
         List<ResolveInfo> l = RuntimeEnvironment.getApplication().getPackageManager().queryIntentServices(new Intent(TileService.ACTION_QS_TILE).setPackage(RuntimeEnvironment.getApplication().getPackageName()), 0);
         List<String> names = new ArrayList<>();

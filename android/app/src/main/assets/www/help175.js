@@ -1,8 +1,9 @@
 /* GymDay 1.75 · the words about what is new: Help and the page descriptions (help175.js). Each goes with its own part: switched off, it is not written about. */
 (function () {
   'use strict';
-  const A = window.App, H = window.Help, N = window.N166; if (!A || !H || !H.HELP || !N || !N.on()) return;
-  const clean = q => String(q).replace(/^[“"]/, ''), topic = id => H.HELP.find(x => x[0] === id), miss = [];
+  const A = window.App, H = window.Help, N = window.N166; if (!A || !H || !H.later || !N || !N.on()) return; const miss = []; window.Help175 = { miss };
+  H.later(() => {          // 1.78: when Help is first needed (help.js)
+  const clean = q => String(q).replace(/^[“"]/, ''), topic = id => H.HELP.find(x => x[0] === id);
   // after: how the question starts that this one follows ('' = first in its topic)
   const add = (id, after, q, a) => { const s = topic(id); if (!s) { miss.push(id); return; } const i = after ? s[3].findIndex(x => clean(x[0]).startsWith(after)) : -1; if (after && i < 0) miss.push('after ' + after); s[3].splice(i + 1, 0, [q, a]); };
   const swap = (id, start, re, to) => { const s = topic(id), q = s && s[3].find(x => clean(x[0]).startsWith(start)); if (!q || !re.test(q[1])) { miss.push('swap ' + start); return; } q[1] = q[1].replace(re, to); };
@@ -43,7 +44,8 @@
   if (window.First175) {
     add('start', 'What is a “day”?', 'Things to try, and How is GymDay so far? (1.75)', 'In your first week, Today shows a few things to try: a meal photo, a workout, a club. Each is ticked once you have done it, and ✕ hides them for good. After some days GymDay asks once how it is going: Good, Okay or Not good, and a few words if you like. Your answer is saved on GymDay’s server with your account, your app version and whether you use Android or iPhone, and only the person who looks after GymDay reads it. It is deleted when you delete your account. GymDay asks at most twice. To write at any other time: Settings → Send feedback.');
   }
+  });
+
   window.About171 = Object.assign(window.About171 || {}, window.Food175 ? { foodPattern: ['🍽', 'Your food patterns', 'The foods you have most, what you have with what, and where your protein comes from, over the last 60 days. Worked out on your phone; no targets and no advice.', 'food'] } : {},
     window.First175 ? { feedback: ['💬', 'Feedback', 'What people answered when GymDay asked how it is going. It shows no names. Only the person who looks after GymDay can open this page.', 'data'] } : {});
-  window.Help175 = { miss };
 })();

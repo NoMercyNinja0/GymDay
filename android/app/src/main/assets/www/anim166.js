@@ -33,13 +33,13 @@
       if (!r || !r.width || r.top > innerHeight - 40) { h.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' }).onfinish = gone; setTimeout(gone, 700); return; }
       // the page shows; the ring is drawn round the dumbbell, which fades, and settles on Today's readiness ring
       const g = h.querySelector('.hl-g'), b = h.querySelector('.hl-bar'), c = h.querySelector('.hl-ring'), box = g.getBoundingClientRect(), k = r.width / (box.width * 124 / 160), dx = r.left + r.width / 2 - (box.left + box.width / 2), dy = r.top + r.height / 2 - (box.top + box.height / 2);
-      h.classList.add('go'); h.animate([{ backgroundColor: getComputedStyle(h).backgroundColor }, { backgroundColor: 'rgba(0,0,0,0)' }], { duration: 300, delay: 120, easing: 'ease-out', fill: 'forwards' });
-      b.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 240, easing: 'ease-in', fill: 'forwards' });
-      const arc = ring.querySelector('.n-ra'), tone = arc ? getComputedStyle(arc).stroke : ''; if (tone && tone !== 'none') c.animate([{ stroke: '#22D3FF' }, { stroke: '#22D3FF', offset: .45 }, { stroke: tone }], { duration: 560, fill: 'forwards' });
-      c.animate([{ strokeDashoffset: 100, opacity: 1 }, { strokeDashoffset: 100 - Math.max(8, 100 * num((ring.closest('#ttReady').textContent.match(/\d+/) || [80])[0]) / 100), opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.5, 0, .2, 1)', fill: 'forwards' });
-      g.animate([{ transform: 'none', opacity: 1 }, { transform: 'none', opacity: 1, offset: .3 }, { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 1, offset: .92 }, { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0 }], { duration: 620, easing: 'cubic-bezier(.6, 0, .2, 1)', fill: 'forwards' }).onfinish = gone; setTimeout(gone, 1200);
+      h.classList.add('go'); h.animate([{ backgroundColor: getComputedStyle(h).backgroundColor }, { backgroundColor: 'rgba(0,0,0,0)' }], { duration: 220, delay: 60, easing: 'ease-out', fill: 'forwards' });
+      b.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 170, easing: 'ease-in', fill: 'forwards' });
+      const arc = ring.querySelector('.n-ra'), tone = arc ? getComputedStyle(arc).stroke : ''; if (tone && tone !== 'none') c.animate([{ stroke: K178('#22D3FF') }, { stroke: K178('#22D3FF'), offset: .45 }, { stroke: tone }], { duration: 400, fill: 'forwards' });
+      c.animate([{ strokeDashoffset: 100, opacity: 1 }, { strokeDashoffset: 100 - Math.max(8, 100 * num((ring.closest('#ttReady').textContent.match(/\d+/) || [80])[0]) / 100), opacity: 1 }], { duration: 270, easing: 'cubic-bezier(.5, 0, .2, 1)', fill: 'forwards' });
+      g.animate([{ transform: 'none', opacity: 1 }, { transform: 'none', opacity: 1, offset: .3 }, { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 1, offset: .92 }, { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0 }], { duration: 440, easing: 'cubic-bezier(.6, 0, .2, 1)', fill: 'forwards' }).onfinish = gone; setTimeout(gone, 1000);
     }
-    V.hello = () => { if (calm()) return leave(); let at = t0; try { const f = performance.getEntriesByName('first-contentful-paint')[0]; if (f) at = f.startTime; } catch (e) { } setTimeout(leave, Math.max(0, 480 - (performance.now() - at))); };          // never longer than the plates need to load
+    V.hello = () => { if (calm()) return leave(); let at = t0; try { const f = performance.getEntriesByName('first-contentful-paint')[0]; if (f) at = f.startTime; } catch (e) { } setTimeout(leave, Math.max(0, 300 - (performance.now() - at))); };          // never longer than the plates need to load (1.78: a third quicker, and so is what follows: the page is there about 0.3 s sooner on every phone)
     const af = A.afterRender; let first = true; A.afterRender = name => { if (af) af(name); if (first) { first = false; requestAnimationFrame(() => V.hello()); } };
     if ($('#view') && $('#view').firstElementChild) { first = false; requestAnimationFrame(() => V.hello()); }          // the page was drawn before this file was read
     setTimeout(() => { if (!done) leave(); }, 6000);          // whatever happens, the page is never kept behind it
@@ -57,16 +57,20 @@
     const name = el => (el.dataset.act ? { a: el.dataset.act, id: el.dataset.id || '', p: el.dataset.p || el.dataset.v || '', t: el.textContent.trim().slice(0, 60) } : null);
     function find(o) { if (!o.n) return null; const L = $$(`#view [data-act="${o.n.a}"]`).filter(x => (x.dataset.id || '') === o.n.id && (x.dataset.p || x.dataset.v || '') === o.n.p); const el = L.find(x => x.textContent.trim().slice(0, 60) === o.n.t) || L[0]; return el ? el.closest(ROW) || el : null; }
     // run(change, play): the change of page inside a view transition; play(vt) draws the movement, or nothing moves when it was no change of page
+    // 1.78: what moved the two pictures is ended with the move. Left standing (they fill), it lay over the next move, and with a number marked in a box Chrome 158 ended the whole page there: a workout begun
+    // with a tap on its day, a number touched, back. (30 Dec, found by the random walks; the smallest page that shows it is in the build note.) A marking is taken away before a move as well.
+    let moves = [];
     function run(change, play) {
+      const mine = moves = []; let over = false; try { const s = window.getSelection(); if (s && s.type === 'Range') s.removeAllRanges(); } catch (e) { /* nothing marked */ }
       busy = true; root.classList.add('vt166'); const t0 = performance.now(); let ran = false, moved = null, d0 = A.depth();
       const once = () => { if (ran) return; ran = true; const w = performance.now() - t0; slow = w > 160 ? slow + 1 : 0; V.vt = true; pass = true; try { change(); } finally { pass = false; V.vt = false; } moved = A.depth() !== d0; };
-      const fin = () => { busy = false; root.classList.remove('vt166'); };
+      const fin = () => { if (over) return; over = true; busy = false; root.classList.remove('vt166'); mine.forEach(a => { try { a.cancel(); } catch (e) { /* gone */ } }); };
       try {
         const vt = document.startViewTransition(once);
-        vt.ready.then(() => { if (moved) play(); else vt.skipTransition(); }).catch(() => { }); vt.finished.then(fin, fin); setTimeout(() => { once(); }, 700); setTimeout(() => { if (busy) fin(); }, 2500);
+        vt.ready.then(() => { if (moved) play(); else vt.skipTransition(); }).catch(() => { }); vt.finished.then(fin, fin); setTimeout(() => { once(); }, 700); setTimeout(fin, 2500);
       } catch (e) { fin(); once(); }
     }
-    const anim = (kf, o, el) => { try { root.animate(kf, Object.assign({ fill: 'both', pseudoElement: `::view-transition-${el}(root)` }, o)); } catch (e) { } };
+    const anim = (kf, o, el) => { try { moves.push(root.animate(kf, Object.assign({ fill: 'both', pseudoElement: `::view-transition-${el}(root)` }, o))); } catch (e) { } };
     function open(el, change) {
       const card = el.closest(ROW) || el, r = card.getBoundingClientRect(), rad = Math.min(26, parseFloat(getComputedStyle(card).borderRadius) || 16), d = A.depth(); if (!seen(r)) { pass = true; try { change(); } finally { pass = false; } return; }
       while (from.length && from[from.length - 1].d >= d) from.pop();
@@ -146,11 +150,11 @@
       if (!box || calm() || !F) return; const figs = $$('.bodyfig', box).filter(f => !f.closest('.no-lit, .thumb') && f.querySelector('.bm3, .bm2')); if (!figs.length) return;
       const order = [...new Set(figs.flatMap(f => $$('.bm3, .bm2', f).map(p => F.group(p.dataset.part))))].filter(Boolean); if (!order.length) return; const step = Math.min(130, 620 / order.length);
       const play = f => { f.classList.remove('wait166'); f.classList.add('lit166'); setTimeout(() => f.classList.remove('lit166'), 1500); };
-      figs.forEach(f => {
+      window.Fast.after(() => figs.map(f => f.getBoundingClientRect()), R => figs.forEach((f, k) => {          // (1.78, 26: where they all are first, then the lights)
         $$('.bm3, .bm2, .bf-glow path[data-part]', f).forEach(p => p.style.setProperty('--ld', (120 + order.indexOf(F.group(p.dataset.part)) * step) + 'ms'));
-        const r = f.getBoundingClientRect(); if (r.top < innerHeight - r.height * .3 || !window.IntersectionObserver) { play(f); return; }
+        const r = R[k]; if (r.top < innerHeight - r.height * .3 || !window.IntersectionObserver) { play(f); return; }
         f.classList.add('wait166'); const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); play(f); } }, { threshold: .3 }); io.observe(f);          // further down the page: it waits unlit until it is looked at
-      });
+      }));
     }
     V.light = light;
     const af = A.afterRender; A.afterRender = name => { if (af) af(name); const opened = name !== view; view = name; if (opened) light($('#view')); };
@@ -195,9 +199,9 @@
   function best(s, vol) { const o = D.sessions.filter(x => x.id !== s.id && x.start < s.start); return vol > 0 && o.length >= 3 && o.every(x => A.sessStat(x).vol < vol); }
   function hero(s) {
     const st = A.sessStat(s), exN = s.items.filter(it => !it.skipped && it.sets.some(x => x.done)).length, G = window.Share166, dur = A.fmtDur(st.ms), n = [];
-    if (st.ms > 0) n.push([dur, 'in the gym']); if (st.vol > 0 && A.repsOn()) n.push([`${A.fmtBig(st.vol)} ${A.unit()}`, best(s, st.vol) ? 'lifted, your most yet' : 'lifted']); n.push([plural(st.sets, 'set'), plural(exN, 'exercise')]);
+    if (st.ms > 0) n.push([dur, 'in the gym']); if (st.vol > 0 && A.repsOn()) n.push([`${A.fmtBig(st.vol)} ${A.unit()}`, best(s, st.vol) ? 'lifted, your most yet' : 'lifted']); n.push([plural(st.sets, 'set'), plural(exN, 'exercise')]); const cd = window.Cardio178 ? window.Cardio178.stats(s) : null; if (cd) n.splice(0, n.length, ...cd);          // 1.78: a run says how far and how long
     const f = G && G.facts ? G.facts(s) : null, fig = f && G.figure ? G.figure(f.lit) : null, nm = String(s.dayName || 'Workout');
-    return `<div class="fin166" id="finHero"><i class="hal"></i><i class="rg"></i><i class="rg b"></i><div class="fig${fig && fig.full ? ' full' : ''}" id="finFig" aria-hidden="true"></div><div class="tx"><div class="h${nm.length > 22 ? ' s' : ''}">${esc(nm)}, done</div>${n.map(([a, b], i) => `<div class="n" style="--i:${i}"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div></div>`;
+    return `<div class="fin166" id="finHero"><i class="hal"></i><i class="rg"></i><i class="rg b"></i><div class="fig${fig && fig.full ? ' full' : ''}" id="finFig" aria-hidden="true"></div><div class="tx"><div class="h${nm.length > 22 ? ' s' : ''}">${esc(nm)}, ${window.FunPlay178 ? window.FunPlay178.done(s) : 'done'}</div>${n.map(([a, b], i) => `<div class="n" style="--i:${i}"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div></div>`;
   }
   const mRow = (icon, a, b) => `<div class="mr166"><span class="ic">${window.N166 ? window.N166.ic(icon, 20, 2) : ''}</span><span class="grow"><b>${esc(a)}</b>${b ? `<small>${esc(b)}</small>` : ''}</span></div>`;
   function records(s) {
@@ -228,7 +232,7 @@
   }
   // each moment plays when it comes into view, once
   function watch() {
-    const L = $$('#sheet .play166'); if (!L.length) return; const go = b => { if (b.dataset.on) return; b.dataset.on = '1'; const c = b.firstElementChild; c.classList.add('on'); if (calm()) return; const w = c.classList; setTimeout(() => { if (!c.isConnected) return; if (w.contains('rec')) sparks(c, '50%', '66%', 18, 130, GOLD); else if (w.contains('wk')) sparks(c, '27%', '52%', 18, 110, ['#FFD98F', '#FF9A3D', '#FFF1D2']); else if (w.contains('lf7')) { if (!w.contains('mile')) return; sparks(c, '50%', '48%', 20, 140, ['#7FE6FF', '#3D8BFF', '#FFFFFF']); } else sparks(c, '50%', '38%', 18, 120, GOLD); buzz(14); }, w.contains('rec') ? 780 : w.contains('wk') ? 520 : 900); };
+    const L = $$('#sheet .play166'); if (!L.length) return; const go = b => { if (b.dataset.on) return; b.dataset.on = '1'; const c = b.firstElementChild; c.classList.add('on'); if (calm()) return; const w = c.classList; setTimeout(() => { if (!c.isConnected) return; if (w.contains('rec')) sparks(c, '50%', '66%', 18, 130, GOLD); else if (w.contains('wk')) sparks(c, '27%', '52%', 18, 110, ['#FFD98F', '#FF9A3D', '#FFF1D2']); else if (w.contains('lf7')) { if (!w.contains('mile')) return; sparks(c, '50%', '48%', 20, 140, [K178('#7FE6FF'), K178('#3D8BFF'), '#FFFFFF']); } else sparks(c, '50%', '38%', 18, 120, GOLD); buzz(14); }, w.contains('rec') ? 780 : w.contains('wk') ? 520 : 900); };
     if (!window.IntersectionObserver) { L.forEach(go); return; } const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); go(e.target); } }), { root: $('#sheet .panel'), threshold: .45 }); L.forEach(b => io.observe(b));
   }
   V.sparks = sparks; V.turn = turn; V.parse = parse; V.calm = calm;

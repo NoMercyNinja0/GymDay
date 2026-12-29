@@ -27,7 +27,7 @@
   { const a0 = A.afterRender; A.afterRender = function (name) { const r = a0 ? a0.apply(this, arguments) : undefined; fill(); return r; }; }
   document.addEventListener('toggle', e => { if (e.target && e.target.open && e.target.querySelector && e.target.querySelector('.g2[data-g2]')) fill(); }, true);
   let t2 = 0; window.addEventListener('resize', () => { clearTimeout(t2); t2 = setTimeout(fill, 180); });
-  try { if (document.fonts) { if (document.fonts.ready) document.fonts.ready.then(() => { K.newFont(); fill(); }); if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { K.newFont(); fill(); }); } } catch (e) { /* no font events: the first measure stays */ }
+  window.Fast.fonts(() => { K.newFont(); fill(); });
 
   // the parts every graph has: the dates under it, the name of that side, and the numbers
   function under(cols, geo, xname, rows) {

@@ -163,7 +163,7 @@
   const SHORT = { bus: 'Bus', lorry: 'Lorry', plane: 'Plane', liberty: 'Liberty statue' }, PATH = Object.keys(NAME);
   const LEAST = 40;          // kg; nothing is said about less
   let gid = 0;
-  const pic = (k, cls, grad) => { const g = grad ? `lf7g${++gid}` : ''; return `<svg viewBox="0 0 32 32" class="${cls || ''}" aria-hidden="true" focusable="false"${g ? ` style="color:url(#${g})"` : ''}>${g ? `<defs><linearGradient id="${g}" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#22E3FF"/><stop offset="1" stop-color="#3D7BFF"/></linearGradient></defs>${PIC[k].replace(/currentColor/g, `url(#${g})`)}` : PIC[k]}</svg>`; };
+  const pic = (k, cls, grad) => { const g = grad ? `lf7g${++gid}` : ''; return `<svg viewBox="0 0 32 32" class="${cls || ''}" aria-hidden="true" focusable="false"${g ? ` style="color:url(#${g})"` : ''}>${g ? `<defs><linearGradient id="${g}" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${K178('#22E3FF')}"/><stop offset="1" stop-color="${K178('#3D7BFF')}"/></linearGradient></defs>${PIC[k].replace(/currentColor/g, `url(#${g})`)}` : PIC[k]}</svg>`; };
 
   // the same picture on a canvas (the card to share)
   const made = {};

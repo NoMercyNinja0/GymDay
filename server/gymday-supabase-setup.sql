@@ -1,11 +1,11 @@
--- GymDay: the whole server for a Supabase project, as of GymDay 1.77 (server v1.25): tables, rules, functions and who may call them.
+-- GymDay: the whole server for a Supabase project, as of GymDay 1.78 (server v1.28): tables, rules, functions and who may call them.
 -- Run it once in the SQL Editor of your own project. It is safe to run again, and it brings a server set up with an older copy of this file up to date.
 -- The app never reads a table directly: row level security is on everywhere, and people can only call the functions listed at the end.
 -- After it: put your own account in gd_admins (it reads the reports), and see README.md for the email texts, the AI function and its secret.
 -- gd_wk_links starts empty: a row (platform android or ios, the address of your own app, shown true) tells friends on an older version where the update is.
 set check_function_bodies = false;
 
--- ======== functions (152)
+-- ======== functions (173)
 -- an older version of a function that answered with another type has to go first
 do $$ declare r record; begin
   for r in select p.oid::regprocedure as f from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and p.proname ~ '^gd[xs]?_' loop execute 'drop function if exists ' || r.f || ' cascade'; end loop;
@@ -966,6 +966,15 @@ perform set_config('response.headers', json_build_array(json_build_object('Locat
 return 'Opening GymDay. If nothing happens: open GymDay, tap Clubs, then Join with a code, and type ' || v;
 end $function$;
 
+CREATE OR REPLACE FUNCTION public.gd_idno(p text)
+ RETURNS bigint
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select (ascii(right(p, 1)) + case when length(p) > 1 then 128 * ascii(right(left(p, -1), 1)) else 0 end + case when length(p) > 2 then 16384 * ascii(right(left(p, -2), 1)) else 0 end)::bigint
+$function$;
+
 CREATE OR REPLACE FUNCTION public.gd_is_admin()
  RETURNS boolean
  LANGUAGE sql
@@ -1620,6 +1629,55 @@ begin
   return jsonb_build_object('items', v_items, 'more', v_n > v_lim);
 end $function$;
 
+CREATE OR REPLACE FUNCTION public.gd_problem(p_list jsonb, p_os text DEFAULT ''::text, p_osv text DEFAULT ''::text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid(); v_day date := (now() at time zone 'utc')::date; v_ok integer; x jsonb; v_msg text;
+begin
+  if jsonb_typeof(p_list) is distinct from 'array' then raise exception 'A list is needed'; end if;
+  if char_length(p_list::text) > 20000 then raise exception 'Too long'; end if;
+  delete from gd_problems where day < v_day - 90;
+  v_ok := gdx_better_take(v_uid, 'problem', least(jsonb_array_length(p_list), 10), 20);
+  for x in select e from jsonb_array_elements(p_list) with ordinality t(e, i) where jsonb_typeof(e) = 'object' order by i limit v_ok loop
+    v_msg := gdx_better_text(x->>'m', 160); if v_msg = '' then continue; end if;
+    insert into gd_problems (day, app, os, osv, page, kind, msg, place, trace, n)
+    values (v_day, case when x->>'v' ~ '^[0-9]{1,6}$' then (x->>'v')::integer else 0 end, case when p_os in ('android', 'iphone', 'web') then p_os else '' end, left(regexp_replace(coalesce(p_osv, ''), '[^0-9A-Za-z. ]', '', 'g'), 16),
+      left(regexp_replace(coalesce(x->>'p', ''), '[^0-9A-Za-z_-]', '', 'g'), 24), case when x->>'k' in ('error', 'promise', 'load') then x->>'k' else 'error' end, v_msg, gdx_better_text(x->>'w', 60), gdx_better_text(x->>'s', 200),
+      case when x->>'n' ~ '^[0-9]{1,4}$' then greatest(1, (x->>'n')::integer) else 1 end)
+    on conflict (day, app, os, osv, page, kind, msg, place) do update set n = least(1000000, gd_problems.n + excluded.n), phones = gd_problems.phones + 1;
+  end loop;
+  return v_ok;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_problem_done(p_msg text, p_place text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v integer;
+begin
+  if not gd_is_admin() then raise exception 'Only the person who looks after GymDay can do this'; end if;
+  delete from gd_problems where msg = p_msg and place = coalesce(p_place, ''); get diagnostics v = row_count; return v;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_problem_list()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  if not gd_is_admin() then raise exception 'Only the person who looks after GymDay can see this'; end if;
+  return jsonb_build_object('items', coalesce((select jsonb_agg(to_jsonb(q) order by q.last desc, q.phones desc) from (
+    select msg, place, sum(n)::bigint as n, sum(phones)::bigint as phones, min(day) as since, max(day) as last, min(app) as app0, max(app) as app1, array_agg(distinct nullif(os || case when osv <> '' then ' ' || osv else '' end, '')) as os,
+           array_agg(distinct nullif(page, '')) as pages, (array_agg(trace order by day desc, id desc))[1] as trace
+      from gd_problems group by msg, place order by max(day) desc, sum(phones) desc limit 60) q), '[]'::jsonb), 'all', (select count(distinct (msg, place)) from gd_problems));
+end $function$;
+
 CREATE OR REPLACE FUNCTION public.gd_profile()
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1632,6 +1690,94 @@ begin
            'avatar_at', case when avatar is null then 0 else avatar_at end, 'admin', gd_is_admin())
     into v from gd_profiles where user_id = v_uid;
   return v;   -- null when the person has not chosen a name yet
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_pulse(p_since timestamp with time zone DEFAULT NULL::timestamp with time zone, p_parts text[] DEFAULT NULL::text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid(); r jsonb := jsonb_build_object('v', 1); k text; v jsonb;
+begin
+  foreach k in array coalesce(p_parts[1:8], array[]::text[]) loop
+    begin
+      if k = 'rev' then v := to_jsonb(gd_rev());
+      elsif k = 'news' then v := gd_news(p_since);
+      elsif k = 'feed' then v := gd_workin_feed();
+      elsif k = 'live' then v := gd_live_all();
+      elsif k = 'inbox' then v := gd_days_inbox();
+      else continue; end if;
+      r := r || jsonb_build_object(k, v);
+    exception when others then null;
+    end;
+  end loop;
+  return r;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_push_config()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select case when c.is_on then jsonb_build_object('on', true, 'android', c.android, 'ios', c.ios) else jsonb_build_object('on', false) end from gd_push_cfg c where c.id = 1 and gd_uid() is not null
+$function$;
+
+CREATE OR REPLACE FUNCTION public.gd_push_done(p_dead text[] DEFAULT '{}'::text[], p_again bigint[] DEFAULT '{}'::bigint[])
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  delete from gd_push_tokens where token = any(coalesce(p_dead, '{}'));
+  update gd_push_out set sent_at = null, due = now() + make_interval(mins => 2 * tries) where id = any(coalesce(p_again, '{}'));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_push_register(p_token text, p_kind text, p_tz integer DEFAULT 0, p_prefs jsonb DEFAULT '{}'::jsonb)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid();
+begin
+  if not coalesce((select is_on from gd_push_cfg where id = 1), false) then return false; end if;
+  if p_token is null or char_length(p_token) not between 20 and 600 or p_token !~ '^[A-Za-z0-9_:.-]+$' or p_kind is null or p_kind not in ('android', 'ios') then raise exception 'That phone could not be registered'; end if;
+  insert into gd_push_tokens (token, user_id, kind, tz, prefs) values (p_token, v_uid, p_kind, greatest(-840, least(840, coalesce(p_tz, 0))), gdx_push_prefs(coalesce(p_prefs, '{}'::jsonb)))
+  on conflict (token) do update set user_id = excluded.user_id, kind = excluded.kind, tz = excluded.tz, prefs = excluded.prefs, updated_at = now();          -- the same phone, another account: the last one
+  delete from gd_push_tokens t where t.user_id = v_uid and t.token not in (select token from gd_push_tokens where user_id = v_uid order by updated_at desc limit 10);
+  return true;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_push_take(p_max integer DEFAULT 50)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v jsonb;
+begin
+  if not gdx_push_on() then return '[]'::jsonb; end if;
+  delete from gd_push_out where at < now() - interval '3 days' or (sent_at is null and kind = 'workin' and at < now() - interval '45 minutes' and due <= at) or (sent_at is null and tries >= 5);          -- an asking to work in is about now
+  with d as (select id from gd_push_out where sent_at is null and due <= now() order by due limit greatest(1, least(200, coalesce(p_max, 50))) for update skip locked),
+       s as (update gd_push_out o set sent_at = now(), tries = o.tries + 1 from d where o.id = d.id returning o.*)
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'to', t.token, 'os', t.kind, 'kind', s.kind, 'title', s.title, 'body', case when s.kind = 'chat' and s.n > 1 then s.n || ' new messages' else s.body end, 'go', s.go,
+           'tag', case when s.kind = 'chat' then 'chat:' || s.club_id else s.kind || ':' || s.id end) order by s.id), '[]'::jsonb) into v
+    from s join gd_push_tokens t on t.user_id = s.user_id and not (t.prefs ? s.kind) and not (s.club_id is not null and coalesce(t.prefs->'mute', '[]'::jsonb) ? s.club_id::text);
+  return v;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_push_unregister(p_token text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid();
+begin
+  delete from gd_push_tokens where user_id = v_uid and (token = p_token or p_token is null); return found;          -- no token named: every phone of this account (signed out everywhere)
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.gd_react(p_owner uuid, p_workout text, p_kind text)
@@ -1652,6 +1798,43 @@ insert into gd_cheers (owner_id, workout_id, user_id, kind) values (p_owner, p_w
 on conflict (owner_id, workout_id, user_id) do update set kind = excluded.kind;
 end if;
 return gdx_reactions(p_owner, p_workout, v_uid);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_read_fix(p_list jsonb, p_src text DEFAULT 'photo'::text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid(); v_day date := (now() at time zone 'utc')::date; v_ok integer; x jsonb; v_was text; v_now text; v_g0 numeric; v_g1 numeric;
+begin
+  if jsonb_typeof(p_list) is distinct from 'array' then raise exception 'A list is needed'; end if;
+  if char_length(p_list::text) > 8000 then raise exception 'Too long'; end if;
+  v_ok := gdx_better_take(v_uid, 'fix', least(jsonb_array_length(p_list), 12), 40);
+  for x in select e from jsonb_array_elements(p_list) with ordinality t(e, i) where jsonb_typeof(e) = 'object' and e->>'k' in ('name', 'amount', 'added', 'gone') order by i limit v_ok loop
+    v_was := lower(gdx_better_text(x->>'was', 60)); v_now := lower(gdx_better_text(x->>'now', 60));
+    if (x->>'k' in ('name', 'amount', 'gone') and v_was = '') or (x->>'k' in ('name', 'added') and v_now = '') then continue; end if;
+    if x->>'k' = 'name' and v_was = v_now then continue; end if; if x->>'k' = 'amount' then v_now := ''; elsif x->>'k' = 'gone' then v_now := ''; elsif x->>'k' = 'added' then v_was := ''; end if;
+    v_g0 := case when x->>'g0' ~ '^[0-9]{1,5}([.][0-9]{1,2})?$' then least(5000, (x->>'g0')::numeric) else 0 end; v_g1 := case when x->>'g1' ~ '^[0-9]{1,5}([.][0-9]{1,2})?$' then least(5000, (x->>'g1')::numeric) else 0 end;
+    insert into gd_read_fixes (kind, src, was, now, g0, g1, day) values (x->>'k', case when p_src = 'typed' then 'typed' else 'photo' end, v_was, v_now, v_g0, v_g1, v_day)
+    on conflict (kind, src, was, now) do update set n = gd_read_fixes.n + 1, g0 = gd_read_fixes.g0 + excluded.g0, g1 = gd_read_fixes.g1 + excluded.g1, day = excluded.day;
+  end loop;
+  -- a list that only grows is no use: the rare ones that nobody has made for half a year go
+  if random() < 0.02 then delete from gd_read_fixes where day < v_day - 180 and n < 3; end if;
+  return v_ok;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_read_fix_list(p_limit integer DEFAULT 60)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  if not gd_is_admin() then raise exception 'Only the person who looks after GymDay can see this'; end if;
+  return jsonb_build_object('items', coalesce((select jsonb_agg(to_jsonb(q) order by q.n desc, q.last desc) from (
+    select kind, was, now, sum(n)::bigint as n, round(sum(g0) / sum(n)) as g0, round(sum(g1) / sum(n)) as g1, max(day) as last from gd_read_fixes group by kind, was, now order by sum(n) desc, max(day) desc limit least(200, greatest(1, coalesce(p_limit, 60)))) q), '[]'::jsonb),
+    'all', (select coalesce(sum(n), 0) from gd_read_fixes));
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.gd_remove_member(p_club uuid, p_user uuid)
@@ -1894,6 +2077,69 @@ begin
   end if;
 end $function$;
 
+CREATE OR REPLACE FUNCTION public.gd_save2(p_base bigint, p_patch jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_uid uuid := gd_uid(); v_rev bigint; d jsonb; g jsonb; c jsonb; a jsonb; x jsonb; l text; i int; v_out text[]; v_keys text[] := '{}';
+  c_lists constant text[] := array['days', 'sessions', 'customEx', 'body', 'meas', 'food', 'myFoods', 'recipes', 'supps', 'splans', 'slog', 'places', 'acts', 'checks', 'sports'];
+  c_pre constant text[] := array['d:', 's:', 'c:', 'b:', 'm:', 'f:', 'y:', 'r:', 'n:', 'q:', 'l:', 'w:', 'a:', 'z:', 'p:'];
+begin
+  if p_patch is null or jsonb_typeof(p_patch) <> 'object' or jsonb_typeof(p_patch->'chk') is distinct from 'object' then raise exception 'Nothing to save'; end if;
+  if pg_column_size(p_patch) > 2000000 then raise exception 'Too much data to save'; end if;
+  select rev, data into v_rev, d from gd_user_data where user_id = v_uid for update;
+  if not found or jsonb_typeof(d) <> 'object' then return jsonb_build_object('ok', false, 'why', 'none'); end if;
+  if v_rev <> coalesce(p_base, 0) then return jsonb_build_object('ok', false, 'rev', v_rev, 'data', d); end if;
+  -- the lists: the unchanged records keep their order, the changed and new ones go to the places they are said to have
+  for i in 1 .. array_length(c_lists, 1) loop
+    l := c_lists[i]; c := p_patch->'lists'->l; continue when jsonb_typeof(c) is distinct from 'object';
+    a := case when jsonb_typeof(d->l) = 'array' then d->l else '[]'::jsonb end;
+    if jsonb_typeof(c->'set') = 'array' or jsonb_typeof(c->'del') = 'array' then
+      select coalesce(array_agg(s->1->>'id'), '{}') into v_out from jsonb_array_elements(case when jsonb_typeof(c->'set') = 'array' then c->'set' else '[]'::jsonb end) s;
+      select v_keys || coalesce(array_agg(c_pre[i] || k), '{}') into v_keys from unnest(v_out) k;
+      select v_out || coalesce(array_agg(k), '{}') into v_out from jsonb_array_elements_text(case when jsonb_typeof(c->'del') = 'array' then c->'del' else '[]'::jsonb end) k;
+      with kept as (select r, row_number() over (order by o) as k from jsonb_array_elements(a) with ordinality t(r, o) where not coalesce(r->>'id' = any(v_out), false)),
+        put as (select (s->>0)::int as p, s->1 as r from jsonb_array_elements(case when jsonb_typeof(c->'set') = 'array' then c->'set' else '[]'::jsonb end) s),
+        free as (select f as p, row_number() over (order by f) as k from generate_series(0, (select count(*) from kept) + (select count(*) from put) - 1) f where not exists (select 1 from put where put.p = f))
+      select coalesce(jsonb_agg(q.r order by q.p), '[]'::jsonb) into a from (select kept.r, free.p from kept join free using (k) union all select put.r, put.p from put) q;
+    end if;
+    if jsonb_typeof(c->'ids') = 'array' then
+      select coalesce(jsonb_agg(t.r order by coalesce(w.o, 1000000000), t.o), '[]'::jsonb) into a from jsonb_array_elements(a) with ordinality t(r, o)
+        left join (select id, min(o) as o from jsonb_array_elements_text(c->'ids') with ordinality z(id, o) group by id) w on w.id = t.r->>'id';
+    end if;
+    d := jsonb_set(d, array[l], a, true);
+  end loop;
+  -- the notes on exercises, the settings, the permissions, what was deleted
+  c := p_patch->'ex';
+  if jsonb_typeof(c) = 'object' then
+    a := case when jsonb_typeof(d->'ex') = 'object' then d->'ex' else '{}'::jsonb end;
+    if jsonb_typeof(c->'del') = 'array' then select a - coalesce(array_agg(k), '{}') into a from jsonb_array_elements_text(c->'del') k; end if;
+    if jsonb_typeof(c->'set') = 'object' then a := a || (c->'set'); select v_keys || coalesce(array_agg('x:' || k), '{}') into v_keys from jsonb_object_keys(c->'set') k; end if;
+    d := jsonb_set(d, '{ex}', a, true);
+  end if;
+  if jsonb_typeof(p_patch->'settings') = 'object' then d := jsonb_set(d, '{settings}', p_patch->'settings', true); end if;
+  if jsonb_typeof(p_patch->'perm') = 'object' then d := jsonb_set(d, '{perm}', p_patch->'perm', true); end if;
+  g := (case when jsonb_typeof(d->'gone') = 'object' then d->'gone' else '{}'::jsonb end) - v_keys;          -- a record that is there is not among the deleted ones
+  if jsonb_typeof(p_patch->'drop') = 'array' then select g - coalesce(array_agg(k), '{}') into g from jsonb_array_elements_text(p_patch->'drop') k; end if;          -- (notes of deletes over a year old)
+  if jsonb_typeof(p_patch->'gone') = 'object' then g := g || (p_patch->'gone'); end if;
+  d := jsonb_set(d, '{gone}', g, true);
+  -- does it add up? If not, nothing is saved and the app sends the whole log
+  c := p_patch->'chk';
+  foreach l in array c_lists loop if gd_sums(d->l) is distinct from c->l then return jsonb_build_object('ok', false, 'why', 'check', 'at', l); end if; end loop;
+  select jsonb_build_array(count(*), coalesce(sum(mod(u, 999983)), 0), coalesce(sum(gd_idno(k) * (mod(u, 1009) + 1)), 0)) into x
+    from (select key as k, case when jsonb_typeof(value->'u') = 'number' then floor((value->>'u')::numeric) else 0 end as u from jsonb_each(case when jsonb_typeof(d->'ex') = 'object' then d->'ex' else '{}'::jsonb end)) q;
+  if x is distinct from c->'ex' then return jsonb_build_object('ok', false, 'why', 'check', 'at', 'ex'); end if;
+  select jsonb_build_array(count(*), coalesce(sum(mod(case when jsonb_typeof(value) = 'number' then floor((value #>> '{}')::numeric) else 0 end, 999983)), 0)) into x from jsonb_each(g);
+  if x is distinct from c->'gone' then return jsonb_build_object('ok', false, 'why', 'check', 'at', 'gone'); end if;
+  if to_jsonb(case when jsonb_typeof(d->'settings'->'u') = 'number' then floor((d->'settings'->>'u')::numeric) else 0 end) is distinct from c->'set' then return jsonb_build_object('ok', false, 'why', 'check', 'at', 'set'); end if;
+  if pg_column_size(d) > 8000000 then raise exception 'Too much data to save'; end if;
+  update gd_user_data set data = d, rev = v_rev + 1, updated_at = now() where user_id = v_uid;
+  return jsonb_build_object('ok', true, 'rev', v_rev + 1);
+end $function$;
+
 CREATE OR REPLACE FUNCTION public.gd_set_avatar(p_avatar text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -2134,6 +2380,17 @@ begin
   return jsonb_build_object('v', 1, 'rev', gd_rev(), 'latest', gd_latest(), 'notice', coalesce(gd_notice_now(), gdx_workin_notice()), 'profile', gd_profile(),
     'inbox', gd_days_inbox(), 'news', gd_news(p_since), 'blocks', gd_blocks());
 end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_sums(p jsonb)
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select jsonb_build_array(count(*), coalesce(sum(mod(u, 999983)), 0), coalesce(sum(i * mod(u, 1000003)), 0), coalesce(sum(i * gd_idno(n)), 0))
+  from (select ord as i, case when jsonb_typeof(r->'u') = 'number' then floor((r->>'u')::numeric) else 0 end as u, coalesce(r->>'id', 'undefined') as n
+        from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) with ordinality t(r, ord)) q
+$function$;
 
 CREATE OR REPLACE FUNCTION public.gd_uid()
  RETURNS uuid
@@ -2517,6 +2774,39 @@ begin
   return v_n;
 end $function$;
 
+CREATE OR REPLACE FUNCTION public.gdt_push()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_club text; v_who text; m uuid; v_name text;
+begin
+  if not gdx_push_on() then return null; end if;
+  if tg_table_name = 'gd_messages' then
+    v_who := gdx_push_name(new.user_id); select name into v_club from gd_clubs where id = new.club_id;
+    for m in select user_id from gd_club_members where club_id = new.club_id and user_id <> new.user_id limit 200 loop perform gdx_push_note(m, 'chat', new.club_id, new.user_id, v_club, v_who || ' wrote a message', 'chat:' || new.club_id); end loop;
+  elsif tg_table_name = 'gd_plans' then
+    v_who := gdx_push_name(new.user_id); select name into v_club from gd_clubs where id = new.club_id;
+    for m in select user_id from gd_club_members where club_id = new.club_id and user_id <> new.user_id limit 200 loop perform gdx_push_note(m, 'plan', new.club_id, new.user_id, v_club, v_who || ' plans a workout. Tap to see when.', 'club:' || new.club_id); end loop;
+  elsif tg_table_name = 'gd_comments' then
+    select left(day_name, 40) into v_name from gd_workouts where user_id = new.owner_id and id = new.workout_id;
+    perform gdx_push_note(new.owner_id, 'comment', null, new.user_id, gdx_push_name(new.user_id) || ' commented on your workout', coalesce(nullif(v_name, '') || '. ', '') || 'Tap to read it.', 'bell');
+  elsif tg_table_name = 'gd_day_inbox' then
+    perform gdx_push_note(new.to_user, 'days', null, new.from_user, gdx_push_name(new.from_user) || ' sent you a workout day', 'Tap to look at it.', 'days');
+  elsif tg_table_name = 'gd_workins' then
+    v_name := nullif(left(coalesce(new.day->>'name', ''), 40), '');
+    if new.yes is null and (tg_op = 'INSERT' or new.asked_at > old.asked_at + interval '1 minute') then
+      if new.about_at is null then perform gdx_push_note(new.to_user, 'workin', null, new.from_user, gdx_push_name(new.from_user) || ' wants to work in', coalesce(v_name || '. ', '') || 'Tap to answer.', 'workin', true);
+      else perform gdx_push_note(new.to_user, 'workin', null, new.from_user, 'Did you train with ' || gdx_push_name(new.from_user) || '?', coalesce(v_name || '. ', '') || 'Tap to answer.', 'workin'); end if;
+    elsif tg_op = 'UPDATE' and new.yes and old.yes is distinct from true then
+      perform gdx_push_note(new.from_user, 'workin', null, new.to_user, gdx_push_name(new.to_user) || ' said yes', coalesce(v_name || '. ', '') || 'You train together.', 'workin', new.about_at is null);
+    end if;
+  end if;
+  return null;
+exception when others then return null;          -- a note that fails never stops the thing itself
+end $function$;
+
 CREATE OR REPLACE FUNCTION public.gdx_ai_all(p_units integer)
  RETURNS integer
  LANGUAGE plpgsql
@@ -2588,6 +2878,32 @@ CREATE OR REPLACE FUNCTION public.gdx_bc_text(p text, n integer)
  SET search_path TO 'public', 'pg_temp'
 AS $function$
   select left(btrim(regexp_replace(coalesce(p, ''), '\s+', ' ', 'g')), n)
+$function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_better_take(p_uid uuid, p_kind text, p_n integer, p_max integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_day date := (now() at time zone 'utc')::date; v_old integer; v_ok integer;
+begin
+  delete from gd_better_days where day < v_day - 1;
+  insert into gd_better_days (user_id, day, kind, n) values (p_uid, v_day, p_kind, 0) on conflict do nothing;
+  select n into v_old from gd_better_days where user_id = p_uid and day = v_day and kind = p_kind for update;
+  v_ok := greatest(0, least(coalesce(p_n, 0), p_max - v_old));
+  update gd_better_days set n = n + v_ok where user_id = p_uid and day = v_day and kind = p_kind;
+  return v_ok;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_better_text(t text, p_max integer)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select btrim(left(btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(left(coalesce(t, ''), 1000), '[[:cntrl:][:space:]]+', ' ', 'g'), 'eyJ[A-Za-z0-9_-]{8,}[A-Za-z0-9_.-]*', '(token)', 'g'),
+    '[[:alnum:]_.+-]+@[[:alnum:]_-]+[.][[:alnum:]_.-]+', '(email)', 'g'), '[?][^[:space:]''")]+', '?', 'g'), '[0-9]{6,}', '#', 'g')), p_max))
 $function$;
 
 CREATE OR REPLACE FUNCTION public.gdx_blocked(p_a uuid, p_b uuid)
@@ -2882,6 +3198,56 @@ AS $function$
                     where c.post_id = x.id))))
 $function$;
 
+CREATE OR REPLACE FUNCTION public.gdx_push_name(p uuid)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$ select coalesce((select left(name, 40) from gd_profiles where user_id = p), 'Someone') $function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_push_note(p_to uuid, p_kind text, p_club uuid, p_from uuid, p_title text, p_body text, p_go text, p_now boolean DEFAULT false)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_tz integer; v_local timestamp; v_due timestamptz := now(); v_last timestamptz;
+begin
+  if p_to is null or p_to = p_from then return; end if;
+  select t.tz into v_tz from gd_push_tokens t where t.user_id = p_to and not (t.prefs ? p_kind) and not (p_club is not null and coalesce(t.prefs->'mute', '[]'::jsonb) ? p_club::text) order by t.updated_at desc limit 1;
+  if not found then return; end if;          -- no phone of theirs wants this
+  if p_from is not null and gdx_blocked(p_to, p_from) then return; end if;
+  if not p_now then
+    v_local := (now() at time zone 'utc') + make_interval(mins => v_tz);
+    if extract(hour from v_local) >= 22 then v_due := now() + (date_trunc('day', v_local) + interval '31 hours' - v_local);
+    elsif extract(hour from v_local) < 7 then v_due := now() + (date_trunc('day', v_local) + interval '7 hours' - v_local); end if;
+  end if;
+  if p_kind = 'chat' then
+    update gd_push_out set n = n + 1, from_user = p_from, body = left(p_body, 200) where user_id = p_to and kind = 'chat' and club_id = p_club and sent_at is null;
+    if found then return; end if;
+    select max(sent_at) into v_last from gd_push_out where user_id = p_to and kind = 'chat' and club_id = p_club;
+    if v_last > now() - interval '10 minutes' then v_due := greatest(v_due, v_last + interval '10 minutes'); end if;
+  end if;
+  insert into gd_push_out (user_id, from_user, kind, club_id, title, body, go, due) values (p_to, p_from, p_kind, p_club, left(p_title, 120), left(p_body, 200), left(p_go, 80), v_due);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_push_on()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$ select coalesce((select is_on from gd_push_cfg where id = 1), false) $function$;
+
+CREATE OR REPLACE FUNCTION public.gdx_push_prefs(p jsonb)
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select coalesce((select jsonb_object_agg(k, false) from unnest(array['workin', 'comment', 'chat', 'plan', 'days']) k where p->k = 'false'::jsonb), '{}'::jsonb)
+      || case when jsonb_typeof(p->'mute') = 'array' then jsonb_build_object('mute', coalesce((select jsonb_agg(distinct m) from (select m from jsonb_array_elements_text(p->'mute') m where m ~ '^[0-9a-f-]{36}$' limit 60) q), '[]'::jsonb)) else '{}'::jsonb end
+$function$;
+
 CREATE OR REPLACE FUNCTION public.gdx_rate(p_fn text, p_max integer)
  RETURNS void
  LANGUAGE plpgsql
@@ -3017,7 +3383,7 @@ AS $function$
      and (q.u = p_me or p_user = p_me or (gdx_club_mates(p_me, q.u) and not gdx_blocked(p_me, q.u)))
 $function$;
 
--- ======== tables (47)
+-- ======== tables (53)
 create table if not exists public.gd_admins (
   user_id uuid not null
 );
@@ -3097,6 +3463,13 @@ create table if not exists public.gd_bests (
   at timestamp with time zone default now() not null
 );
 alter table public.gd_bests add column if not exists name text default ''::text not null, add column if not exists reps numeric default 0 not null, add column if not exists at timestamp with time zone default now() not null;
+create table if not exists public.gd_better_days (
+  user_id uuid not null,
+  day date not null,
+  kind text not null,
+  n integer default 0 not null
+);
+alter table public.gd_better_days add column if not exists n integer default 0 not null;
 create table if not exists public.gd_blocks (
   user_id uuid not null,
   blocked uuid not null,
@@ -3330,6 +3703,21 @@ create table if not exists public.gd_posts (
   edited_at timestamp with time zone
 );
 alter table public.gd_posts add column if not exists id uuid default gen_random_uuid() not null, add column if not exists words text default ''::text not null, add column if not exists created_at timestamp with time zone default now() not null, add column if not exists edited_at timestamp with time zone;
+create table if not exists public.gd_problems (
+  id bigint generated always as identity not null,
+  day date not null,
+  app integer default 0 not null,
+  os text default ''::text not null,
+  osv text default ''::text not null,
+  page text default ''::text not null,
+  kind text default 'error'::text not null,
+  msg text not null,
+  place text default ''::text not null,
+  trace text default ''::text not null,
+  n integer default 1 not null,
+  phones integer default 1 not null
+);
+alter table public.gd_problems add column if not exists id bigint generated always as identity not null, add column if not exists app integer default 0 not null, add column if not exists os text default ''::text not null, add column if not exists osv text default ''::text not null, add column if not exists page text default ''::text not null, add column if not exists kind text default 'error'::text not null, add column if not exists place text default ''::text not null, add column if not exists trace text default ''::text not null, add column if not exists n integer default 1 not null, add column if not exists phones integer default 1 not null;
 create table if not exists public.gd_profiles (
   user_id uuid not null,
   name text not null,
@@ -3344,6 +3732,40 @@ create table if not exists public.gd_profiles (
   food_since date
 );
 alter table public.gd_profiles add column if not exists share text default 'summary'::text not null, add column if not exists created_at timestamp with time zone default now() not null, add column if not exists avatar text, add column if not exists avatar_at bigint default 0 not null, add column if not exists live_at timestamp with time zone, add column if not exists live_since timestamp with time zone, add column if not exists live_day text, add column if not exists food_share text default 'none'::text not null, add column if not exists food_since date;
+create table if not exists public.gd_push_cfg (
+  id integer default 1 not null,
+  is_on boolean default false not null,
+  android jsonb,
+  ios boolean default false not null,
+  secret text default replace(((gen_random_uuid())::text || (gen_random_uuid())::text), '-'::text, ''::text) not null,
+  updated_at timestamp with time zone default now() not null
+);
+alter table public.gd_push_cfg add column if not exists id integer default 1 not null, add column if not exists is_on boolean default false not null, add column if not exists android jsonb, add column if not exists ios boolean default false not null, add column if not exists secret text default replace(((gen_random_uuid())::text || (gen_random_uuid())::text), '-'::text, ''::text) not null, add column if not exists updated_at timestamp with time zone default now() not null;
+create table if not exists public.gd_push_out (
+  id bigint generated always as identity not null,
+  user_id uuid not null,
+  from_user uuid,
+  kind text not null,
+  club_id uuid,
+  title text not null,
+  body text default ''::text not null,
+  go text default ''::text not null,
+  n integer default 1 not null,
+  at timestamp with time zone default now() not null,
+  due timestamp with time zone default now() not null,
+  sent_at timestamp with time zone,
+  tries integer default 0 not null
+);
+alter table public.gd_push_out add column if not exists id bigint generated always as identity not null, add column if not exists from_user uuid, add column if not exists club_id uuid, add column if not exists body text default ''::text not null, add column if not exists go text default ''::text not null, add column if not exists n integer default 1 not null, add column if not exists at timestamp with time zone default now() not null, add column if not exists due timestamp with time zone default now() not null, add column if not exists sent_at timestamp with time zone, add column if not exists tries integer default 0 not null;
+create table if not exists public.gd_push_tokens (
+  token text not null,
+  user_id uuid not null,
+  kind text not null,
+  tz integer default 0 not null,
+  prefs jsonb default '{}'::jsonb not null,
+  updated_at timestamp with time zone default now() not null
+);
+alter table public.gd_push_tokens add column if not exists tz integer default 0 not null, add column if not exists prefs jsonb default '{}'::jsonb not null, add column if not exists updated_at timestamp with time zone default now() not null;
 create table if not exists public.gd_rate (
   user_id uuid not null,
   fn text not null,
@@ -3351,6 +3773,18 @@ create table if not exists public.gd_rate (
   n integer default 0 not null
 );
 alter table public.gd_rate add column if not exists n integer default 0 not null;
+create table if not exists public.gd_read_fixes (
+  id bigint generated always as identity not null,
+  kind text not null,
+  src text not null,
+  was text default ''::text not null,
+  now text default ''::text not null,
+  n integer default 1 not null,
+  g0 numeric default 0 not null,
+  g1 numeric default 0 not null,
+  day date not null
+);
+alter table public.gd_read_fixes add column if not exists id bigint generated always as identity not null, add column if not exists was text default ''::text not null, add column if not exists now text default ''::text not null, add column if not exists n integer default 1 not null, add column if not exists g0 numeric default 0 not null, add column if not exists g1 numeric default 0 not null;
 create table if not exists public.gd_reports (
   id uuid default gen_random_uuid() not null,
   reporter uuid not null,
@@ -3459,6 +3893,8 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_barco
   alter table public.gd_barcodes add constraint gd_barcodes_pkey PRIMARY KEY (code); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_bests_pkey' and conrelid = 'public.gd_bests'::regclass) then
   alter table public.gd_bests add constraint gd_bests_pkey PRIMARY KEY (user_id, ex_id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_better_days_pkey' and conrelid = 'public.gd_better_days'::regclass) then
+  alter table public.gd_better_days add constraint gd_better_days_pkey PRIMARY KEY (user_id, day, kind); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_blocks_pkey' and conrelid = 'public.gd_blocks'::regclass) then
   alter table public.gd_blocks add constraint gd_blocks_pkey PRIMARY KEY (user_id, blocked); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_bot_key_pkey' and conrelid = 'public.gd_bot_key'::regclass) then
@@ -3509,10 +3945,20 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_post_
   alter table public.gd_post_photos add constraint gd_post_photos_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_posts_pkey' and conrelid = 'public.gd_posts'::regclass) then
   alter table public.gd_posts add constraint gd_posts_pkey PRIMARY KEY (id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_problems_pkey' and conrelid = 'public.gd_problems'::regclass) then
+  alter table public.gd_problems add constraint gd_problems_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_profiles_pkey' and conrelid = 'public.gd_profiles'::regclass) then
   alter table public.gd_profiles add constraint gd_profiles_pkey PRIMARY KEY (user_id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_push_cfg_pkey' and conrelid = 'public.gd_push_cfg'::regclass) then
+  alter table public.gd_push_cfg add constraint gd_push_cfg_pkey PRIMARY KEY (id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_push_out_pkey' and conrelid = 'public.gd_push_out'::regclass) then
+  alter table public.gd_push_out add constraint gd_push_out_pkey PRIMARY KEY (id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_push_tokens_pkey' and conrelid = 'public.gd_push_tokens'::regclass) then
+  alter table public.gd_push_tokens add constraint gd_push_tokens_pkey PRIMARY KEY (token); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_rate_pkey' and conrelid = 'public.gd_rate'::regclass) then
   alter table public.gd_rate add constraint gd_rate_pkey PRIMARY KEY (user_id, fn, hour); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_read_fixes_pkey' and conrelid = 'public.gd_read_fixes'::regclass) then
+  alter table public.gd_read_fixes add constraint gd_read_fixes_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_reports_pkey' and conrelid = 'public.gd_reports'::regclass) then
   alter table public.gd_reports add constraint gd_reports_pkey PRIMARY KEY (id); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_shared_days_pkey' and conrelid = 'public.gd_shared_days'::regclass) then
@@ -3537,6 +3983,10 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_day_s
   alter table public.gd_day_shares add constraint gd_day_shares_code_key UNIQUE (code); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_posts_one' and conrelid = 'public.gd_posts'::regclass) then
   alter table public.gd_posts add constraint gd_posts_one UNIQUE (user_id, workout_id); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_problems_day_app_os_osv_page_kind_msg_place_key' and conrelid = 'public.gd_problems'::regclass) then
+  alter table public.gd_problems add constraint gd_problems_day_app_os_osv_page_kind_msg_place_key UNIQUE (day, app, os, osv, page, kind, msg, place); end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_read_fixes_kind_src_was_now_key' and conrelid = 'public.gd_read_fixes'::regclass) then
+  alter table public.gd_read_fixes add constraint gd_read_fixes_kind_src_was_now_key UNIQUE (kind, src, was, now); end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_workins_one' and conrelid = 'public.gd_workins'::regclass) then
   alter table public.gd_workins add constraint gd_workins_one UNIQUE (from_user, workout, to_user); end if; end $$;
 alter table public.gd_app drop constraint if exists gd_app_code_check;
@@ -3579,6 +4029,8 @@ alter table public.gd_bests drop constraint if exists gd_bests_reps_check;
 alter table public.gd_bests add constraint gd_bests_reps_check CHECK ((reps >= (0)::numeric));
 alter table public.gd_bests drop constraint if exists gd_bests_w_check;
 alter table public.gd_bests add constraint gd_bests_w_check CHECK ((w > (0)::numeric));
+alter table public.gd_better_days drop constraint if exists gd_better_days_kind_check;
+alter table public.gd_better_days add constraint gd_better_days_kind_check CHECK ((kind = ANY (ARRAY['problem'::text, 'fix'::text])));
 alter table public.gd_bot_key drop constraint if exists gd_bot_key_id_check;
 alter table public.gd_bot_key add constraint gd_bot_key_id_check CHECK ((id = 1));
 alter table public.gd_cheers drop constraint if exists gd_cheers_kind_check;
@@ -3667,6 +4119,14 @@ alter table public.gd_post_photos drop constraint if exists gd_post_photos_size;
 alter table public.gd_post_photos add constraint gd_post_photos_size CHECK ((((w >= 40) AND (w <= 4000)) AND ((h >= 40) AND (h <= 4000)) AND ((octet_length(data) >= 100) AND (octet_length(data) <= 330000)) AND (char_length(tiny) <= 2400)));
 alter table public.gd_posts drop constraint if exists gd_posts_words;
 alter table public.gd_posts add constraint gd_posts_words CHECK ((char_length(words) <= 300));
+alter table public.gd_problems drop constraint if exists gd_problems_msg_check;
+alter table public.gd_problems add constraint gd_problems_msg_check CHECK ((char_length(msg) <= 160));
+alter table public.gd_problems drop constraint if exists gd_problems_os_check;
+alter table public.gd_problems add constraint gd_problems_os_check CHECK ((os = ANY (ARRAY['android'::text, 'iphone'::text, 'web'::text, ''::text])));
+alter table public.gd_problems drop constraint if exists gd_problems_place_check;
+alter table public.gd_problems add constraint gd_problems_place_check CHECK ((char_length(place) <= 60));
+alter table public.gd_problems drop constraint if exists gd_problems_trace_check;
+alter table public.gd_problems add constraint gd_problems_trace_check CHECK ((char_length(trace) <= 200));
 alter table public.gd_profiles drop constraint if exists gd_profiles_avatar_check;
 alter table public.gd_profiles add constraint gd_profiles_avatar_check CHECK (((avatar IS NULL) OR (char_length(avatar) <= 40000)));
 alter table public.gd_profiles drop constraint if exists gd_profiles_food_share_check;
@@ -3677,6 +4137,30 @@ alter table public.gd_profiles drop constraint if exists gd_profiles_name_check;
 alter table public.gd_profiles add constraint gd_profiles_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 40)));
 alter table public.gd_profiles drop constraint if exists gd_profiles_share_check;
 alter table public.gd_profiles add constraint gd_profiles_share_check CHECK ((share = ANY (ARRAY['summary'::text, 'all'::text, 'none'::text])));
+alter table public.gd_push_cfg drop constraint if exists gd_push_cfg_id_check;
+alter table public.gd_push_cfg add constraint gd_push_cfg_id_check CHECK ((id = 1));
+alter table public.gd_push_out drop constraint if exists gd_push_out_body_check;
+alter table public.gd_push_out add constraint gd_push_out_body_check CHECK ((char_length(body) <= 200));
+alter table public.gd_push_out drop constraint if exists gd_push_out_go_check;
+alter table public.gd_push_out add constraint gd_push_out_go_check CHECK ((char_length(go) <= 80));
+alter table public.gd_push_out drop constraint if exists gd_push_out_kind_check;
+alter table public.gd_push_out add constraint gd_push_out_kind_check CHECK ((kind = ANY (ARRAY['workin'::text, 'comment'::text, 'chat'::text, 'plan'::text, 'days'::text])));
+alter table public.gd_push_out drop constraint if exists gd_push_out_title_check;
+alter table public.gd_push_out add constraint gd_push_out_title_check CHECK ((char_length(title) <= 120));
+alter table public.gd_push_tokens drop constraint if exists gd_push_tokens_kind_check;
+alter table public.gd_push_tokens add constraint gd_push_tokens_kind_check CHECK ((kind = ANY (ARRAY['android'::text, 'ios'::text])));
+alter table public.gd_push_tokens drop constraint if exists gd_push_tokens_token_check;
+alter table public.gd_push_tokens add constraint gd_push_tokens_token_check CHECK (((char_length(token) >= 20) AND (char_length(token) <= 600)));
+alter table public.gd_push_tokens drop constraint if exists gd_push_tokens_tz_check;
+alter table public.gd_push_tokens add constraint gd_push_tokens_tz_check CHECK (((tz >= '-840'::integer) AND (tz <= 840)));
+alter table public.gd_read_fixes drop constraint if exists gd_read_fixes_kind_check;
+alter table public.gd_read_fixes add constraint gd_read_fixes_kind_check CHECK ((kind = ANY (ARRAY['name'::text, 'amount'::text, 'added'::text, 'gone'::text])));
+alter table public.gd_read_fixes drop constraint if exists gd_read_fixes_now_check;
+alter table public.gd_read_fixes add constraint gd_read_fixes_now_check CHECK ((char_length(now) <= 60));
+alter table public.gd_read_fixes drop constraint if exists gd_read_fixes_src_check;
+alter table public.gd_read_fixes add constraint gd_read_fixes_src_check CHECK ((src = ANY (ARRAY['photo'::text, 'typed'::text])));
+alter table public.gd_read_fixes drop constraint if exists gd_read_fixes_was_check;
+alter table public.gd_read_fixes add constraint gd_read_fixes_was_check CHECK ((char_length(was) <= 60));
 alter table public.gd_reports drop constraint if exists gd_reports_body_check;
 alter table public.gd_reports add constraint gd_reports_body_check CHECK (((body IS NULL) OR (char_length(body) <= 600)));
 alter table public.gd_reports drop constraint if exists gd_reports_kind_check;
@@ -3735,6 +4219,8 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_barco
   alter table public.gd_barcodes add constraint gd_barcodes_added_by_fkey FOREIGN KEY (added_by) REFERENCES auth.users(id) ON DELETE SET NULL; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_bests_user_id_fkey' and conrelid = 'public.gd_bests'::regclass) then
   alter table public.gd_bests add constraint gd_bests_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_better_days_user_id_fkey' and conrelid = 'public.gd_better_days'::regclass) then
+  alter table public.gd_better_days add constraint gd_better_days_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_blocks_blocked_fkey' and conrelid = 'public.gd_blocks'::regclass) then
   alter table public.gd_blocks add constraint gd_blocks_blocked_fkey FOREIGN KEY (blocked) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_blocks_user_id_fkey' and conrelid = 'public.gd_blocks'::regclass) then
@@ -3825,6 +4311,14 @@ do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_posts
   alter table public.gd_posts add constraint gd_posts_workout FOREIGN KEY (user_id, workout_id) REFERENCES gd_workouts(user_id, id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_profiles_user_id_fkey' and conrelid = 'public.gd_profiles'::regclass) then
   alter table public.gd_profiles add constraint gd_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_push_out_club_id_fkey' and conrelid = 'public.gd_push_out'::regclass) then
+  alter table public.gd_push_out add constraint gd_push_out_club_id_fkey FOREIGN KEY (club_id) REFERENCES gd_clubs(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_push_out_from_user_fkey' and conrelid = 'public.gd_push_out'::regclass) then
+  alter table public.gd_push_out add constraint gd_push_out_from_user_fkey FOREIGN KEY (from_user) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_push_out_user_id_fkey' and conrelid = 'public.gd_push_out'::regclass) then
+  alter table public.gd_push_out add constraint gd_push_out_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
+do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_push_tokens_user_id_fkey' and conrelid = 'public.gd_push_tokens'::regclass) then
+  alter table public.gd_push_tokens add constraint gd_push_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_rate_user_id_fkey' and conrelid = 'public.gd_rate'::regclass) then
   alter table public.gd_rate add constraint gd_rate_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE; end if; end $$;
 do $$ begin if not exists (select 1 from pg_constraint where conname = 'gd_reports_club_id_fkey' and conrelid = 'public.gd_reports'::regclass) then
@@ -3879,6 +4373,9 @@ create index if not exists gd_post_photos_loose ON public.gd_post_photos USING b
 create index if not exists gd_post_photos_post ON public.gd_post_photos USING btree (post_id, n);
 create index if not exists gd_post_photos_user ON public.gd_post_photos USING btree (user_id, created_at DESC);
 create index if not exists gd_posts_time ON public.gd_posts USING btree (user_id, created_at DESC);
+create index if not exists gd_push_out_due ON public.gd_push_out USING btree (due) WHERE (sent_at IS NULL);
+create index if not exists gd_push_out_user ON public.gd_push_out USING btree (user_id, kind, club_id, sent_at);
+create index if not exists gd_push_tokens_user ON public.gd_push_tokens USING btree (user_id);
 create index if not exists gd_reports_by ON public.gd_reports USING btree (reporter, created_at);
 create index if not exists gd_reports_open ON public.gd_reports USING btree (created_at DESC) WHERE (done_at IS NULL);
 create index if not exists gd_shared_days_club ON public.gd_shared_days USING btree (club_id, created_at DESC);
@@ -3890,6 +4387,16 @@ create index if not exists gd_workouts_time ON public.gd_workouts USING btree (u
 -- ======== triggers
 drop trigger if exists gd_post_clubs_gone on public.gd_post_clubs;
 CREATE TRIGGER gd_post_clubs_gone AFTER DELETE ON public.gd_post_clubs FOR EACH ROW EXECUTE FUNCTION gdx_post_clubless();
+drop trigger if exists gdt_push_comments on public.gd_comments;
+CREATE TRIGGER gdt_push_comments AFTER INSERT ON public.gd_comments FOR EACH ROW EXECUTE FUNCTION gdt_push();
+drop trigger if exists gdt_push_days on public.gd_day_inbox;
+CREATE TRIGGER gdt_push_days AFTER INSERT ON public.gd_day_inbox FOR EACH ROW EXECUTE FUNCTION gdt_push();
+drop trigger if exists gdt_push_messages on public.gd_messages;
+CREATE TRIGGER gdt_push_messages AFTER INSERT ON public.gd_messages FOR EACH ROW EXECUTE FUNCTION gdt_push();
+drop trigger if exists gdt_push_plans on public.gd_plans;
+CREATE TRIGGER gdt_push_plans AFTER INSERT ON public.gd_plans FOR EACH ROW EXECUTE FUNCTION gdt_push();
+drop trigger if exists gdt_push_workins on public.gd_workins;
+CREATE TRIGGER gdt_push_workins AFTER INSERT OR UPDATE OF yes, asked_at ON public.gd_workins FOR EACH ROW EXECUTE FUNCTION gdt_push();
 
 -- ======== nobody reads a table directly
 alter table public.gd_admins enable row level security;
@@ -3914,6 +4421,8 @@ alter table public.gd_barcodes enable row level security;
 revoke all on table public.gd_barcodes from public, anon, authenticated;
 alter table public.gd_bests enable row level security;
 revoke all on table public.gd_bests from public, anon, authenticated;
+alter table public.gd_better_days enable row level security;
+revoke all on table public.gd_better_days from public, anon, authenticated;
 alter table public.gd_blocks enable row level security;
 revoke all on table public.gd_blocks from public, anon, authenticated;
 alter table public.gd_bot_key enable row level security;
@@ -3966,10 +4475,20 @@ alter table public.gd_post_photos enable row level security;
 revoke all on table public.gd_post_photos from public, anon, authenticated;
 alter table public.gd_posts enable row level security;
 revoke all on table public.gd_posts from public, anon, authenticated;
+alter table public.gd_problems enable row level security;
+revoke all on table public.gd_problems from public, anon, authenticated;
 alter table public.gd_profiles enable row level security;
 revoke all on table public.gd_profiles from public, anon, authenticated;
+alter table public.gd_push_cfg enable row level security;
+revoke all on table public.gd_push_cfg from public, anon, authenticated;
+alter table public.gd_push_out enable row level security;
+revoke all on table public.gd_push_out from public, anon, authenticated;
+alter table public.gd_push_tokens enable row level security;
+revoke all on table public.gd_push_tokens from public, anon, authenticated;
 alter table public.gd_rate enable row level security;
 revoke all on table public.gd_rate from public, anon, authenticated;
+alter table public.gd_read_fixes enable row level security;
+revoke all on table public.gd_read_fixes from public, anon, authenticated;
 alter table public.gd_reports enable row level security;
 revoke all on table public.gd_reports from public, anon, authenticated;
 alter table public.gd_shared_days enable row level security;
@@ -4077,6 +4596,7 @@ grant execute on function public.gd_food_tick(uuid,date,boolean) to authenticate
 revoke all on function public.gd_go(text) from public, anon, authenticated;
 grant execute on function public.gd_go(text) to authenticated;
 grant execute on function public.gd_go(text) to anon;
+revoke all on function public.gd_idno(text) from public, anon, authenticated;
 revoke all on function public.gd_is_admin() from public, anon, authenticated;
 grant execute on function public.gd_is_admin() to authenticated;
 revoke all on function public.gd_is_member(uuid,uuid) from public, anon, authenticated;
@@ -4143,10 +4663,32 @@ revoke all on function public.gd_post_save(text,text,uuid[],uuid) from public, a
 grant execute on function public.gd_post_save(text,text,uuid[],uuid) to authenticated;
 revoke all on function public.gd_posts(timestamp with time zone,integer,uuid,uuid) from public, anon, authenticated;
 grant execute on function public.gd_posts(timestamp with time zone,integer,uuid,uuid) to authenticated;
+revoke all on function public.gd_problem(jsonb,text,text) from public, anon, authenticated;
+grant execute on function public.gd_problem(jsonb,text,text) to authenticated;
+revoke all on function public.gd_problem_done(text,text) from public, anon, authenticated;
+grant execute on function public.gd_problem_done(text,text) to authenticated;
+revoke all on function public.gd_problem_list() from public, anon, authenticated;
+grant execute on function public.gd_problem_list() to authenticated;
 revoke all on function public.gd_profile() from public, anon, authenticated;
 grant execute on function public.gd_profile() to authenticated;
+revoke all on function public.gd_pulse(timestamp with time zone,text[]) from public, anon, authenticated;
+grant execute on function public.gd_pulse(timestamp with time zone,text[]) to authenticated;
+revoke all on function public.gd_push_config() from public, anon, authenticated;
+grant execute on function public.gd_push_config() to authenticated;
+revoke all on function public.gd_push_done(text[],bigint[]) from public, anon, authenticated;
+grant execute on function public.gd_push_done(text[],bigint[]) to service_role;
+revoke all on function public.gd_push_register(text,text,integer,jsonb) from public, anon, authenticated;
+grant execute on function public.gd_push_register(text,text,integer,jsonb) to authenticated;
+revoke all on function public.gd_push_take(integer) from public, anon, authenticated;
+grant execute on function public.gd_push_take(integer) to service_role;
+revoke all on function public.gd_push_unregister(text) from public, anon, authenticated;
+grant execute on function public.gd_push_unregister(text) to authenticated;
 revoke all on function public.gd_react(uuid,text,text) from public, anon, authenticated;
 grant execute on function public.gd_react(uuid,text,text) to authenticated;
+revoke all on function public.gd_read_fix(jsonb,text) from public, anon, authenticated;
+grant execute on function public.gd_read_fix(jsonb,text) to authenticated;
+revoke all on function public.gd_read_fix_list(integer) from public, anon, authenticated;
+grant execute on function public.gd_read_fix_list(integer) to authenticated;
 revoke all on function public.gd_remove_member(uuid,uuid) from public, anon, authenticated;
 grant execute on function public.gd_remove_member(uuid,uuid) to authenticated;
 revoke all on function public.gd_rename_club(uuid,text) from public, anon, authenticated;
@@ -4165,6 +4707,8 @@ revoke all on function public.gd_rev() from public, anon, authenticated;
 grant execute on function public.gd_rev() to authenticated;
 revoke all on function public.gd_save(jsonb,bigint) from public, anon, authenticated;
 grant execute on function public.gd_save(jsonb,bigint) to authenticated;
+revoke all on function public.gd_save2(bigint,jsonb) from public, anon, authenticated;
+grant execute on function public.gd_save2(bigint,jsonb) to authenticated;
 revoke all on function public.gd_set_avatar(text) from public, anon, authenticated;
 grant execute on function public.gd_set_avatar(text) to authenticated;
 revoke all on function public.gd_set_challenge(uuid,text,text,integer,timestamp with time zone,timestamp with time zone) from public, anon, authenticated;
@@ -4188,6 +4732,7 @@ grant execute on function public.gd_share_workouts(jsonb) to authenticated;
 revoke all on function public.gd_shares_club(uuid,uuid) from public, anon, authenticated;
 revoke all on function public.gd_start(timestamp with time zone) from public, anon, authenticated;
 grant execute on function public.gd_start(timestamp with time zone) to authenticated;
+revoke all on function public.gd_sums(jsonb) from public, anon, authenticated;
 revoke all on function public.gd_uid() from public, anon, authenticated;
 grant execute on function public.gd_uid() to authenticated;
 revoke all on function public.gd_unshare(text[]) from public, anon, authenticated;
@@ -4229,12 +4774,15 @@ revoke all on function public.gds_ask_use(uuid) from public, anon, authenticated
 grant execute on function public.gds_ask_use(uuid) to service_role;
 revoke all on function public.gds_lookup_use(uuid) from public, anon, authenticated;
 grant execute on function public.gds_lookup_use(uuid) to service_role;
+revoke all on function public.gdt_push() from public, anon, authenticated;
 revoke all on function public.gdx_ai_all(integer) from public, anon, authenticated;
 revoke all on function public.gdx_ai_free(uuid) from public, anon, authenticated;
 revoke all on function public.gdx_ai_who(uuid) from public, anon, authenticated;
 revoke all on function public.gdx_bc_num(text,numeric,numeric) from public, anon, authenticated;
 revoke all on function public.gdx_bc_ok(text) from public, anon, authenticated;
 revoke all on function public.gdx_bc_text(text,integer) from public, anon, authenticated;
+revoke all on function public.gdx_better_take(uuid,text,integer,integer) from public, anon, authenticated;
+revoke all on function public.gdx_better_text(text,integer) from public, anon, authenticated;
 revoke all on function public.gdx_blocked(uuid,uuid) from public, anon, authenticated;
 revoke all on function public.gdx_club_code() from public, anon, authenticated;
 revoke all on function public.gdx_club_mates(uuid,uuid) from public, anon, authenticated;
@@ -4253,6 +4801,10 @@ revoke all on function public.gdx_pic_ok(text) from public, anon, authenticated;
 revoke all on function public.gdx_post_clubless() from public, anon, authenticated;
 revoke all on function public.gdx_post_item(uuid,text,uuid,uuid) from public, anon, authenticated;
 revoke all on function public.gdx_post_seen(uuid,uuid) from public, anon, authenticated;
+revoke all on function public.gdx_push_name(uuid) from public, anon, authenticated;
+revoke all on function public.gdx_push_note(uuid,text,uuid,uuid,text,text,text,boolean) from public, anon, authenticated;
+revoke all on function public.gdx_push_on() from public, anon, authenticated;
+revoke all on function public.gdx_push_prefs(jsonb) from public, anon, authenticated;
 revoke all on function public.gdx_rate(text,integer) from public, anon, authenticated;
 revoke all on function public.gdx_reactions(uuid,text,uuid) from public, anon, authenticated;
 revoke all on function public.gdx_streak(uuid,timestamp with time zone) from public, anon, authenticated;
@@ -4288,3 +4840,6 @@ do $$ begin
 end $$;
 
 reset check_function_bodies;
+
+-- ======== the switch for notifications from clubs: one row, off to start with (README.md says what it needs)
+insert into public.gd_push_cfg (id) values (1) on conflict (id) do nothing;

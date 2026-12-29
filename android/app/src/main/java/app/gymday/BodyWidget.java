@@ -178,7 +178,7 @@ public class BodyWidget extends AppWidgetProvider {
         int mode = WStyle.mode(c);
         float fs = Math.min(1.3f, WStyle.fontScale(c));
         RemoteViews v = new RemoteViews(c.getPackageName(), wide ? WStyle.pick(mode, R.layout.wg_body2, R.layout.wg_body2_l, R.layout.wg_body2_d) : WStyle.pick(mode, R.layout.wg_body, R.layout.wg_body_l, R.layout.wg_body_d));
-        Intent go = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_GO).putExtra("to", "recovery");
+        Intent go = new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", "recovery");
         v.setOnClickPendingIntent(R.id.y_root, PendingIntent.getActivity(c, 62, go, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
 
         float h = look == TINY ? 136 : look <= FULL ? 112 : look == WIDE_LOW ? 100 : 124, room = look == SLIM ? 83 : look == FULL ? 123 : 280 - 34 - h * .79f;
@@ -209,7 +209,7 @@ public class BodyWidget extends AppWidgetProvider {
         v.setContentDescription(wide ? R.id.y_fig : R.id.y_one, "Recovery: " + (!known ? "nothing yet" : fresh ? "every muscle is ready" : said));
         if (!wide) {
             v.setViewVisibility(R.id.y_words, look == TINY ? View.GONE : View.VISIBLE);
-            return v;
+            return Tint.dress(c, v, mode, R.id.y_root);
         }
         v.setContentDescription(R.id.y_figd, "Recovery: " + (!known ? "nothing yet" : fresh ? "every muscle is ready" : said));
         int[][] rows = {{R.id.y_l0, R.id.y_l0n, R.id.y_l0p, R.id.y_l0c}, {R.id.y_l1, R.id.y_l1n, R.id.y_l1p, R.id.y_l1c}, {R.id.y_l2, R.id.y_l2n, R.id.y_l2p, R.id.y_l2c}};
@@ -226,7 +226,7 @@ public class BodyWidget extends AppWidgetProvider {
             v.setTextViewText(rows[i][2], pct + "%");
             v.setImageViewBitmap(rows[i][3], k.get("o" + state(pct), false, d -> dot(c, state(pct))));
         }
-        return v;
+        return Tint.dress(c, v, mode, R.id.y_root);
     }
 
     private static Bitmap dot(Context c, int state) {

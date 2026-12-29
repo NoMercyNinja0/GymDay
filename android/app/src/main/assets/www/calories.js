@@ -55,7 +55,24 @@
   // a weight in kg as the person reads weights: "70.1 kg", or "154.5 lb"
   const wText = kg => (isLb() ? `${A.fmtW(Math.round(kg * LB * 10) / 10)} lb` : `${A.fmtW(Math.round(kg * 10) / 10)} kg`);
   const me = () => st().me || {};
-  const ageNow = () => { const m = me(); return m.age > 0 ? m.age + Math.floor((Date.now() - (m.ageAt || Date.now())) / (365.25 * DAY)) : 0; };
+  // 1.78 (50): the month and year of birth, when the person gave them, decide the age, so it moves by itself. They are kept on this phone only (Store.meta.born
+  // = { y, m }, m from 0): never in the log, never sent. The day isn't known, so the new age counts from the month after the birthday: someone who turns 18 this
+  // month is treated as under 18 until it is over. The age in years goes on being written to "About me", as before, for the website and older versions.
+  const bornAge = t => { const b = S.meta.born; if (!b || !(b.y > 1900) || !(b.m >= 0 && b.m < 12)) return 0; const d = new Date(t || Date.now()); return Math.max(0, d.getFullYear() - b.y - (d.getMonth() <= b.m ? 1 : 0)); };
+  const typedAge = () => { const m = me(); return m.age > 0 ? m.age + Math.floor((Date.now() - (m.ageAt || Date.now())) / (365.25 * DAY)) : 0; };
+  const ageNow = () => bornAge() || typedAge();
+  function bornKeep() { const a = bornAge(), m = me(); if (!a || !(m.h > 0) || typedAge() === a) return false; st().me = Object.assign({ sex: '' }, m, { age: a, ageAt: Date.now() }); S.save(); return true; }
+  // by itself, when a birthday has passed. The settings are one record, and the newest one wins on every phone: with an account it is written only when what
+  // the account holds has just been read, so a phone opened after weeks never puts its old settings over the ones changed on another
+  const born0 = Date.now(), bornAuto = () => { const C = window.Cloud, s = C && C.signedIn && C.signedIn() ? C.state : null; if (s && !(s.status === 'ok' && s.lastSync > born0 && Date.now() - s.lastSync < 120000)) return; bornKeep(); };
+  // the box for the age in a form: the month and year once they are known here, else the number of years as before. ageRead gives the age, and keeps a changed month
+  const MN = A.MONTHS_LONG, bornOpts = (list, cur) => `<option value="">Pick</option>${list.map(([v, t]) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${t}</option>`).join('')}`;
+  const bornBoxes = (id, b) => `<div class="fl-born" id="${id}" data-born="1" role="group" aria-label="When you were born">${A.fl({ id: id + 'M', label: 'Birth month', kind: 'select', options: bornOpts(MN.map((n, i) => [i, n]), b ? b.m : '') })}${A.fl({ id: id + 'Y', label: 'Year', kind: 'select', options: bornOpts(Array.from({ length: 100 }, (_, i) => new Date().getFullYear() - i).map(y => [y, y]), b ? b.y : '') })}</div>`;
+  const bornIn = id => { const m = ($('#' + id + 'M') || {}).value, y = ($('#' + id + 'Y') || {}).value; return m !== '' && y !== '' && m != null && y != null ? { y: +y, m: +m } : null; };
+  const ageField = (id, o) => (S.meta.born ? bornBoxes(id, S.meta.born) : A.fl(Object.assign({ id, label: 'Age', kind: 'num', mode: 'numeric', value: ageNow() || '' }, o || {})));
+  function ageRead(id) { const e = $('#' + id); if (!e) return 0; if (!e.dataset.born) return Math.round(num(e.value)); const b = bornIn(id); if (!b) return 0; const was = S.meta.born; S.meta.born = b; const a = bornAge(); S.meta.born = was; return a; }
+  function ageTake(id) { const e = $('#' + id); if (!e || !e.dataset.born) return; const b = bornIn(id); if (b) { S.meta.born = b; S.saveMeta(); } }
+  setTimeout(() => { bornAuto(); if (window.Cloud && window.Cloud.on) window.Cloud.on(bornAuto); }, 3000); document.addEventListener('visibilitychange', () => { if (!document.hidden) bornAuto(); });
   // v1.18: the daily energy need follows ICMR-NIN 2020 (Nutrient Requirements for Indians, RDA and EAR), for ages 10 to 100.
   // Adults (19 and up): BMR from the FAO/WHO/UNU 2004 equations (Schofield 1985, by age band and weight), lowered 10% for men and 9% for
   // women as ICMR-NIN 2020 does for Indians, × the physical activity level (PAL): 1.4 mostly sitting, 1.8 moderate, 2.3 heavy (ICMR-NIN's
@@ -175,6 +192,9 @@
     if (!(mins >= 1)) return { kcal: 0, net: 0, src: 'none', mins, gross: 0, cm: 0, per };
     // lifting weights uses about 3.5 times resting energy when it is easy and about 6 times when it is hard
     const met = s.feel === 'easy' ? 3.5 : s.feel === 'hard' ? 6 : s.feel === 'ok' ? 5 : 4.5, kg = w || 70;
+    // 1.78: a run or a ride counts as what it is (its own calories, or its speed's), the rest of the gym time as lifting
+    { const cd = window.Cardio178 ? window.Cardio178.part(s) : null; if (cd && cd.gross > 0) { const left = Math.max(0, mins - cd.min); if (!cd.est && left < 3) return { kcal: cd.kcal, net: beyond(cd.gross, Math.max(mins, cd.min), per), src: cd.src === 'hc' ? 'watch' : cd.src === 'shot' ? 'shot' : 'typed', mins: Math.max(mins, cd.min), gross: cd.gross, cm: Math.max(mins, cd.min), per, active: cd.gross > cd.kcal + 1, restMin, cardio: cd.min };          // its own calories, as they were given
+      const g = cd.gross + met * kg * left / 60, m = Math.max(mins, cd.min); return { kcal: Math.round((cd.kcal + met * kg * left / 60) / 5) * 5, net: beyond(g, m, per), src: 'est', mins: m, kg, guess: !w, feel: left > 5 ? s.feel : '', gross: g, cm: m, per, cardio: cd.min, say: left < 3 ? cd.say || '' : '' }; } }
     return { kcal: Math.round(met * kg * mins / 60 / 5) * 5, net: beyond(met * kg * mins / 60, mins, per), src: 'est', mins, kg, guess: !w, feel: s.feel, gross: met * kg * mins / 60, cm: mins, per };
   }
   // what an activity adds to its day's Burnt (see dayOf). v1.21.8: on a day counted from the watch, one that started after the watch's
@@ -197,7 +217,7 @@
     return { kcal, gross, mins, src: x.how || 'est', kind, kg, guess: !w && (x.how || 'est') === 'est', restMin, per: everyPerMin(x.t) };
   }
   const srcText = b => b.src === 'typed' ? 'typed by you' : b.src === 'watch' ? 'from your watch' : b.src === 'shot' ? `from your screenshots${b.app ? ' · ' + A.esc(String(b.app)) : ''}` : b.src === 'est'
-    ? `estimate: ${Math.round(b.mins)} min${b.feel ? ' that felt ' + FEELS[b.feel] : ''} at ${window.__v1651 === false ? A.fmtW(Math.round(b.kg)) + ' kg' : wText(b.kg)}${b.guess ? ' (log your body weight for a closer number)' : ''}` : 'no time recorded';
+    ? `estimate: ${b.say || `${Math.round(b.mins)} min`}${b.feel ? ' that felt ' + FEELS[b.feel] : ''} at ${window.__v1651 === false ? A.fmtW(Math.round(b.kg)) + ' kg' : wText(b.kg)}${b.guess ? ' (log your body weight for a closer number)' : ''}` : 'no time recorded';
 
   function dayOf(t0) {
     const t1 = nextDay(t0);
@@ -1063,8 +1083,10 @@
   }
   ACT.kcPhoto = async (el, ev, opt) => {
     const o = opt || {}, pics = o.pics && o.pics.length ? o.pics.slice(0, 4) : await pickMeal(4); if (!pics.length) return;      // v1.27: o.pics = photos shared to GymDay
+    if (window.Shots178 && window.Shots178.wants(pics, o)) { window.Shots178.open(pics, Object.assign({}, o, { meal: o.meal || (el && el.dataset && el.dataset.meal) || '' })); return; }          // 1.78 (22): just taken with the camera: take another, or read
     if (!o.old && !o.out && window.Read && window.Read.can()) { const m0 = o.meal || (el && el.dataset && el.dataset.meal) || '', pt = !m0 && window.PhotoTime ? window.PhotoTime.use(pics) : null;          // 1.77: no meal chosen by hand: the photo's own time picks the day and the meal
       window.Read.photo(pics, { meal: pt ? pt.meal : m0, pt: pt ? pt.at : 0 }); return; }      // 1.47: the one read; o.old: it couldn't, the older read takes over
+    if (!o.old && window.WaitRead178 && window.Read && window.Read.onlyNet && window.Read.onlyNet()) { const m0 = o.meal || (el && el.dataset && el.dataset.meal) || '', pt = !m0 && window.PhotoTime ? window.PhotoTime.use(pics) : null; window.WaitRead178.offer(pics, { meal: pt ? pt.meal : m0, t0: pt ? pt.at : 0, out: !!o.out, place: o.place || '' }); return; }          // 1.78 (118): no internet: kept, and read by itself later
     const mine = shot = { pics, big: pics[0].big, thumb: pics[0].thumb, items: [{ name: '', kcal: 0 }], busy: true, note: '', ai: false, out: !!o.out, place: o.place || '', meal: o.meal || '' };
     readShot(mine);
   };
@@ -1128,6 +1150,7 @@
     S.meta.kcWait = waits().filter(x => x !== w); S.saveMeta();
   }
   function waitCard() {
+    if (window.WaitRead178) return window.WaitRead178.card();          // 1.78 (118): read by itself
     const w = waits(); if (!w.length) return '';
     return `<div class="card" id="kcWait"><h3>📷 ${w.length === 1 ? 'A photo is' : w.length + ' photos are'} waiting to be read</h3>
       <p class="xs muted mt4">${online() ? 'You are online: open one and it is read. Nothing is logged until you have looked at it.' : 'No signal yet. Open one when the phone is online again.'}</p>
@@ -1157,7 +1180,7 @@
     if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to remove it'; return; }
     waitDone(id); if (shot && shot.wait === id) { shot = null; A.closeSheet(); } toast('Photo removed'); redraw();
   };
-  window.addEventListener('online', () => { if (waits().length) { toast(waits().length === 1 ? 'Back online: a photo is waiting on the Food tab' : `Back online: ${waits().length} photos are waiting on the Food tab`); redraw(); } });
+  window.addEventListener('online', () => { if (waits().length && !window.WaitRead178) { toast(waits().length === 1 ? 'Back online: a photo is waiting on the Food tab' : `Back online: ${waits().length} photos are waiting on the Food tab`); redraw(); } });
   // ---------------- v1.27: Share to GymDay ----------------
   // Photos sent to GymDay from the gallery or another app (MainActivity makes them smaller and keeps them until the page asks):
   // they open as a meal photo, as if taken here. Up to 4, read together.
@@ -1795,9 +1818,9 @@
   ACT.kcMe = () => {
     const m = me(), w = weightU(Date.now()), sex = m.sex || '';
     A.openSheet(`<h2>About me</h2><p class="muted small">Used to estimate your everyday burn and your daily target (ICMR-NIN 2020, for ages 10 to 100). It stays with your own data.</p>
-      <div class="row fl-row mt12"><div class="grow">${A.fl({ id: 'kcH', label: 'Height', kind: 'num', value: m.h > 0 ? m.h : '', suffix: 'cm', ph: 'e.g. 172' })}</div>
-      <div class="grow">${A.fl({ id: 'kcA', label: 'Age', kind: 'num', mode: 'numeric', value: ageNow() || '', suffix: 'years' })}</div></div>
-      <label class="lbl mt12">Body</label><div class="row" style="gap:8px"><button class="chip ${sex === 'm' ? 'on' : ''}" data-act="kcSex" data-v="m">Male</button><button class="chip ${sex === 'f' ? 'on' : ''}" data-act="kcSex" data-v="f">Female</button><button class="chip ${!sex ? 'on' : ''}" data-act="kcSex" data-v="">Rather not say</button></div>
+      <div class="row fl-row mt12 wrap8${S.meta.born ? ' born8' : ''}"><div class="grow">${A.flH('kcH', m.h, { ph: 'e.g. 172' })}</div>
+      <div class="grow">${ageField('kcA', { suffix: 'years' })}</div></div>
+      <label class="lbl mt12">Body</label><div class="row" style="gap:8px;flex-wrap:wrap"><button class="chip ${sex === 'm' ? 'on' : ''}" data-act="kcSex" data-v="m">Male</button><button class="chip ${sex === 'f' ? 'on' : ''}" data-act="kcSex" data-v="f">Female</button><button class="chip ${!sex ? 'on' : ''}" data-act="kcSex" data-v="">Rather not say</button></div>
       <label class="lbl mt12">Outside the gym I am</label><div class="row kc-acts" style="gap:8px;flex-wrap:wrap">${ACTS.map((a, i) => `<button class="chip ${String(actK()) === a[0] ? 'on' : ''}" data-act="kcAct" data-v="${a[0]}">${a[1]}<span class="sub">${ACT_SUB[i]}</span></button>`).join('')}</div>
       <p class="xs dim">Your workouts and activities are added on top, so leave them out here.</p>
       <div class="row mt12 kc-me-tg" style="gap:10px"><div class="grow" style="min-width:0">Daily calorie target<div class="xs dim">${goalKcal(Date.now()) > 0 ? `${n0(goalKcal(Date.now()))} kcal a day, set on the Food tab` : 'None yet: GymDay can work one out from these'}</div></div><button class="btn sm" data-act="kcMePlan">${goalKcal(Date.now()) > 0 ? 'Change ›' : 'Set ›'}</button></div>
@@ -1812,13 +1835,13 @@
   ACT.kcSex = el => chipPick(el, 'sex'); ACT.kcAct = el => chipPick(el, 'act2'); ACT.kcMode2 = el => chipPick(el, 'mode');
   // keeps what the About me sheet says; false (with a toast) when something doesn't look right
   function meKeep() {
-    const s = $('#sheet'), h = num(($('#kcH') || {}).value), a = Math.round(num(($('#kcA') || {}).value));
+    const s = $('#sheet'), h = A.readH('kcH'), a = ageRead('kcA');
     const bad = [], all = s.dataset.mode === 'all';
-    if (h && (h < 90 || h > 250)) bad.push(['kcH', 'Height is in centimetres, e.g. 172.']);
+    if (h && (h < 90 || h > 250)) bad.push(['kcH', A.inFt() ? A.hSay() : 'Height is in centimetres, e.g. 172.']);
     if (a && (a < 10 || a > 100)) bad.push(['kcA', "That age doesn't look right."]);
     if (all && !bad.length && !(h && a)) { if (!h) bad.push(['kcH', 'Everyday burn needs your height and age.']); if (!a) bad.push(['kcA', 'Everyday burn needs your height and age.']); }
     if (bad.length) { A.fieldErrs(bad); return false; }
-    st().me = { h: h || 0, age: a || 0, ageAt: Date.now(), sex: s.dataset.sex || '' };
+    ageTake('kcA'); st().me = { h: h || 0, age: a || 0, ageAt: Date.now(), sex: s.dataset.sex || '' };
     st().kcAct = s.dataset.act2 || '1.2'; st().kcMode = all ? 'all' : 'workouts';
     S.save(true); return true;
   }
@@ -1854,7 +1877,7 @@
   window.SettingsRows.push(() => (window.__calm !== false && window.Use ? '' : `<div class="row" style="padding:6px 0"><div class="grow">Calories<div class="xs dim">Food log, calories burnt and the chart; the rings on the Today page</div></div><input type="checkbox" data-bind="optKcal" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>`)          // 1.48: "I use GymDay for" on Settings takes its place (use.js)
     + (on() ? `<div class="row" style="padding:6px 0"><div class="grow">Calories burnt counts<div class="xs dim">${mode() === 'all' && rest() == null ? 'Everyday burn needs your height and age: tap About me' : 'Everyday burn: what your body uses in a day (ICMR-NIN 2020), also in About me'}</div></div>${window.SetKit ? window.SetKit.seg('kcMode', mode() === 'all' ? 'all' : 'workouts', [['workouts', 'Workouts only'], ['all', '+ Everyday burn', 'Workouts and everyday burn']], 'Calories burnt counts', { wide: true }) : `<select class="input" data-bind="kcMode"><option value="workouts" ${mode() === 'workouts' ? 'selected' : ''}>Workouts only</option><option value="all" ${mode() === 'all' ? 'selected' : ''}>Workouts + everyday burn</option></select>`}</div>
       <div class="row set-wrap" style="padding:6px 0"><div class="grow">Activities you add<div class="xs dim">${st().actShow === 'goal' ? 'Each one of 20 minutes or more counts as a workout toward your weekly goal' : "Sports, walks, swims… added on the Food tab's Burnt card"}</div></div><select class="input" data-bind="actShow">${[['cal', 'On the Food tab only'], ['hist', 'Also in Progress'], ['goal', 'Progress + weekly goal']].map(([v, l]) => `<option value="${v}" ${(st().actShow || 'cal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="row" style="padding:6px 0"><div class="grow">About me and my goal<div class="xs dim">${me().h > 0 && ageNow() ? `${me().h} cm, ${ageNow()} years${goalKcal(Date.now()) > 0 ? `, target ${n0(goalKcal(Date.now()))} kcal` : ''}` : 'Height, age, and your daily calorie target'}</div></div><button class="btn sm" data-act="kcMe">Open</button></div>` : ''));
+      <div class="row" style="padding:6px 0"><div class="grow">About me and my goal<div class="xs dim">${me().h > 0 && ageNow() ? `${A.hText(me().h)}, ${ageNow()} years${goalKcal(Date.now()) > 0 ? `, target ${n0(goalKcal(Date.now()))} kcal` : ''}` : 'Height, age, and your daily calorie target'}</div></div><button class="btn sm" data-act="kcMe">Open</button></div>` : ''));
   document.addEventListener('change', e => {
     const t = e.target, b = t && t.dataset && t.dataset.bind;
     if (b === 'optKcal') { st().kcal = t.checked; S.save(); A.rerender(); }
@@ -1867,7 +1890,7 @@
     }
   });
 
-  window.Calories = { rollDay, linesSheet, FOODS, burnOf, shotBtn, dayOf, dayLabel, everyday, rest, weightKg, weightU, wText, addFood, homeCard, burnCard, on, ageNow, prevDay,
+  window.Calories = { stampFor, rollDay, linesSheet, FOODS, burnOf, shotBtn, dayOf, dayLabel, everyday, rest, weightKg, weightU, wText, addFood, homeCard, burnCard, on, ageNow, prevDay, bornAge, bornKeep, bornBoxes, bornIn, ageField, ageRead, ageTake,
     whenAt: t => { if (!whenOn() || !(t > 0) || t > Date.now() || dayStart(t) !== cur) return false; const d = new Date(t); d.setSeconds(0, 1); when = { k: 'at', t: d.getTime(), set: Date.now(), day: cur }; return true; },          // 1.77: the time a photo was taken, as if it had been chosen
     day: () => cur, toToday: () => { cur = foodToday(); }, setDay: t => { const d = dayStart(t); if (isFinite(d) && d <= foodToday()) cur = d; },          // 1.65: Do it for me logs food on a day it was told
     stampFor, foodToday, lateStamp, whenT, whenRow, whenNow, whenOn, whenReset: () => { when = null; }, whenHook: f => { whenHook = f || null; }, lateNight: t0 => lateNight() && t0 === foodToday(),

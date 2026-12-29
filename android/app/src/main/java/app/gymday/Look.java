@@ -567,7 +567,8 @@ final class Look {
         final int[][] d = {null, {0xFF2F64D6, 0xFF2450B4}, {0xFF4AA0FF, 0xFF2670EE}, {0xFF3BE9FF, 0xFF0FA6F2}}, l = {null, {0xFFA8C8FF, 0xFF93B9FA}, {0xFF5EA2FF, 0xFF3F86F6}, {0xFF1E8BFF, 0xFF0B55E0}};
         return part -> {
             int v = lit == null ? 0 : Math.max(0, Math.min(3, lit.optInt(part, 0)));
-            return (dark ? d : l)[v];
+            int[] k = (dark ? d : l)[v];
+            return k == null || !Tint.on() ? k : new int[]{Tint.of(k[0]), Tint.of(k[1])};          // 1.78 (81)
         };
     }
 
@@ -596,18 +597,18 @@ final class Look {
             }
         }
         Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
-        s.setColor(dark ? (deep ? 0xFF3D4D74 : 0xFF7787AB) : 0xFFD3DCEB);
+        s.setColor(Tint.of(dark ? (deep ? 0xFF3D4D74 : 0xFF7787AB) : 0xFFD3DCEB));
         both(cv, f.sil, flip, s);
-        s.setColor(dark ? (deep ? 0xFF455680 : 0xFF8292B4) : 0xFFDAE2EF);
+        s.setColor(Tint.of(dark ? (deep ? 0xFF455680 : 0xFF8292B4) : 0xFFDAE2EF));
         both(cv, f.head, flip, s);
-        s.setColor(dark ? (deep ? 0xFF1D2A4B : 0xFF33446E) : 0xFF7C8BAB);
+        s.setColor(Tint.of(dark ? (deep ? 0xFF1D2A4B : 0xFF33446E) : 0xFF7C8BAB));
         both(cv, f.hair, flip, s);
         RectF b = new RectF();
         for (Map.Entry<String, List<Path>> e : f.parts.entrySet()) {
             int[] col = paints.of(e.getKey());
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
             for (Path one : e.getValue()) {
-                if (col == null) p.setColor(dark ? (deep ? 0xFF31426B : 0xFF5F719B) : 0xFFB6C4DC);
+                if (col == null) p.setColor(Tint.of(dark ? (deep ? 0xFF31426B : 0xFF5F719B) : 0xFFB6C4DC));
                 else {
                     one.computeBounds(b, true);
                     RadialGradient rg = new RadialGradient(0, 0, 1, col[0], col[1], Shader.TileMode.CLAMP);

@@ -63,7 +63,7 @@ final class Reminders {
         case "photo": return "mealphoto"
         case "start": return "start:" + (c.userInfo["day"] as? String ?? "-")          // 1.73: the afternoon's workout begins
         case "food": return "food"
-        default: return c.userInfo["to"] as? String ?? ""
+        default: return c.userInfo["to"] as? String ?? Push.place(c.userInfo["go"])          // 1.78 (18): "go": a notification from a club
         }
         return ""
     }
@@ -141,6 +141,25 @@ final class Reminders {
         center.add(at(when, id: "still", content("Still training?", "Your workout is still running. Tap to finish it or keep going.")))
     }
 
+    // MARK: 1.78 (118): meal photos taken without internet (waitread178.js)
+
+    /// Something said at once, while GymDay is behind another app: {"id":"read","title":"Your lunch photo has been read","text":"…","to":"waitread"}
+    func tell(json: String) {
+        let o = J.parse(json) as? [String: Any] ?? [:], title = String(J.str(o, "title").prefix(90))
+        guard !title.isEmpty else { return }
+        let to = J.str(o, "to"), ok = to.range(of: "^[a-z][a-z0-9]{1,20}(:[A-Za-z0-9_-]{1,64})?$", options: .regularExpression) != nil
+        center.add(UNNotificationRequest(identifier: "tell." + J.str(o, "id"), content: content(title, String(J.str(o, "text").prefix(300)), to: ok ? to : ""), trigger: nil))
+    }
+
+    /// Photos still to be read, and whether there is internet: {"n":1,"on":false,"late":"Your lunch photo is waiting to be read. …"}. An iPhone does not wake a closed
+    /// app when the internet is back, so one reminder comes an hour after GymDay was left without it.
+    func waitReads(json: String) {
+        center.removePendingNotificationRequests(withIdentifiers: ["waitread"])
+        let o = J.parse(json) as? [String: Any] ?? [:], late = String(J.str(o, "late").prefix(300))
+        guard J.num(o, "n") > 0, !J.bool(o, "on"), !late.isEmpty else { return }
+        center.add(UNNotificationRequest(identifier: "waitread", content: content("Meal photo", late, to: "waitread"), trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)))
+    }
+
     // MARK: supplements: [{"t":<ms>,"id":"…","title":"Creatine","text":"1 scoop · every day"}, …] for the next two weeks
 
     func supps(json: String) {
@@ -210,7 +229,8 @@ final class Reminders {
         for i in 0..<7 {
             if J.bool(d, "bOn"), let t = time(mins(d, "bMin", 420), daysAhead: i, from: now), t > now.addingTimeInterval(30) {
                 let b = v2 ? Words.brief2(d, on: t) : Words.brief(d, on: t)
-                list.append(at(t, id: "brief.\(i)", d["x"] == nil ? content(b.0, b.1) : morning(b, t)))
+                let y = v2 ? Words.yesterday(d, on: t) : ""          // 1.78 (97)
+                list.append(at(t, id: "brief.\(i)", d["x"] == nil ? content(b.0, y.isEmpty ? b.1 : y + "\n" + b.1) : morning(b, y, t)))
             }
             if v2, J.bool(d, "mOn"), let t = time(mins(d, "mMin", 840), daysAhead: i, from: now), t > now.addingTimeInterval(30) {
                 if r3 { if let c = afternoon(t, all: !rq) { list.append(at(t, id: "brief.m\(i)", c)) } }          // 1.73.1: when something is missing, or every day
@@ -281,21 +301,22 @@ final class Reminders {
 
     /// A sunrise with the readiness (or, before GymDay was opened that day, the week's workouts), over what the day holds:
     /// "Push day, about 55 min", "2,960 kcal and 112 g protein today" and the week's count, each on its own line.
-    private func morning(_ b: (String, String), _ when: Date) -> UNMutableNotificationContent {
+    private func morning(_ b: (String, String), _ y: String, _ when: Date) -> UNMutableNotificationContent {
         let t = DayFacts(when), r = Words.ready(t.d, today: t.today), due = t.due, sl = t.fresh ? Words.int(t.d, "sl") : 0
         var title = b.0
         if let r = r {
             let adv = due == nil && t.later != nil ? "A rest day." : Face.say(J.str(t.x, "adv").isEmpty ? r.1 : J.str(t.x, "adv")) + "."
             title = title.trimmingCharacters(in: CharacterSet(charactersIn: ".!:")) + ". " + adv
         }
-        var s: [String] = []
+        var s: [String] = y.isEmpty ? [] : [y]
+        let full = y.isEmpty          // 1.78: with yesterday's sentence only what is on today: the week and the readiness are in the picture
         if let q = due {
             let m = Words.int(J.obj(J.obj(t.x, "days"), q.1), "m")
             s.append(q.0 + (m > 0 ? ", about \(m) min" : " today"))
         } else if !t.nextWords.isEmpty { s.append(t.nextWords) }
-        if t.food && t.kt > 0 { s.append(Words.n0(t.kt) + " kcal" + (t.pt > 0 ? " and " + Words.n0(t.pt) + " g protein" : "") + " today") }
+        if full, t.food && t.kt > 0 { s.append(Words.n0(t.kt) + " kcal" + (t.pt > 0 ? " and " + Words.n0(t.pt) + " g protein" : "") + " today") }
         let week = Words.weekLine(t.d, at: when)
-        if r == nil && sl == 0 { s.append(Words.word(t.d, "mf", "Tap for today's readiness and sleep", on: when)) } else if r != nil && !week.isEmpty { s.append(week) }
+        if full { if r == nil && sl == 0 { s.append(Words.word(t.d, "mf", "Tap for today's readiness and sleep", on: when)) } else if r != nil && !week.isEmpty { s.append(week) } }
         let c = content(title, s.isEmpty ? b.1 : s.joined(separator: "\n"))
         let v = r.map { max(0, min(1, (Double($0.0) ?? 0) / 100)) } ?? (t.goal > 0 ? min(1, Double(t.n) / Double(t.goal)) : 0)
         let num = r?.0 ?? String(t.n), unit = r != nil || t.goal <= 0 ? "" : "/\(t.goal)"

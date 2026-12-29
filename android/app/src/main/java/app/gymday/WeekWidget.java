@@ -107,17 +107,17 @@ public class WeekWidget extends AppWidgetProvider {
     }
 
     private static PendingIntent open(Context c) {
-        return PendingIntent.getActivity(c, 3, new Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(c, 3, new Intent(c, Home.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     /** Opens the app on that day, ready to start ("-" = the list of days). */
     private static PendingIntent start(Context c, String dayId) {
-        Intent i = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_START).putExtra("day", dayId).putExtra("tok", MainActivity.widgetToken(c));          // 1.62 (B4)
+        Intent i = new Intent(c, Home.class).setAction(MainActivity.ACTION_START).putExtra("day", dayId).putExtra("tok", MainActivity.widgetToken(c));          // 1.62 (B4)
         return PendingIntent.getActivity(c, 4, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private static PendingIntent go(Context c, String to, int req) {
-        Intent i = new Intent(c, MainActivity.class).setAction(MainActivity.ACTION_GO).putExtra("to", to);
+        Intent i = new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", to);
         return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -197,7 +197,7 @@ public class WeekWidget extends AppWidgetProvider {
             RemoteViews v = new RemoteViews(c.getPackageName(), WStyle.pick(mode, auto, light, dark));
             v.setInt(R.id.g_root, "setBackgroundResource", back(f.glow, mode));
             v.setOnClickPendingIntent(R.id.g_root, open(c));
-            return v;
+            return Tint.dress(c, v, mode, R.id.g_root);
         }
 
         void title(RemoteViews v, String s, float size, float max) {

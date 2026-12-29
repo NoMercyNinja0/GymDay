@@ -137,7 +137,7 @@ final class Notes {
     static Bitmap lifted(Context c, boolean female, JSONObject lit, String name, String end, String[][] lines, String record) {
         final float h = 156;
         return picture(c, h, cv -> {
-            sky(cv, h, new int[]{0xFF182B4E, 0xFF0D182B, 0xFF0A111F}, new float[]{0, .58f, 1});
+            sky(cv, h, new int[]{Tint.of(0xFF182B4E), Tint.of(0xFF0D182B), Tint.of(0xFF0A111F)}, new float[]{0, .58f, 1});
             light(cv, W * .82f, h * .42f, 176, 168, new int[]{0x6B22AAFF, 0x0022AAFF}, null);
             float fw = 156;
             Bitmap fig = Look.picture(Math.min(2.75f, Look.density(c)), fw, h, f -> {
@@ -236,10 +236,16 @@ final class Notes {
     // ---------------------------------------------------------------- putting them on
     /** The opened notification: these words, and the picture under them. A phone that can't show it keeps its own plain look. */
     static void open(Notification.Builder b, Context c, String title, String text, Bitmap pic) {
+        open(b, c, title, text, pic, 3);
+    }
+
+    /** lines: how many the words may take (the picture gives way: it is drawn as high as is left). */
+    static void open(Notification.Builder b, Context c, String title, String text, Bitmap pic, int lines) {
         try {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.note_big);
             v.setTextViewText(R.id.n_title, title);
             v.setTextViewText(R.id.n_text, text);
+            if (lines != 3) v.setInt(R.id.n_text, "setMaxLines", lines);
             v.setViewVisibility(R.id.n_text, text.isEmpty() ? View.GONE : View.VISIBLE);
             if (pic == null) v.setViewVisibility(R.id.n_pic, View.GONE);
             else v.setImageViewBitmap(R.id.n_pic, pic);

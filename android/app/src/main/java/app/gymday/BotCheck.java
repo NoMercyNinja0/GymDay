@@ -159,6 +159,13 @@ final class BotCheck {
                 }
                 return true;
             }
+
+            /** 1.78: the page's own process ended: the check is over, and the app stays (MainActivity.onPageGone starts its page again). */
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                finish(ERROR);
+                return true;
+            }
         });
         int h = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 170, activity.getResources().getDisplayMetrics());
         int pad = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 16, activity.getResources().getDisplayMetrics());

@@ -1,0 +1,37 @@
+/* GymDay 1.78 · yesterday in one sentence: its card on Today and the page Day by day */
+.card.dl8, html.n166 .card.dl8 { padding: 6px 6px 14px 16px; }
+.dl8-h { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.dl8-x { background: none; color: var(--muted); }
+.dl8-b { display: block; width: 100%; min-height: 44px; margin: -4px 0 0; padding: 0 10px 0 0; border: 0; background: none; color: var(--n-text, var(--text)); font: inherit; font-size: calc(16px * var(--fs, 1)); line-height: 1.45; text-align: left; }
+.card.dl8-l, html.n166 .card.dl8-l { padding: 2px 16px; }
+.dl8-r { display: block; width: 100%; min-height: 56px; padding: 13px 0; border: 0; border-bottom: 1px solid var(--n-line, var(--line)); background: none; color: var(--n-text, var(--text)); font: inherit; text-align: left; }
+.dl8-r:last-child { border-bottom: 0; }
+.dl8-r b { display: block; font-size: calc(13px * var(--fs, 1)); font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+.dl8-r span { display: block; font-size: calc(15px * var(--fs, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+.dl8-b span { overflow-wrap: anywhere; }
+/* Settings → Notifications → Morning: its extra line */
+.nt-card .row.nt-more { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: calc(15px * var(--fs, 1)); line-height: 1.35; }
+.nt-more input { flex: none; }
+/* push178.js: From your clubs */
+.pu-h { margin-top: 14px; font-size: calc(14px * var(--fs, 1)); font-weight: 600; color: var(--muted); }
+.pu-h + .row.nt-more { margin-top: 2px; border-top: 0; }
+#puCard .nt-more .grow { min-width: 0; overflow-wrap: anywhere; }
+/* waitread178.js: meal photos that were taken without internet */
+.wr8-r { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; }
+#kcWait h3 + .wr8-r { border-top: 0; }
+.wr8-r .grow { min-width: 0; }
+.wr8-r b { display: block; font-size: calc(15px * var(--fs, 1)); font-weight: 600; }
+.wr8-s { display: block; margin-top: 2px; font-size: calc(14px * var(--fs, 1)); line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.wr8-s.ok { color: var(--n-live, var(--accent)); }
+.wr8-s.no { color: var(--n-warn, var(--muted)); }
+/* better178.js: what helps make GymDay better */
+.bt8-s { display: block; margin-top: 3px; font-size: calc(13.5px * var(--fs, 1)); line-height: 1.4; color: var(--muted); }
+#bt8 .nt-more .grow { min-width: 0; }
+.bt8-l > div { padding: 6px 0; font-size: calc(15px * var(--fs, 1)); line-height: 1.4; overflow-wrap: anywhere; }
+.bt8-l > div + div { border-top: 1px solid var(--line); }
+.bt8-i { padding: 12px 0; } .bt8-i + .bt8-i { border-top: 1px solid var(--line); }
+.bt8-i b { font-size: calc(15px * var(--fs, 1)); font-weight: 600; overflow-wrap: anywhere; } .bt8-i p { margin-top: 4px; font-size: calc(14px * var(--fs, 1)); line-height: 1.4; overflow-wrap: anywhere; } .bt8-i .bt8-t { color: var(--muted); font-size: calc(13px * var(--fs, 1)); }
+.bt8-i > span { display: block; margin-top: 4px; font-size: calc(13px * var(--fs, 1)); line-height: 1.4; color: var(--muted); } .bt8-i > .btn { min-height: 44px; }
+/* first175.js: the answers by topic (1.78) */
+.fb8-t { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; } .fb8-t .chip { min-height: 44px; padding: 8px 14px; font-size: calc(14px * var(--fs, 1)); }
+.fb8-s { margin: 0 4px 10px; }

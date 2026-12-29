@@ -486,6 +486,8 @@
   window.SettingsRows.push(() => (ready() ? `<div class="row" style="padding:6px 0"><div class="grow">Ask who I’m working in with<div class="xs dim">As a workout starts: someone from your clubs gets the same workout, with their own weights</div></div><input type="checkbox" data-bind="optWkAsk" ${askOn() ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
 
   // ---------------------------------------------------------------- when it looks
+  // 1.78 (32): with the other parts that look for something new, in one call (cloud.js: beat); the list of 1.76, on a server without the feed, still by itself
+  const beats = !!(C.beat && !C.beat.off()); if (beats) C.beat.add('feed', { want: () => on() && pages(), last: () => inAt, every, go: () => checkInbox(true) });
   const after0 = A.afterRender;
   A.afterRender = function (name) {
     const r = after0 ? after0.apply(this, arguments) : undefined; seen();
@@ -496,7 +498,7 @@
   const resume0 = window.appResume; window.appResume = () => { if (resume0) resume0(); woke = Date.now(); checkInbox(true); poll(); tell(); late(); };
   window.onWorkinLink = () => { woke = Date.now(); if (V7 && !D.active && !sheetOpen() && !typing() && !pages()) A.setRoot('days'); checkInbox(true); };          // 1.77
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { woke = Date.now(); checkInbox(); poll(); } });
-  setInterval(() => { if (document.hidden || !on()) return; seen(); tell(); again(); poll(); late(); if (pages()) { checkInbox(); pop(); } }, 20000);
+  setInterval(() => { if (document.hidden || !on()) return; seen(); tell(); again(); poll(); late(); if (pages()) { if (!beats) checkInbox(); pop(); } }, 20000);
   setTimeout(() => { if (C.signedIn()) checkInbox(true); }, 1800);
   if (C.on) C.on(() => { if (C.signedIn() && M.wkOk !== uid()) checkInbox(true); });          // signed in just now
 

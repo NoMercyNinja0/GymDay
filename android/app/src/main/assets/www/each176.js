@@ -34,6 +34,9 @@
       const k = h.indexOf('<div class="card n-stats pg-sum">'), z = k < 0 ? -1 : h.indexOf('</div></div>', k); if (z < 0) return h;
       const c = card(s); return c ? h.slice(0, z + 12) + c + h.slice(z + 12) : h;
     }; }
-  fill();
+  // 1.78 (23): the older workouts get theirs once the phone is quiet, not before the first screen; a page that shows one asks by itself (of). What was
+  // looked through is remembered on this phone, so the next opening has nothing to do
+  const M = S.meta || {}, mark = () => { const z = D.sessions[0]; return [D.sessions.length, z && z.id, z && z.end, A.unit(), A.repsOn()].join('|'); };
+  window.Fast.quiet(() => { try { if (!on() || M.lk8 === mark()) return; fill(); M.lk8 = mark(); if (S.saveMeta) S.saveMeta(); } catch (e) { setTimeout(() => { throw e; }, 0); } }, 2500);
   window.Each176 = { on, fill, of, row, card, cap };
 })();

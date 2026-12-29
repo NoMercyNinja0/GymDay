@@ -1,6 +1,12 @@
 /* GymDay v1.13: leftovers. What was left on the plate is taken off a meal: from a photo of the plate (read with the meal's own
    photo when there is one), from grams typed for each food, or from one weight for all the leftovers together (split between the
-   foods). It is kept as one "Leftovers" line in the meal, with minus numbers, so every total on the Food tab already counts it. */
+   foods). It is kept as one "Leftovers" line in the meal, with minus numbers, so every total on the Food tab already counts it.
+   1.78 (30 Dec 2026): within reach. The photo of what is wasted was there, but nobody found it.
+   It stood only in a meal's ⋯ menu; the button on a meal photo's own page had gone with the new read of 1.47. Now:
+   · "Left some? Take a photo" under the meal eaten last (food.js mealsHtml): the camera opens at once;
+   · "Left some" on a food's own page (food.js infoSheet), for any meal of any day;
+   · "This is what I left of my lunch" under a photo just taken (shots178.js), so that it isn't counted as a new meal.
+   The photo of the plate stays with the Leftovers line. window.__left178 = false: as in 1.77. */
 (function () {
   'use strict';
   const A = window.App, S = window.Store, D = S.data, ACT = A.ACT, esc = A.esc, $ = A.$;
@@ -31,35 +37,69 @@
   const shareOf = l => (l.g > 0 && l.left != null ? Math.min(1, Math.max(0, l.left / l.g)) : l.pct != null ? Math.min(1, Math.max(0, l.pct / 100)) : 0);
   function totals(lines) { const t = { kcal: 0, p: 0, c: 0, f: 0, fib: 0 }; for (const l of lines) { const s = shareOf(l); for (const k of KEYS) t[k] += l[k] * s; } return t; }
 
+  // ---------------------------------------------------------------- 1.78: the ways to get here
+  const NEW = () => window.__left178 !== false, HOUR = 3600000, midnight = t => new Date(t).setHours(0, 0, 0, 0);
+  const today = () => (C() && C().foodToday ? C().foodToday() : midnight(Date.now()));
+  // can a photo be read? (an account, and a server that reads them; else the grams are typed)
+  const canRead = () => { const Cl = window.Cloud; return !!(window.__leftAi || (Cl && Cl.configured && Cl.leftShots && Cl.signedIn())); };
+  const cam = n => (window.N166 && window.N166.icons && window.N166.icons.camera ? window.N166.ic('camera', n || 20, 2) : '📷');
+  const isFood = e => !!e && e.src !== 'left' && !e.sp && !e.pin && num(e.kcal) > 0;          // supplements aren't left on a plate
+  // the meal eaten last: of today's food, not more than `h` hours ago. A snack counts from 200 kcal or with a photo, so a cup of chai after
+  // lunch leaves the line where it is
+  function lastMeal(food, h) {
+    const now = Date.now(), by = new Map();
+    for (const e of food) { if (!isFood(e)) continue; const m = F().mealOf(e), x = by.get(m) || { m, t: 0, kc: 0, pic: false }; x.kc += num(e.kcal); if (e.pic) x.pic = true; if (e.t <= now + HOUR / 2 && e.t > x.t) x.t = e.t; by.set(m, x); }
+    let b = null; for (const x of by.values()) if (now - x.t <= h * HOUR && (/^[bld]$/.test(x.m) || x.pic || x.kc >= 200) && (!b || x.t > b.t)) b = x;
+    return b ? b.m : '';
+  }
+  // for a photo just taken: the meal it may be the rest of (its first two hours)
+  const recent = h => (NEW() && F() && C() ? lastMeal(C().dayOf(today()).food, h || 2) : '');
+  // the line under that meal on the Food tab, until it has its Leftovers line
+  function askHtml(meal, d) {
+    if (!NEW() || d.t0 !== today() || lastMeal(d.food, 4) !== meal || d.food.some(e => e.src === 'left' && F().mealOf(e) === meal)) return '';
+    return `<button type="button" class="n-link lv-ask" data-act="lvNow" data-meal="${esc(meal)}">${cam(18)}<span>${canRead() ? 'Left some? Take a photo' : 'Left some of it?'}</span></button>`;
+  }
+  // on a food's own page, beside its amount
+  function chip(e) {
+    if (!NEW() || !isFood(e)) return '';
+    return `<button class="chip lv-chip" data-act="lvOpen" data-id="${esc(e.id)}">${cam(18)}<span>${leftOf(midnight(e.t), F().mealOf(e)) ? 'Leftovers' : 'Left some'}</span></button>`;
+  }
+
   let lv = null;            // { t0, meal, lines, total, pics, busy, err, note, by, id }
-  function open(meal) {
-    const t0 = dayStart(), lines = linesOf(t0, meal);
+  const keptPic = e => { const th = e.pic ? S.loadPhoto(e.pic) : '', big = e.big ? S.loadPhoto(e.big) : ''; return th || big ? { big: big || th, thumb: th || big, kept: 1 } : null; };
+  function open(meal, day) {
+    const t0 = day || dayStart(), lines = linesOf(t0, meal);
     if (!lines.length) { toast('Log the meal first, then its leftovers'); return; }
     const was = leftOf(t0, meal), parts = (was && was.left && was.left.parts) || [];
     for (const l of lines) {
       const p = parts.find(x => x.of === l.of && (x.item == null ? l.item == null : x.item === l.item));
       if (p) { if (l.g > 0 && p.g > 0) l.left = p.g; else if (p.share != null) l.pct = Math.round(p.share * 100); }
     }
-    lv = { t0, meal, lines, total: '', pics: [], by: (was && was.left && was.left.by) || '', id: was ? was.id : '' };
+    const kept = was && NEW() ? keptPic(was) : null;
+    lv = { t0, meal, lines, total: '', pics: kept ? [kept] : [], by: (was && was.left && was.left.by) || '', id: was ? was.id : '' };
     sheet();
   }
-  const row = (l, i) => `<div class="lv-r"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(l.name)}</div><div class="xs muted">${l.g > 0 ? `served ${n0(l.g)} g · ` : ''}${n0(l.kcal)} kcal</div></div>
-    ${l.g > 0 ? `<input class="input lv-in" type="number" inputmode="decimal" min="0" step="any" data-i="${i}" data-k="g" value="${l.left != null ? l.left : ''}" placeholder="0" aria-label="Grams left of ${esc(l.name)}"><span class="xs muted lv-u">g left</span>`
+  const bare = s => (NEW() ? String(s).replace(/,\s*[\d.,]+\s*(?:g|ml)$/i, '') : s);          // 1.78: "Rice, 220 g" is Rice: how much was served stands under it
+  const row = (l, i) => `<div class="lv-r"><div class="grow" style="min-width:0"><div class="small${NEW() ? ' lv-n' : ' ellipsis'}" style="font-weight:600">${esc(bare(l.name))}</div><div class="xs muted">${l.g > 0 ? `served ${n0(l.g)} g · ` : ''}${n0(l.kcal)} kcal</div></div>
+    ${l.g > 0 ? `<input class="input lv-in" type="number" inputmode="decimal" min="0" step="any" data-i="${i}" data-k="g" value="${l.left != null ? l.left : ''}" placeholder="0" aria-label="Grams left of ${esc(bare(l.name))}"><span class="xs muted lv-u">g left</span>`
       : `<input class="input lv-in" type="number" inputmode="numeric" min="0" max="100" data-i="${i}" data-k="pct" value="${l.pct != null ? l.pct : ''}" placeholder="0" aria-label="Share left of ${esc(l.name)}"><span class="xs muted lv-u">% left</span>`}</div>`;
-  const sumHtml = () => { const t = totals(lv.lines); return t.kcal > 0.5 ? `Takes off <b>${n0(t.kcal)} kcal</b>${t.p >= 1 ? ` · P ${r1(t.p)} g` : ''}${t.c >= 1 ? ` · C ${r1(t.c)} g` : ''}${t.f >= 1 ? ` · F ${r1(t.f)} g` : ''}` : 'Nothing left yet: type what is left, or take a photo of the plate.'; };
+  const sumHtml = () => { const t = totals(lv.lines); return t.kcal > 0.5 ? `Takes off <b>${n0(t.kcal)} kcal</b>${t.p >= 1 ? ` · P ${r1(t.p)} g` : ''}${t.c >= 1 ? ` · C ${r1(t.c)} g` : ''}${t.f >= 1 ? ` · F ${r1(t.f)} g` : ''}` : NEW() ? (lv.busy ? '' : 'Nothing taken off yet') : 'Nothing left yet: type what is left, or take a photo of the plate.'; };
   function sheet() {
     const o = lv; if (!o) return;
     const Fd = F(), anyG = o.lines.some(l => l.g > 0), before = beforePics(o).length;
-    const strip = o.pics.length && Fd.photoStrip ? Fd.photoStrip(o.pics, { what: 'Photo', del: o.busy ? '' : 'lvPicDel', add: o.busy || o.pics.length >= 2 ? '' : 'lvMore', addText: 'Another photo' }) : '';
+    const strip = o.pics.length && Fd.photoStrip ? Fd.photoStrip(o.pics, { what: 'Photo', one: NEW(), max: 2, del: o.busy ? '' : 'lvPicDel', add: o.busy || o.pics.length >= 2 ? '' : 'lvMore', addText: 'Another photo' }) : '';
+    // 1.78: the camera or the gallery, as for a meal; with a photo there, the photo stands in their place
+    const get = !NEW() ? `<button class="btn block" data-act="lvPhoto" ${o.busy ? 'disabled' : ''}>📷 Photo of what's left</button>`
+      : o.pics.length ? '' : `<div class="row sh8-b lv-get"><button type="button" class="btn grow" id="lvCam" data-act="lvPhoto" data-cam="1">${cam(20)}<span>Take a photo</span></button><button type="button" class="btn grow" id="lvGal" data-act="lvPhoto">From the gallery</button></div>`;
     A.openSheet(`<h2>Leftovers · ${esc(mealName(o.meal))}</h2>
-      <button class="btn block" data-act="lvPhoto" ${o.busy ? 'disabled' : ''}>📷 Photo of what's left</button>
+      ${get}${NEW() && o.pics.length ? strip : ''}
       <p class="xs dim mt4">${before ? `The AI compares it with the meal's photo${before > 1 ? 's' : ''}` : 'The AI looks at what is on the plate'} and the foods below.</p>
-      ${strip}${o.busy ? `<div class="kc-ai">${A.aiWait('Reading what is left…')}</div>` : ''}${o.err ? `<p class="small mt8">${esc(o.err)}</p>` : ''}${o.note ? `<p class="xs dim mt8">What the AI saw: ${esc(o.note)}</p>` : ''}
+      ${NEW() ? '' : strip}${o.busy ? `<div class="kc-ai">${A.aiWait('Reading what is left…')}</div>` : ''}${o.err ? `<p class="small mt8" role="alert">${esc(o.err)}</p>${NEW() && o.pics.length && !o.busy ? '<button type="button" class="btn sm mt8" data-act="lvAgain">Read it again</button>' : ''}` : ''}${o.note ? `<p class="xs dim mt8">What the AI saw: ${esc(o.note)}</p>` : ''}
       <div class="kc-sec">What's left of each food</div><div id="lvRows">${o.lines.map(row).join('')}</div>
       ${anyG ? `<div class="kc-sec">Or weigh all of it together</div><div class="row" style="gap:8px;align-items:center"><input class="input grow" id="lvTotal" type="number" inputmode="decimal" min="0" step="any" value="${esc(o.total)}" placeholder="All the leftovers, in grams"><span class="xs muted">g</span></div>
         <p class="xs dim mt4">Split between the foods ${o.by === 'photo' ? 'by what the photo shows' : 'by how much of each was served'}.</p>` : ''}
-      <p class="small mt12" id="lvSum">${sumHtml()}</p>
-      <div class="row mt16" style="gap:8px">${o.id ? '<button class="btn danger" data-act="lvDel">Remove</button>' : '<button class="btn" data-act="closeSheet">Cancel</button>'}<button class="btn primary grow" data-act="lvSave">Save</button></div>`, null, () => { if (lv === o) lv = null; });
+      ${NEW() ? '<div class="kc-foot lv-foot stick133">' : ''}<p class="small${NEW() ? '' : ' mt12'}" id="lvSum" aria-live="polite">${sumHtml()}</p>
+      <div class="row ${NEW() ? 'mt8' : 'mt16'}" style="gap:8px">${o.id ? '<button class="btn danger" data-act="lvDel">Remove</button>' : '<button class="btn" data-act="closeSheet">Cancel</button>'}<button class="btn primary grow" data-act="lvSave"${o.busy && NEW() ? ' disabled' : ''}>Save</button></div>${NEW() ? '</div>' : ''}`, null, () => { if (lv === o) lv = null; });
     lv = o;
   }
   // typing keeps the keyboard where it is: only the numbers change
@@ -122,14 +162,31 @@
     o.by = 'photo'; o.total = ''; o.note = String((r && r.note) || '').slice(0, 200);
     sheet();
   }
-  ACT.lvPhoto = async () => { const o = lv; if (!o || o.busy) return; const got = await F().pickPhotos({ max: 2, side: 900, q: 0.8 }); if (!got.length || lv !== o) return; o.pics = got.slice(0, 2); read(o); };
+  ACT.lvPhoto = async el => { const o = lv, camera = !!(el && el.dataset && el.dataset.cam); if (!o || o.busy || o.pick) return; o.pick = 1; let got = []; try { got = await F().pickPhotos({ max: camera ? 1 : 2, camera, side: 900, q: 0.8, what: 'Photos of a plate' }); } finally { o.pick = 0; } if (!got.length || lv !== o) return; o.pics = got.slice(0, 2); read(o); };
+  ACT.lvAgain = () => { const o = lv; if (o && !o.busy && o.pics.length) read(o); };
   ACT.lvMore = async () => { const o = lv; if (!o || o.busy || o.pics.length >= 2) return; const got = await F().pickPhotos({ max: 1, side: 900, q: 0.8 }); if (!got.length || lv !== o) return; o.pics = o.pics.concat(got).slice(0, 2); read(o); };
-  ACT.lvPicDel = el => { const o = lv; if (!o || o.busy) return; o.pics.splice(+el.dataset.i, 1); if (o.pics.length) read(o); else { o.note = ''; sheet(); } };
+  ACT.lvPicDel = el => { const o = lv; if (!o || o.busy) return; o.pics.splice(+el.dataset.i, 1); if (o.pics.length) read(o); else { o.note = ''; o.err = ''; sheet(); } };
 
   // ---------------------------------------------------------------- saving: one Leftovers line in the meal, with minus numbers
-  ACT.lvOpen = el => { A.closeSheet(); open(el.dataset.meal); };
+  ACT.lvOpen = el => {
+    const e = el.dataset.id ? D.food.find(x => x.id === el.dataset.id) : null;          // 1.78: from a food's own page, which can be of another day than the Food tab's
+    A.closeSheet(); if (e) open(F().mealOf(e), midnight(e.t)); else open(el.dataset.meal);
+  };
+  // 1.78: one tap from the line under the meal: the camera, with this page behind it (closed without a photo, the grams can be typed there)
+  ACT.lvNow = el => { A.closeSheet(); open(el.dataset.meal, today()); if (lv && canRead()) ACT.lvPhoto({ dataset: { cam: '1' } }); };
+  // 1.78: photos taken as if for a new meal (shots178.js)
+  function withPhotos(meal, pics) { open(meal, today()); const o = lv; if (!o || !pics || !pics.length) return; o.pics = pics.slice(0, 2); read(o); }
+  // a photo that no line points at any more goes, once Undo is out of reach
+  const letGo = ids => { ids = ids.filter(Boolean); if (ids.length) setTimeout(() => { for (const id of ids) if (!D.food.some(x => x.pic === id || x.big === id)) S.deletePhoto(id); }, 12000); };
+  // the first photo of the plate stays with the line
+  function keepPic(e, o) {
+    const p = o.pics[0]; if (!NEW() || (p && p.kept)) return;
+    const had = [e.pic, e.big]; delete e.pic; delete e.big;
+    if (p) { const id = 'left-' + S.uid(); if (p.thumb && S.savePhoto(id, p.thumb) !== false) e.pic = id; if (p.big && S.savePhoto(id + '-big', p.big) !== false) e.big = id + '-big'; }
+    letGo(had);
+  }
   ACT.lvSave = () => {
-    const o = lv; if (!o) return;
+    const o = lv; if (!o || (o.busy && NEW())) return;
     const parts = o.lines.map(l => ({ l, s: shareOf(l) })).filter(x => x.s > 0).map(({ l, s }) => {
       const p = { of: l.of, item: l.item, name: l.name.slice(0, 60), share: Math.round(s * 1000) / 1000 };
       if (l.g > 0) p.g = Math.round(l.g * s); if (l.fid) p.fid = l.fid;
@@ -139,25 +196,26 @@
       return p;
     });
     const was = o.id ? D.food.find(e => e.id === o.id) : null, wasCopy = was ? JSON.parse(JSON.stringify(was)) : null;
-    if (!parts.length) { if (was) ACT.lvDel(); else { lv = null; A.closeSheet(); } return; }
+    if (!parts.length) { if (was) ACT.lvDel(); else { lv = null; A.closeSheet(); if (NEW() && o.by) toast('Nothing left, so all of the meal counts'); } return; }
     const t = totals(o.lines), last = entriesOf(o.t0, o.meal).filter(e => e.src !== 'left').reduce((m, e) => Math.max(m, e.t), o.t0);
     const e = was || { id: 'lv-' + S.uid() };
     Object.assign(e, { t: Math.min(last + 1000, o.t0 + 86399000), meal: o.meal, name: 'Leftovers', src: 'left', kcal: -Math.round(t.kcal), left: { by: o.by || 'each', parts } });
     for (const k of ['p', 'c', 'f', 'fib']) { const v = r1(t[k]); if (v > 0) e[k] = -v; else delete e[k]; }
+    keepPic(e, o);
     if (!was) D.food.push(e);
     S.save(true); lv = null; A.closeSheet(); redraw();
-    undoToast(`Leftovers: −${n0(t.kcal)} kcal`, () => { if (wasCopy) Object.assign(e, wasCopy); else D.food = D.food.filter(x => x.id !== e.id); S.save(true); redraw(); });
+    undoToast(`Leftovers: −${n0(t.kcal)} kcal`, () => { const now = [e.pic, e.big]; if (wasCopy) { for (const k of ['pic', 'big', 'p', 'c', 'f', 'fib']) delete e[k]; Object.assign(e, wasCopy); } else D.food = D.food.filter(x => x.id !== e.id); S.save(true); redraw(); letGo(now); });
   };
   ACT.lvDel = () => {
     const o = lv, e = o && o.id ? D.food.find(x => x.id === o.id) : null; if (!e) return;
-    D.food = D.food.filter(x => x !== e); S.save(true); lv = null; A.closeSheet(); redraw();
+    D.food = D.food.filter(x => x !== e); S.save(true); lv = null; A.closeSheet(); redraw(); letGo([e.pic, e.big]);
     undoToast('Leftovers removed', () => { D.food.push(e); S.save(true); redraw(); });
   };
   // the line in the meal
   function rowHtml(e) {
-    const parts = (e.left && e.left.parts) || [];
+    const parts = (e.left && e.left.parts) || [], pic = NEW() && e.pic ? S.loadPhoto(e.pic) : '';
     const what = parts.slice(0, 3).map(p => (p.g ? `${n0(p.g)} g ` : `${Math.round(p.share * 100)}% of `) + p.name.split(/[,(]/)[0].trim().toLowerCase()).join(', ') + (parts.length > 3 ? '…' : '');
-    return `<div class="list-item tap kc-left" data-act="kcInfo" data-id="${esc(e.id)}" data-meal="${esc(e.meal || '')}"><span class="kc-left-i">🍽</span><div class="grow" style="min-width:0"><div class="small" style="font-weight:600">Leftovers</div>
+    return `<div class="list-item tap kc-left" data-act="kcInfo" data-id="${esc(e.id)}" data-meal="${esc(e.meal || '')}">${pic ? `<img class="kc-thumb" src="${pic}" alt="">` : '<span class="kc-left-i">🍽</span>'}<div class="grow" style="min-width:0"><div class="small" style="font-weight:600">Leftovers</div>
       <div class="xs muted ellipsis">${esc(what)}${e.left && e.left.by === 'photo' ? ' · from a photo' : ''}</div></div><div class="small" style="font-weight:700">−${n0(-e.kcal)}</div></div>`;
   }
   // ---------------------------------------------------------------- 1.24 (check-up): a Leftovers line stays in step with its foods
@@ -211,10 +269,10 @@
     if (!dirty.size) return false;
     const gone = new Set();
     for (const e of dirty) { if (e.left.parts.length) retotal(e); else gone.add(e); }
-    if (gone.size) D.food = D.food.filter(e => !gone.has(e));
+    if (gone.size) { D.food = D.food.filter(e => !gone.has(e)); for (const e of gone) letGo([e.pic, e.big]); }
     return true;
   }
   // every change the screens make is saved through Store.save: the lines are put in step just before
   const save0 = S.save; S.save = function (now) { try { fit(); } catch (e) { /* never in the way of saving */ } return save0.call(S, now); };
-  window.Leftover = { open, rowHtml, linesOf, shareOf, fit };
+  window.Leftover = { open, rowHtml, linesOf, shareOf, fit, askHtml, chip, recent, withPhotos, mealName };
 })();

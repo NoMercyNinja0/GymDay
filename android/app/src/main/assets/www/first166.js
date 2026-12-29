@@ -1,3 +1,5 @@
 /* GymDay 1.66 · before anything is drawn (first166.js, a script of its own at the top of the page): someone whose GymDay is light gets a light
-   screen from the first moment, not a dark one that turns light. look.js keeps the note. */
-try { if (localStorage.getItem('gymday-light') === '1') document.documentElement.setAttribute('data-first', 'light'); } catch (e) { }
+   screen from the first moment, not a dark one that turns light. look.js keeps the note. 1.78: else the screen is black from the first moment, unless pure black was switched off (Settings, Look). */
+try { if (localStorage.getItem('gymday-light') === '1') document.documentElement.setAttribute('data-first', 'light'); else if (localStorage.getItem('gymday-black') !== '0') document.documentElement.setAttribute('data-black', '1'); } catch (e) { document.documentElement.setAttribute('data-black', '1'); }
+/* 1.78 (63): a colour chosen in Fun mode is there from the first picture: its list was worked out when it was chosen (colour178.js) */
+try { var f = localStorage.getItem('gymday-fun') || '', i = f.indexOf('\n'); if (i > 0 && f.length < 60000 && f.slice(i + 1, i + 6) === 'html{') { var e = document.createElement('style'); e.id = 'funCss'; e.textContent = f.slice(i + 1); document.head.appendChild(e); document.documentElement.setAttribute('data-hue', '1'); } } catch (e) { /* the usual look */ }

@@ -8,7 +8,7 @@ import java.time.ZoneOffset;
 
 /**
  * One finished workout as GymDay hands it to Health Connect, checked and trimmed, the same on every Android version.
- * The page sends {"id","start","end" (epoch ms),"title","notes","v"}. Writing the same workout again (with a higher v)
+ * The page sends {"id","start","end" (epoch ms),"title","notes","v","type" (1.78)}. Writing the same workout again (with a higher v)
  * updates the entry instead of adding a second one, because Health Connect matches it by its client record id.
  */
 final class WorkoutEntry {
@@ -20,8 +20,11 @@ final class WorkoutEntry {
     final Instant start, end;
     final ZoneOffset startZone, endZone;
     final String title, notes;
+    /** 1.78: what it was when it was one run, ride or the like ("running", "biking"; bring178.js's words); "" = strength training. */
+    final String type;
 
-    private WorkoutEntry(String clientId, long version, Instant start, Instant end, String title, String notes) {
+    private WorkoutEntry(String clientId, long version, Instant start, Instant end, String title, String notes, String type) {
+        this.type = type;
         this.clientId = clientId;
         this.version = version;
         this.start = start;
@@ -55,6 +58,6 @@ final class WorkoutEntry {
         long v = Math.max(1, o.optLong("v", 1));
         String title = text(o.optString("title", ""), 100);
         if (title.isEmpty()) title = "Workout";
-        return new WorkoutEntry(cid, v, Instant.ofEpochMilli(s), Instant.ofEpochMilli(e), title, text(o.optString("notes", ""), 1000));
+        return new WorkoutEntry(cid, v, Instant.ofEpochMilli(s), Instant.ofEpochMilli(e), title, text(o.optString("notes", ""), 1000), text(o.optString("type", ""), 40));
     }
 }

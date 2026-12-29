@@ -62,7 +62,7 @@
   function picture(s) {
     const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, '#1d2b64'); grad.addColorStop(1, '#3d9bff'); g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    grad.addColorStop(0, K178('#1d2b64')); grad.addColorStop(1, K178('#3d9bff')); g.fillStyle = grad; g.fillRect(0, 0, W, H);
     g.fillStyle = '#fff'; g.textAlign = 'left';
     g.font = '600 56px system-ui, sans-serif'; g.fillText(`My ${s.y} in GymDay`, 90, 220);
     const strip = v => String(v).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
