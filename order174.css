@@ -1,6 +1,0 @@
-/* GymDay 1.74 · an order screenshot (order174.js) */
-.or-l { margin: 10px 0 0; padding: 0; list-style: none; } .or-l li { padding: 5px 0; font-size: calc(15px * var(--fs)); line-height: 1.4; color: var(--n-text, var(--text)); overflow-wrap: anywhere; }
-.kc-ai .or-l { margin: 4px 0 12px; } .kc-ai .or-l li { padding: 2px 0; }
-.or-top { display: flex; align-items: flex-start; gap: 12px; margin: 10px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--accent-bg); border: 1px solid var(--hair, var(--line)); }
-.or-top > .grow { min-width: 0; } .or-top b { font-size: calc(16px * var(--fs)); line-height: 1.3; overflow-wrap: anywhere; } .or-top .btn { flex: none; min-height: 44px; }
-.or-src summary { display: inline-flex; align-items: center; min-height: 44px; font-size: calc(13.5px * var(--fs)); color: var(--accent); cursor: pointer; } .or-src .kc-lk { display: block; width: 100%; min-height: 44px; text-align: left; overflow-wrap: anywhere; }

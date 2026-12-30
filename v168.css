@@ -1,8 +1,0 @@
-/* GymDay 1.68 · small faults put right (v168.js puts the class v168 on the page; window.__v168 = false gives 1.67 back). */
-
-/* A long word in an exercise's name, like "(hyperextension)", was cut by its card on a small phone with the largest text: it breaks now. */
-html.v168 .ex-card .name { overflow-wrap: anywhere; }
-
-/* Light theme: a main button that is not ready yet still says what to do ("Tick the exercises you want", "Sign in"). At half strength its
-   white words on pale blue were hard to read. Now a flat grey-blue with dark words: plainly not active, and readable. */
-html.v168.n166[data-theme="light"] .btn.primary:disabled { opacity: 1; background: #C7D5EC; color: #36455F; box-shadow: none; }

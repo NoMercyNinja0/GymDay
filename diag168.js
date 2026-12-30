@@ -1,6 +1,6 @@
 /* GymDay 1.68 · what went wrong, noted on this phone only (diag168.js: a script of its own at the top of the page, so that it also
-   sees a fault in the page's one big script). Nothing is sent anywhere by itself. Settings → About → Check this phone shows the notes,
-   and only a tap on Send or Share there takes them off the phone. A note is the time, the page, the fault's own words and where in the
+   sees a fault in the page's one big script). Nothing is sent anywhere by itself, unless the person said yes to that
+   (1.78: better178.js). Settings → About → Check this phone shows the notes; a tap on Send or Share there takes them off the phone. A note is the time, the page, the fault's own words and where in the
    code it was: never a name, an email address, or anything logged. It also notes how long GymDay took to show its first screen, the
    last six times. Off: window.__diag168 = false. */
 (function () {
@@ -36,6 +36,7 @@
     else x = { t: now, k: kind, m: m, w: w, s: clean(st, 200), p: page(), v: ver, n: 1 };
     list.push(x); if (list.length > MAX) list = list.slice(-MAX);
     clearTimeout(saveT); if (now - saved > 800) save(); else saveT = setTimeout(save, 800);          // kept at once: a fault is often the last thing before GymDay is closed
+    if (kind !== 'note' && window.Diag168 && window.Diag168.hear) window.Diag168.hear();          // 1.78 (114): sent by itself only with a yes (better178.js)
   }
   window.addEventListener('error', function (e) {
     try {
