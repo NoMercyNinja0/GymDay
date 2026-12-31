@@ -32,6 +32,21 @@
     M.blocked = o; S.saveMeta();
   }
   const missing = e => !!(e && (e.code === 'PGRST202' || /Could not find the function/i.test(e.message || '')));
+  // 1.79 (28): what someone reported is out of their own sight at once (M.hid9: { id: { t, u, b } }). What two different people reported, or one person as something
+  // sexual or violent or as a photo someone did not agree to, is out of everyone's sight but its writer's until it is looked at (server v1.29, gd_hidden: a list of ids)
+  const hidOn = () => window.__hid179 !== false, hidMine = () => (M.hid9 && typeof M.hid9 === 'object' ? M.hid9 : (M.hid9 = {}));
+  let hidAll = new Set((Array.isArray(M.hid9a) ? M.hid9a : []).map(String)), hidAt = 0, hidRun = null, waiting = 0;
+  const away = id => !!(id && hidOn() && (hidMine()[id] || hidAll.has(String(id))));
+  const awayLast = l => !!(l && hidOn() && Object.values(hidMine()).some(x => x && x.u && x.u === l.user_id && x.b && x.b === String(l.body || '').slice(0, 80)));          // the last comment under a post comes without its id
+  function hide(r) { if (!hidOn() || !r.item) return; const o = hidMine(); o[r.item] = { t: Date.now(), u: r.user || '', b: r.k === 'comment' ? String(r.body || '').slice(0, 80) : '' }; const k = Object.keys(o); if (k.length > 300) k.sort((a, b) => (o[a].t || 0) - (o[b].t || 0)).slice(0, k.length - 300).forEach(x => { delete o[x]; }); S.saveMeta(); }
+  /** the account's list of what is out of sight, at most every three minutes; and for the person who looks after GymDay how many reports wait */
+  function hidNow(force) {
+    if (!hidOn() || !signedIn() || !C.clubs || !C.clubs.hidden) return Promise.resolve(); if (hidRun) return hidRun; if (!force && Date.now() - hidAt < 180000) return Promise.resolve();
+    const me = uid(); hidRun = Promise.all([C.clubs.hidden(), isAdmin() && C.clubs.reportsN ? C.clubs.reportsN() : 0]).then(([l, n]) => {
+      hidAt = Date.now(); if (uid() !== me) return; const was = JSON.stringify([...hidAll]), w0 = waiting; hidAll = new Set((Array.isArray(l) ? l : []).map(String)); waiting = +n || 0; const now = [...hidAll];
+      if (JSON.stringify(now) !== was) { M.hid9a = now.slice(0, 500); S.saveMeta(); } if (JSON.stringify(now) !== was || waiting !== w0) { const c = window.CloudUI; if (c && c.soft) c.soft(); else A.rerender(); }
+    }).catch(() => { hidAt = Date.now() - 120000; }).then(() => { hidRun = null; }); return hidRun;
+  }
 
   // What comes from the account is filtered on the way in (a blocked person's messages, comments, news and workouts), and what
   // this phone writes is masked on the way out.
@@ -62,8 +77,8 @@
       return d;
     };
     // 1.71: posts. A blocked person's workouts, and their word under someone else's, are left out; the words of a post are masked both ways
-    const item = f => { if (f && f.last && isBlocked(f.last.user_id)) f.last = null; if (f && f.last) f.last.body = clean(f.last.body); if (f && f.post && f.post.words) f.post.words = clean(f.post.words); return f; };
-    wrap('posts', r => { if (r && Array.isArray(r.items)) r.items = r.items.filter(f => f && !isBlocked(f.owner_id)).map(item); return r; }); wrap('postGet', f => (f && isBlocked(f.owner_id) ? null : item(f))); wrap('postSave', item, a => [a[0], clean(a[1]), a[2], a[3]]);
+    const item = f => { if (f && f.last && (isBlocked(f.last.user_id) || awayLast(f.last))) f.last = null; if (f && f.last) f.last.body = clean(f.last.body); if (f && f.post && f.post.words) f.post.words = clean(f.post.words); return f; };
+    wrap('posts', r => { if (r && Array.isArray(r.items)) r.items = r.items.filter(f => f && !isBlocked(f.owner_id)).map(item); hidNow(); return r; }); wrap('postGet', f => (f && (isBlocked(f.owner_id) || (f.post && away(f.post.id))) ? null : item(f))); wrap('postSave', item, a => [a[0], clean(a[1]), a[2], a[3]]);
     wrap('food', food); wrap('mealComments', list); wrap('mealComment', list, a => [a[0], clean(a[1])]); wrap('mealCommentDelete', list);
     wrap('mealPost', undefined, a => [a[0], a[1], a[2], clean(a[3] || ''), a[4]]); wrap('foodChallengeNew', undefined, a => [a[0], clean(a[1] || ''), a[2], a[3], a[4]]);
   }
@@ -103,7 +118,7 @@
   };
   ACT.ugcPick = el => { if (!rep) return; const n = $('#ugcNote'), b = $('#ugcAlsoBlock'); rep.note = n ? n.value : rep.note; rep.also = b ? b.checked : rep.also; rep.pick = el.dataset.v; repSheet(); };
   async function sendOne(r) {
-    await C.clubs.report(r.k, r.club || null, r.user || null, r.item || null, r.pick, r.note || '', r.body || '');
+    await C.clubs.report(r.k, r.club || null, r.user || null, r.item || null, r.pick, r.note || '', r.body || ''); if (hidOn() && C.clubs.tell) C.clubs.tell().catch(() => { /* the report is there all the same */ });
   }
   ACT.ugcSend = async () => {
     if (!rep || !rep.pick) return;
@@ -116,9 +131,9 @@
       if (missing(e) || e.offline || /fetch|network|offline/i.test(e.message || '')) { queued = true; M.reportQ = (Array.isArray(M.reportQ) ? M.reportQ : []).concat([Object.assign({}, r, { acct: uid() })]).slice(-30); S.saveMeta(); }
       else { if (btn) { btn.disabled = false; btn.textContent = 'Send report'; } toast(e.message || 'Could not send the report'); return; }
     }
-    rep = null; A.closeSheet();
-    if (also && r.user) await block(r.user, r.name);
-    toast(queued ? 'Thanks. Your report is kept and goes as soon as it can.' : 'Thanks for telling us. It will be looked at.');
+    rep = null; A.closeSheet(); hide(r);
+    if (also && r.user) await block(r.user, r.name); else if (r.item) A.rerender();
+    const gone = hidOn() && r.item ? ' You won’t see it any more.' : ''; toast(queued ? `Thanks. Your report is kept and goes as soon as it can.${gone}` : `Thanks for telling us. It will be looked at.${gone}`);
   };
   async function flushReports() {
     const q = Array.isArray(M.reportQ) ? M.reportQ.slice() : []; if (!q.length || !signedIn()) return;
@@ -223,7 +238,7 @@
   };
   ACT.repDo = async el => {
     el.disabled = true;
-    try { const l = await C.clubs.reportDone(el.dataset.r, el.dataset.a); if (repsNew) { reps = null; repsAt = 0; repsMore = false; } else reps = l; toast('Done'); A.rerender(); }      // with v1.16 the list comes again, a page at a time
+    try { const l = await C.clubs.reportDone(el.dataset.r, el.dataset.a); hidNow(true); if (repsNew) { reps = null; repsAt = 0; repsMore = false; } else reps = l; toast('Done'); A.rerender(); }      // with v1.16 the list comes again, a page at a time
     catch (e) { el.disabled = false; toast(e.message); }
   };
   ACT.repMore = () => loadReps(true);
@@ -244,7 +259,9 @@
 
   // ---------------- pieces the other screens put in
   window.Safety = {
-    clean, isBlocked, blocked, rulesOk, rules,
+    clean, isBlocked, blocked, rulesOk, rules, away, awayLast, hidNow,          // away: reported, so out of sight (1.79)
+    /** 1.79 (29): on Today of the person who looks after GymDay: reports that wait */
+    waitCard: () => (isAdmin() && waiting > 0 && hidOn() ? `<section class="card fw5 kc9-td" id="repWait9" aria-label="Reports"><h2>${waiting === 1 ? 'A report is waiting' : `${waiting} reports are waiting`}</h2><p class="small muted mt8">${waiting === 1 ? 'Someone reported something' : 'People reported things'} in GymDay. Have a look today.</p><div class="row mt12"><button type="button" class="btn sm primary" data-act="repOpen">See ${waiting === 1 ? 'it' : 'them'}</button></div></section>` : ''),
     /** ⚑ on a chat message or comment that is not your own */
     msgLink: (kind, m, clubId) => `<span class="ugc-rep" role="button" data-act="ugcReport" data-k="${kind}" data-m="${esc(m.id)}" data-id="${esc(clubId || '')}" data-u="${esc(m.user_id)}" data-n="${esc(m.name || '')}" data-b="${esc(String(m.body || '').slice(0, 300))}">report</span>`,
     /** Report and Block on a club mate's page */
@@ -270,6 +287,7 @@
 
   // once signed in: the blocked list from the account, and any report still waiting
   async function sync() { if (!signedIn()) return; let fresh = null; try { fresh = await flushBlocks(); } catch (e) { } if (fresh) setBlocked(fresh); else C.clubs.blocks().then(setBlocked).catch(() => { }); flushReports(); }
-  setTimeout(sync, 5000);
-  if (C && C.on) C.on(ev => { if (ev === 'auth') setTimeout(sync, 800); });
+  setTimeout(() => { sync(); hidNow(); }, 5000);
+  if (C && C.on) C.on(ev => { if (ev === 'auth') { hidAll = new Set(); hidAt = 0; waiting = 0; setTimeout(() => { sync(); hidNow(true); }, 800); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => hidNow(), 1500); });
 })();

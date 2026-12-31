@@ -192,7 +192,7 @@
   // ---- the first time: the first row peeks 44 px and comes back (Reduce motion: a line of text instead). Once per install.
   function hint() {
     const m = S.meta || {};
-    if (window.__tips === false || (navigator.webdriver && window.__swipeHint !== true) || (m.tips || {}).swipe || peeking || OPEN || T) return;          // (a test page only sees it when asked: window.__swipeHint)
+    if (window.__tips === false || (navigator.webdriver && window.__swipeHint !== true) || ((m.tips || {}).swipe && !(window.Small179 && !window.Small179.told('swipe'))) || peeking || OPEN || T) return;          // (a test page only sees it when asked: window.__swipeHint)
     if (document.visibilityState === 'hidden' || (document.getElementById('sheet') && !document.getElementById('sheet').classList.contains('hidden')) || bodyBusy()) return;
     const view = document.getElementById('view'); if (!view) return;
     let found = null;
@@ -207,10 +207,12 @@
     }
     if (!found) return;
     m.tips = Object.assign({}, m.tips, { swipe: 1 }); if (S.saveMeta) S.saveMeta();
-    if (calm()) { window.toast('Swipe a row left for quick actions'); return; }
+    if (calm() && !(window.Small179 && !window.Small179.told('swipe'))) { window.toast('Swipe a row left for quick actions'); return; }
     peeking = true; const { row, acts } = found, box = mkBox(row, acts);
     let pos = false; if (getComputedStyle(row).position === 'static') { row.style.position = 'relative'; pos = true; }
     row.classList.add('swr162', 'swt162'); row.style.pointerEvents = 'none';
+    const back9 = () => { row.style.pointerEvents = ''; if (box.parentNode) box.remove(); row.classList.remove('swr162', 'swt162'); row.style.transform = ''; if (pos) row.style.position = ''; unpar(row.parentElement); peeking = false; };
+    if (window.Small179 && window.Small179.firstSwipe(row, acts, o => { paint(row, box, o); if (!o && !window.Small179.showing()) setTimeout(back9, 320); })) return;          // 1.79 (5): a moving hand does it, with the words under it
     requestAnimationFrame(() => { paint(row, box, 44); setTimeout(() => { paint(row, box, 0); setTimeout(() => { row.style.pointerEvents = ''; if (box.parentNode) box.remove(); row.classList.remove('swr162', 'swt162'); row.style.transform = ''; if (pos) row.style.position = ''; unpar(row.parentElement); peeking = false; }, 300); }, 750); });
   }
 

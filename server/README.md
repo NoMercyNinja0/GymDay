@@ -7,6 +7,7 @@ GymDay works fully on the phone without a server. This folder is for accounts, c
 | `gymday-supabase-setup.sql` | The whole database: tables, row-level security and functions. Run it in a new project's SQL Editor. It is safe to run again, and it brings a server made with an older copy of it up to date. |
 | `functions/gd-meal-photo/index.ts` | The Edge Function for everything the AI does: meals from a photo or from words, labels, barcodes, screenshots, Ask, and Do it for me. |
 | `functions/gd-push/index.ts` | Optional: sends notifications from clubs through Google (Firebase Cloud Messaging) and Apple. |
+| `functions/gd-tell/index.ts` | Optional: an email to you when something was reported. |
 | `server.js` | A stand-in for Supabase for the tests only (a real Postgres in memory, through PGlite). |
 | `test_*.js`, `test_*.mjs` | The tests. |
 
@@ -40,6 +41,15 @@ They are switched off until you set them up; the app asks the server once a day 
 4. Set `is_on` to true in `gd_push_cfg`. For what has to wait (nothing is sent between 10 pm and 7 am where the person is), call the function every minute with the secret of that row in the header `x-gd-secret`, for example with `pg_cron` and `pg_net`.
 
 A notification says who and in which club, never the words of a message.
+
+## An email when something is reported (optional)
+
+What two people report, or one person as sexual or violent, is out of sight for everyone but its writer until you have looked at it (**Settings → Account → Reports** in the app). For an email as well:
+
+1. Create the Edge Function `gd-tell` with `functions/gd-tell/index.ts`.
+2. Secrets: `GD_MAIL_USER` (a Gmail address) and `GD_MAIL_PASS` (an app password of that address). `GD_MAIL_TO` if the email should go to another address.
+
+The email says how many reports wait, what kind they are and the reason that was chosen: no names, and nothing of what was reported. Each report is written about once, with at most 30 emails a day.
 
 ## Who can read what
 

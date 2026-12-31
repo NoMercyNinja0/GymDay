@@ -27,7 +27,8 @@ import java.util.ArrayList;
  * 1.58: it can keep listening until the person taps Stop or Send ("cont"): each stretch of speech comes as "segment" ({"list":
  * [...], "conf": [...]}) and the end as "end". Where the speech service can run one long session in parts (Android 13 and
  * later, if the service supports it) it does that; otherwise listening starts again on its own after each pause and after
- * silence. At most 3 minutes, and it still stops when GymDay leaves the screen.
+ * silence. It still stops when GymDay leaves the screen. 1.79:
+ * there is no limit of 3 minutes or 100 pauses any more; only a service that keeps failing at once is given up on.
  */
 final class Speech implements RecognitionListener {
     interface Out { void event(String kind, String arg); }
@@ -37,16 +38,17 @@ final class Speech implements RecognitionListener {
     private SpeechRecognizer rec;
     private boolean live;
     private long lastRms;
-    static final long MAX_MS = 180000;          // 1.58: a session that keeps listening stops after 3 minutes
+    static final long PART_MS = 1800000;        // 1.79: asked for as the length of one session in parts; when the service ends it sooner, the next begins
+    static final int FAST = 20;                 // 1.79: this many stretches in a row that ended within 0.4 s: the service isn't working
     private boolean cont;                        // keep listening after each pause, until finish() or stop()
     private boolean ending;                      // finish() was asked: what comes next is the last
     private String lang;
     private ArrayList<String> bias;
-    private long t0;
     private int again;                           // how many times listening started again in this session
+    private int fast;                            // 1.79: how many of them in a row were over at once
+    private long begun;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable restart = this::begin;
-    private final Runnable cap = () -> { if (cont && !ending) finish(); };
     private final Runnable giveUp = () -> { if (cont && ending) end(); };
 
     Speech(Activity act, Out out) {
@@ -99,7 +101,7 @@ final class Speech implements RecognitionListener {
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L);
             if (sdk >= 33) {
                 // one session in parts until stopListening(), where the service supports it (onSegmentResults)
-                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, MAX_MS);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, PART_MS);
                 i.putExtra("android.speech.extra.SEGMENTED_SESSION", RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS);
             }
         }
@@ -117,8 +119,7 @@ final class Speech implements RecognitionListener {
         this.cont = cont;
         ending = false;
         again = 0;
-        t0 = SystemClock.elapsedRealtime();
-        if (cont) h.postDelayed(cap, MAX_MS);
+        fast = 0;
         begin();
     }
 
@@ -129,6 +130,7 @@ final class Speech implements RecognitionListener {
                 rec.setRecognitionListener(this);
             }
             live = true;
+            begun = SystemClock.elapsedRealtime();
             rec.startListening(intentOf(lang, bias, Build.VERSION.SDK_INT, cont).putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, act.getPackageName()));
         } catch (Throwable t) {
             live = false;
@@ -144,7 +146,6 @@ final class Speech implements RecognitionListener {
         if (cont) {
             ending = true;
             h.removeCallbacks(restart);
-            h.removeCallbacks(cap);
             if (rec == null || !live) { end(); return; }          // between two stretches: nothing more is coming
             h.postDelayed(giveUp, 4000);                           // a service that never answers the stop
         }
@@ -164,10 +165,11 @@ final class Speech implements RecognitionListener {
         if (was) out.event("end", "null");
     }
 
-    /** Listen again after a pause or silence, while the person hasn't stopped (and not past 3 minutes or 100 times). */
+    /** Listen again after a pause or silence, while the person hasn't stopped (and the service works at all). */
     boolean again() {
         if (!cont || ending) return false;
-        if (SystemClock.elapsedRealtime() - t0 > MAX_MS || again >= 100) { end(); return true; }
+        fast = SystemClock.elapsedRealtime() - begun < 400 ? fast + 1 : 0;
+        if (fast >= FAST) { end(); return true; }
         again++;
         live = false;
         h.removeCallbacks(restart);
@@ -182,7 +184,6 @@ final class Speech implements RecognitionListener {
         cont = false;
         ending = false;
         h.removeCallbacks(restart);
-        h.removeCallbacks(cap);
         h.removeCallbacks(giveUp);
         try {
             if (rec != null) {

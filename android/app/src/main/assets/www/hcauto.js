@@ -236,8 +236,8 @@
     return `<div class="row mt12" id="hcAutoRow" style="padding:6px 0;border-top:1px solid var(--line)"><div class="grow">Automatic from your watch<div class="xs dim">Last night's sleep, resting heart rate and HRV, and the day's steps and calories come in by themselves from Health Connect. No screenshots. What you type always wins.</div></div>
       <input type="checkbox" data-bind="optHcAuto" ${live ? 'checked' : ''} style="width:22px;height:22px" aria-label="Automatic from your watch"></div>
       ${live ? `<p class="xs dim" id="hcAutoLine">${at ? `Last brought in ${esc(A.fmtDate(at))} · ${esc(clock24(at))}${s ? `. Today: ${esc(s)}.` : M.hcAutoGot ? '.' : ". Nothing from your watch yet: its app (Samsung Health, Fitbit, Garmin Connect, Zepp…) has to be set to share with Health Connect."}` : 'Bringing in…'}</p>
-        ${miss.length ? `<p class="xs dim mt4" id="hcAutoMiss">Not allowed yet: ${esc(miss.join(', '))}.</p>` : ''}
-        <div class="row mt8" style="gap:8px"><button class="btn sm grow" data-act="hcAutoNow">Bring in now</button>${miss.length ? '<button class="btn sm grow" data-act="hcAutoAllow">Allow more</button>' : ''}</div>` : ''}`;
+        ${miss.length ? `<p class="xs dim mt4" id="hcAutoMiss">Not allowed yet: ${esc(miss.join(', '))}.</p>` : ''}${live && (p.active || p.total) && p.hr !== true && window.__kc179 !== false ? '<p class="xs dim mt4" id="hcAutoHr">Calories count only on days with a heart rate from your watch, and heart rate isn’t allowed yet: without it GymDay can’t tell a watch’s calories from a phone’s own step estimate.</p>' : ''}
+        <div class="row mt8" style="gap:8px"><button class="btn sm grow" data-act="hcAutoNow">Bring in now</button>${miss.length || ((p.active || p.total) && p.hr !== true && window.__kc179 !== false) ? '<button class="btn sm grow" data-act="hcAutoAllow">Allow more</button>' : ''}</div>` : ''}`;
   }
   /** Under "Your day, from your watch" on the Food tab: where the numbers came from, or how to get a removed day back. */
   function dayNote(a, t0) {
@@ -252,6 +252,8 @@
   /** In the day's sheet, in place of the "these numbers are up to" control: Health Connect keeps that time itself. */
   function uptoNote(rec, t0) {
     const c = window.Calories.cutOf(rec, t0, next(t0));
+    // 1.79: no heart rate came with the day, so its calories were the phone's own (see Calories.phoneOnly)
+    if (rec && rec.ph) return `<p class="xs dim mt12" id="hcUpto">Brought in by itself from Health Connect. No heart rate from a watch or band came with it, so its calories were your phone’s own estimate from steps and are not counted; your steps are. Add screenshots of your watch’s day or type its numbers, and those are used.</p>`;
     return `<p class="xs dim mt12" id="hcUpto">${c != null ? `Brought in by itself from Health Connect: counted up to ${esc(clock(c))}, the newest your watch sent, with the rest of the day at your usual pace. It updates when your watch sends more.`
       : 'Brought in by itself from Health Connect, for the whole day.'} Remove it, or add screenshots or type the numbers, and yours are used instead.</p>`;
   }

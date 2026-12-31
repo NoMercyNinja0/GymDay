@@ -77,7 +77,7 @@
     const top = Math.max(...vals), mine = Math.max(0, ...parts.map(p => lv[p] | 0));
     return mine === 0 ? 0 : mine === top ? 2 : 1;
   }
-  const visible = ex => !(D.ex[ex.id] || {}).hide && !(window.Trainer && window.Trainer.on && window.Trainer.on() && !window.Trainer.has(ex));
+  const visible = ex => !(D.ex[ex.id] || {}).hide && !(window.Trainer && window.Trainer.has && !window.Trainer.has(ex));
   function listsFor(parts) {
     const main = [], also = [];
     for (const ex of S.allExercises()) {

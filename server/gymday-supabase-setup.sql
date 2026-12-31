@@ -1,11 +1,11 @@
--- GymDay: the whole server for a Supabase project, as of GymDay 1.78 (server v1.28): tables, rules, functions and who may call them.
+-- GymDay: the whole server for a Supabase project, as of GymDay 1.79 (server v1.29): tables, rules, functions and who may call them.
 -- Run it once in the SQL Editor of your own project. It is safe to run again, and it brings a server set up with an older copy of this file up to date.
 -- The app never reads a table directly: row level security is on everywhere, and people can only call the functions listed at the end.
 -- After it: put your own account in gd_admins (it reads the reports), and see README.md for the email texts, the AI function and its secret.
 -- gd_wk_links starts empty: a row (platform android or ios, the address of your own app, shown true) tells friends on an older version where the update is.
 set check_function_bodies = false;
 
--- ======== functions (173)
+-- ======== functions (177)
 -- an older version of a function that answered with another type has to go first
 do $$ declare r record; begin
   for r in select p.oid::regprocedure as f from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and p.proname ~ '^gd[xs]?_' loop execute 'drop function if exists ' || r.f || ' cascade'; end loop;
@@ -964,6 +964,24 @@ begin
 perform set_config('response.status', '302', true);
 perform set_config('response.headers', json_build_array(json_build_object('Location', 'gymday://join/' || v))::text, true);
 return 'Opening GymDay. If nothing happens: open GymDay, tap Clubs, then Join with a code, and type ' || v;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_hidden()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_uid uuid := gd_uid();
+begin
+  return coalesce((select jsonb_agg(q.item_id order by q.last desc) from (
+    select r.item_id, max(r.created_at) as last
+      from gd_reports r
+     where r.done_at is null and r.item_id is not null and r.kind in ('message', 'comment', 'meal', 'post')
+       and r.target_user is not null and r.target_user <> v_uid and gdx_club_mates(v_uid, r.target_user)
+     group by r.item_id
+    having count(distinct r.reporter) >= 2 or bool_or(r.reason in ('Sexual or violent', 'Someone in it did not agree'))
+     order by max(r.created_at) desc limit 500) q), '[]'::jsonb);
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.gd_idno(p text)
@@ -1968,6 +1986,30 @@ begin
   return gd_reports_open();
 end $function$;
 
+CREATE OR REPLACE FUNCTION public.gd_report_mail_back(p_ids uuid[])
+ RETURNS void
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  update gd_reports set mailed_at = null where id = any(p_ids) and done_at is null
+$function$;
+
+CREATE OR REPLACE FUNCTION public.gd_report_mail_take()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v jsonb;
+begin
+  perform pg_advisory_xact_lock(hashtext('gd_report_mail'));
+  if (select count(distinct mailed_at) from gd_reports where mailed_at > now() - interval '1 day') >= 30 then return '[]'::jsonb; end if;
+  with t as (update gd_reports set mailed_at = now() where done_at is null and mailed_at is null and created_at > now() - interval '30 days' returning id, kind, reason, created_at)
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'reason', reason) order by created_at), '[]'::jsonb) into v from t;
+  return v;
+end $function$;
+
 CREATE OR REPLACE FUNCTION public.gd_report_picture(p_id uuid)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -1989,6 +2031,15 @@ begin
   update gd_reports set done_at = now(), done_by = gd_uid(), outcome = 'picture removed' where id = p_id;
   return true;
 end $function$;
+
+CREATE OR REPLACE FUNCTION public.gd_reports_n()
+ RETURNS integer
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select case when gd_is_admin() then (select count(*)::integer from gd_reports where done_at is null) else 0 end
+$function$;
 
 CREATE OR REPLACE FUNCTION public.gd_reports_open()
  RETURNS jsonb
@@ -3798,9 +3849,10 @@ create table if not exists public.gd_reports (
   created_at timestamp with time zone default now() not null,
   done_at timestamp with time zone,
   done_by uuid,
-  outcome text
+  outcome text,
+  mailed_at timestamp with time zone
 );
-alter table public.gd_reports add column if not exists id uuid default gen_random_uuid() not null, add column if not exists club_id uuid, add column if not exists target_user uuid, add column if not exists item_id uuid, add column if not exists body text, add column if not exists note text, add column if not exists created_at timestamp with time zone default now() not null, add column if not exists done_at timestamp with time zone, add column if not exists done_by uuid, add column if not exists outcome text;
+alter table public.gd_reports add column if not exists id uuid default gen_random_uuid() not null, add column if not exists club_id uuid, add column if not exists target_user uuid, add column if not exists item_id uuid, add column if not exists body text, add column if not exists note text, add column if not exists created_at timestamp with time zone default now() not null, add column if not exists done_at timestamp with time zone, add column if not exists done_by uuid, add column if not exists outcome text, add column if not exists mailed_at timestamp with time zone;
 create table if not exists public.gd_shared_days (
   id uuid default gen_random_uuid() not null,
   club_id uuid not null,
@@ -4377,6 +4429,7 @@ create index if not exists gd_push_out_due ON public.gd_push_out USING btree (du
 create index if not exists gd_push_out_user ON public.gd_push_out USING btree (user_id, kind, club_id, sent_at);
 create index if not exists gd_push_tokens_user ON public.gd_push_tokens USING btree (user_id);
 create index if not exists gd_reports_by ON public.gd_reports USING btree (reporter, created_at);
+create index if not exists gd_reports_item_open ON public.gd_reports USING btree (item_id) WHERE ((done_at IS NULL) AND (item_id IS NOT NULL));
 create index if not exists gd_reports_open ON public.gd_reports USING btree (created_at DESC) WHERE (done_at IS NULL);
 create index if not exists gd_shared_days_club ON public.gd_shared_days USING btree (club_id, created_at DESC);
 create index if not exists gd_wk_nudges_to ON public.gd_wk_nudges USING btree (to_user, at DESC);
@@ -4596,6 +4649,8 @@ grant execute on function public.gd_food_tick(uuid,date,boolean) to authenticate
 revoke all on function public.gd_go(text) from public, anon, authenticated;
 grant execute on function public.gd_go(text) to authenticated;
 grant execute on function public.gd_go(text) to anon;
+revoke all on function public.gd_hidden() from public, anon, authenticated;
+grant execute on function public.gd_hidden() to authenticated;
 revoke all on function public.gd_idno(text) from public, anon, authenticated;
 revoke all on function public.gd_is_admin() from public, anon, authenticated;
 grant execute on function public.gd_is_admin() to authenticated;
@@ -4697,8 +4752,14 @@ revoke all on function public.gd_report(text,uuid,uuid,uuid,text,text,text) from
 grant execute on function public.gd_report(text,uuid,uuid,uuid,text,text,text) to authenticated;
 revoke all on function public.gd_report_done(uuid,text) from public, anon, authenticated;
 grant execute on function public.gd_report_done(uuid,text) to authenticated;
+revoke all on function public.gd_report_mail_back(uuid[]) from public, anon, authenticated;
+grant execute on function public.gd_report_mail_back(uuid[]) to service_role;
+revoke all on function public.gd_report_mail_take() from public, anon, authenticated;
+grant execute on function public.gd_report_mail_take() to service_role;
 revoke all on function public.gd_report_picture(uuid) from public, anon, authenticated;
 grant execute on function public.gd_report_picture(uuid) to authenticated;
+revoke all on function public.gd_reports_n() from public, anon, authenticated;
+grant execute on function public.gd_reports_n() to authenticated;
 revoke all on function public.gd_reports_open() from public, anon, authenticated;
 grant execute on function public.gd_reports_open() to authenticated;
 revoke all on function public.gd_reports_page(timestamp with time zone,integer) from public, anon, authenticated;

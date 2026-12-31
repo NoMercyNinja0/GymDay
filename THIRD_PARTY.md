@@ -50,6 +50,10 @@ The food versions (rice by variety, rotis by flour and so on) are worked out by 
 - **Outfit**: the numbers in the widgets, the notifications and the pictures to share. © 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts), SIL Open Font License 1.1 (https://openfontlicense.org).
   Files: `android/app/src/main/assets/www/font/`, `android/app/src/main/res/font/`, `ios/Fonts/`
 
+## The check of photos before they go into a club
+
+- **NSFW JS** (https://github.com/infinitered/nsfwjs), its small model `mobilenet_v2_mid`: © 2019 Infinite Red, Inc., MIT Licence. The arithmetic that runs it is GymDay's own. Files and licence text: `android/app/src/main/assets/www/chk/`
+
 ## Libraries the apps download when they are built
 
 - **Moonshine Voice** (https://github.com/moonshine-ai): speech to text on the phone, with its English Small Streaming model (downloaded in the app only if you choose it). MIT Licence, © Moonshine AI. It uses **ONNX Runtime**, MIT Licence, © Microsoft Corporation.

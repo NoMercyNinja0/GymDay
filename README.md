@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b>Status:</b> version 1.78.0 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
+  <b>Status:</b> version 1.79.0 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
 </p>
 
 <p align="center">
@@ -43,6 +43,7 @@
 - One tap logs a set. The next one starts from what you did last time.
 - Runs, rides and swims without sets: time, distance and heart rate, tracked with a clock, typed, or brought in from Apple Health or Health Connect by themselves.
 - The workout on the lock screen, with buttons to tick a set or pause.
+- Your one-rep max for each lift, and a nudge with the warm-ups when it is time to try a new one.
 - Records for every exercise with all its milestones, sets a week for each muscle, soreness and recovery, and what you lifted next to real things (an elephant, a lorry, a blue whale).
 
 **Food**
@@ -59,12 +60,13 @@
 - Work in with a friend: they get your workout on their phone, to do with their own weights, and both workouts say who you trained with.
 
 **Ask, or let it do things for you**
-- Ask a question about training, food or your own log. Or say "log 2 idlis for breakfast" and it does it on the screen in front of you, asking before each change.
+- Ask a question about training, food or your own log. Or say "log 2 idlis for breakfast, and I slept seven hours": it does it on the screen in front of you, lists what it did, and one tap undoes it. It asks first only for what can't be undone or what other people would see.
 
 **Fun mode, if you want it**
 - Any colour you like for the whole app, bigger moments for a record, a companion, a small quest a day, and your month as a story. Every page stays where it is.
 
 **Numbers you can check**
+- When a number you live by changes, GymDay says from what to what and why, and you confirm it.
 - Every health number names its source, with a link: the World Health Organization, the US CDC and NIH, India's ICMR-NIN, and published studies.
 
 **Private by default**
@@ -114,7 +116,7 @@ cd android
 ./gradlew testDebugUnitTest    # the Android tests (Robolectric)
 ```
 
-Before every build, the `bundleWww` Gradle task runs `android/tools/bundle.py`: it joins the page's 164 scripts into one file, `gymday.js`, and its 42 style sheets into `gymday.css`, without their comments, so the phone loads two files instead of many. (Without Node or acorn they are only joined.)
+Before every build, the `bundleWww` Gradle task runs `android/tools/bundle.py`: it joins the page's 167 scripts into one file, `gymday.js`, and its 45 style sheets into `gymday.css`, without their comments, so the phone loads two files instead of many. (Without Node or acorn they are only joined.)
 
 The exercise pictures are in an asset pack (`media/`), which a debug APK doesn't hold. For one APK with everything in it, run `./gradlew packageReleaseUniversalApk`.
 

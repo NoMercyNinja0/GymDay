@@ -54,7 +54,8 @@ final class Ears {
         "6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d"]
     static let mark = "verified-" + model
     static let rate = 16000.0
-    static let maxSeconds = 180.0          // 3 minutes at most, as with the phone's speech service
+    static let maxSeconds = 180.0          // one stretch: 3 minutes at most. 1.79: until Stop or Send there is no limit
+    static let renew = 90.0, renewMost = 300.0          // 1.79: seconds of sound in one stream of the model before a new one begins (see work)
     static let keepSeconds = 180.0         // the model stays loaded this long after the last use
     static let minPass = 0.5, maxPass = 5.0          // seconds of new sound between two passes (see work)
     static var total: Int64 { sizes.reduce(0, +) }
@@ -499,6 +500,7 @@ final class Ears {
             }
             self.post(.speech, "ready", "null")
             self.worker.async { self.work(s) }
+            guard !s.cont else { return }          // 1.79: only the person ends it
             DispatchQueue.main.asyncAfter(deadline: .now() + Ears.maxSeconds) { [weak self] in
                 guard let self = self else { return }
                 self.lock.lock()
@@ -640,7 +642,7 @@ final class Ears {
             guard let m = engine else { throw LoadFail() }
             m.context(s.context, s.context.isEmpty ? 0 : s.max)
             try m.begin()
-            var pending = 0.0, lastPass = 0.0
+            var pending = 0.0, lastPass = 0.0, inStream = 0.0
             while !s.cancelled {
                 guard let f = s.q.take(timeout: 0.08) else {
                     if s.finishing && s.micClosed && s.q.isEmpty { break }
@@ -649,13 +651,24 @@ final class Ears {
                 if f.isEmpty { break }          // the end of the sound
                 m.add(f)
                 pending += Double(f.count) / Ears.rate
+                inStream += Double(f.count) / Ears.rate
                 if s.finishing { continue }          // Stop was tapped: work through the rest without passes in between
                 if pending >= Swift.min(Swift.max(Ears.minPass, lastPass), Ears.maxPass) {
                     let t0 = CACurrentMediaTime()
                     let lines = m.pass(last: false)
                     lastPass = CACurrentMediaTime() - t0
                     pending = 0
-                    if show(s, lines, last: false) { closeMic(s) }          // one-stretch mode: the stretch is finished
+                    if show(s, lines, last: false) {          // one-stretch mode: the stretch is finished
+                        closeMic(s)
+                    } else if s.cont && ((inStream >= Ears.renew && s.tr.quiet) || inStream >= Ears.renewMost) {
+                        // 1.79: the model keeps every line and its sound for as long as a stream lasts, and hands all of them back at each
+                        // pass. With no limit on how long someone speaks, a new stream begins now and then, in a pause between two sentences
+                        // (after 5 minutes without one, wherever it is), so a long talk stays as quick and as small as a short one
+                        _ = show(s, m.pass(last: true), last: true)
+                        s.tr.fresh()
+                        try m.begin()
+                        inStream = 0
+                    }
                 }
             }
             if s.cancelled {
@@ -692,6 +705,15 @@ final class Ears {
         init(cont: Bool) { self.cont = cont }
 
         var heard: Bool { !all.isEmpty }
+
+        /// Nothing is being spoken just now: every line so far is finished.
+        var quiet: Bool { partial.isEmpty }
+
+        /// A new stream of the model: its lines are numbered anew.
+        func fresh() {
+            sent.removeAll()
+            partial = ""
+        }
 
         func finalJson() -> String { "{\"list\":" + J.text([all.trimmingCharacters(in: .whitespaces)]) + ",\"conf\":[]}" }
 

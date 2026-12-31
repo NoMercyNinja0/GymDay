@@ -24,12 +24,13 @@
   const daysRoot = () => A.setRoot(N6 ? 'workouts' : 'days');
 
   // how well the typed words match a name (and its extra words): 0 = not at all
+  const forms = t => { const L = [t]; if ((t.length > 3 || t === 'ups') && /[^s]s$/.test(t)) L.push(t.slice(0, -1)); if (t.length > 4 && /(?:ss|x|ch|sh)es$/.test(t)) L.push(t.slice(0, -2)); if (t.length > 4 && /[^aeiou]ies$/.test(t)) L.push(t.slice(0, -3) + 'y'); return L; };          // 1.79: "push ups", "bench presses", "crunches", "flies"
   function score(toks, name, extra) {
     const n = fold(name), nw = n.split(' '), xw = extra ? fold(extra).split(' ') : [];
     let sc = 0;
     for (const t0 of toks) {
       let hit = 0;
-      for (const t of t0.length > 3 && /[^s]s$/.test(t0) ? [t0, t0.slice(0, -1)] : [t0]) {          // 1.37 (19): "workouts" finds "workout"
+      for (const t of forms(t0)) {          // 1.37 (19): "workouts" finds "workout"
         const v = nw.some(w => w.startsWith(t)) ? (nw[0].startsWith(t) ? 12 : 8) : t.length >= 3 && n.includes(t) ? 5 : xw.some(w => w.startsWith(t)) ? 3 : t.length >= 4 && xw.some(w => w.includes(t)) ? 1 : 0;
         if (v > hit) hit = v;
       }
@@ -70,6 +71,7 @@
     ['🎨', 'A colour for each workout day', 'color dot calendar day label', () => A.go('funDays', {}), () => !!window.Fun178 && window.Fun178.on() && window.Store.data.days.length > 0],
     ['🌱', 'Your level and your plant', 'points level grow rank xp', () => A.go('level8', {}), () => !!window.Fun178 && window.Fun178.on()],
     ['📱', 'App icon', 'change icon home screen colour color', () => A.go('fun', {}), () => !!window.Fun178 && window.Store.isAndroid],
+    ['📱', 'Widgets and shortcuts', 'widget widgets home screen lock screen tile tiles quick settings control center shortcut shortcuts icon long press add ring streak week food recovery', () => ACT.widgetsOpen(), () => !!(window.Widgets179 && window.Widgets179.can())],          // 1.79 (11)
     ['👥', 'Notifications from clubs', 'push message chat comment plan work in silent mute quiet club tell me', () => A.go('setPage', { p: 'notifs' }), () => !!(window.Push178 && window.Push178.card())],          // 1.78 (18)
     ['◎', 'Today', 'home dashboard rings summary start page', root('days')],
     ['🍽', 'Food', 'calories eaten meals breakfast lunch dinner snacks log diet', () => ACT.openCalories(), calOn],
@@ -133,14 +135,16 @@
     ['🔥', 'Weekly goal', 'streak workouts a week target', () => { A.setRoot('days'); ACT.goalEdit(); }],
     ['🤖', 'Build me a workout', 'trainer generate plan ai suggest', page('days', 'builder'), trainerOn],
     ['📋', 'Programs', 'trainer program weeks ppl 5x5 routine plan', page('days', 'programs'), () => !!N6 || trainerOn()],
-    ['🏠', 'My gym', 'equipment machines home gym what i have', page('days', 'gym'), trainerOn],
+    ['🏠', 'My gym', 'equipment machines home gym what i have missing machine not there piece by piece', page('days', 'gym'), () => !!window.Gear179 || trainerOn()],
+    ['✨', 'Everything GymDay can do', 'features list never used what can it do all functions tour discover tips tricks hidden', () => ACT.usesOpen(), () => !!window.Uses179],          // 1.79 (2)
+    ['🏋️', 'Exercises by equipment', 'machine cable bar bench picture pictures what can i do with this which equipment kettlebell rings sled', () => { A.setRoot('library'); if (ACT.libView) ACT.libView({ dataset: { v: 'all' } }); setTimeout(() => ACT.r9Equip && ACT.r9Equip(), 60); }, () => !!window.Gear179],
     ['⇅', 'Arrange your Today page', 'order cards hide reorder today home page layout move', () => { A.setRoot('days'); setTimeout(() => A.ACT.homeArrange(), 60); }],
     ['🎯', 'Your weekly sets per body part', 'targets sets per muscle week goal volume balance', () => { A.setRoot('history'); A.go('muscles'); setTimeout(() => A.ACT.setsGoalOpen(), 60); }],
     ['🌙', 'Evening wrap-up', 'notification night 9 pm summary reminder log food', page('settings', 'setPage', { p: 'extras' })],
     ['🩹', 'Soreness for each part', 'sore soreness doms aching muscle head part long head upper chest each part how sore', page('settings', 'setPage', { p: 'extras' })],
     ['🧂', 'How was it made? (meal photos)', 'oil butter ghee salt pepper sugar jaggery honey milk sauce mayo cheese cream cooked estimate meal photo questions', page('settings', 'setPage', { p: window.__calm === false ? 'extras' : 'food' }), () => !!window.Cook],
     ['🧾', 'Order screenshot', 'swiggy zomato bill delivery order ordered in restaurant food screenshot log items', () => { A.setRoot('calories'); setTimeout(() => ACT.kcPhoto(), 250); }, () => !!window.Order174 && !!ACT.kcPhoto],
-    ['⚖', 'Which pack is better?', 'compare two packs packets labels nutrition protein sugar salt per 100 g healthier', () => { A.setRoot('days'); ACT.packCmp(); }, () => !!ACT.packCmp],
+    ['⚖', 'Which pack is better?', 'compare two packs packets labels nutrition protein sugar salt per 100 g healthier biscuits noodles chips', () => { A.setRoot('calories'); ACT.packCmp(); }, () => !!ACT.packCmp],
     ['🔗', 'Recipe from a link', 'youtube instagram recipe link url website import recipe', () => { A.setRoot('days'); if (ACT.kcAddHome) { ACT.kcAddHome(); setTimeout(() => ACT.kcRecipeLink(), 80); } }, () => !!ACT.kcRecipeLink],
     ['📤', 'Share days', 'share send days workout plan split link club mates friend code', () => { daysRoot(); ACT.daysShare(); }, () => !!ACT.daysShare && !!S.data.days.length],
     ['📥', 'Add shared days', 'add shared days link code someone sent friend club mate received import', () => { daysRoot(); ACT.daysAddCode(); }, () => !!ACT.daysAddCode],
@@ -178,7 +182,7 @@
       users: 'Clubs', chart: 'Progress|Protein per meal|Your food patterns', gear: 'Settings|More features', play: 'Start a workout', plus: 'New day', camera: 'Meal photo|What can I make?|Import a program', barcode: 'Scan a barcode', edit: 'Type or say a meal|Type a workout', leaf: 'Healthy check|Vitamins & minerals',
       note: 'What GymDay remembers|Recipe from a photo or text|One-page report (PDF)', heart: 'Favourite foods', walk: 'Add an activity', flame: 'Calories burnt|Weekly goal', target: 'Daily target|Goal weight|Your weekly sets per body part|Next milestones', user: 'About me|Account', pill: 'Supplements',
       scale: 'Body weight', ruler: 'Measurements', moon: 'Sleep & heart|Sleep from your watch', bolt: 'Recovery|Readiness', body: 'Muscles|Soreness for each part|Harder bodyweight moves', trophy: 'Records|Food challenges in my clubs', swap: 'Balance|Which pack is better?', spark: 'Insights|Patterns',
-      calendar: 'Today’s page|This month|Week recap|Try a week|Year in review', medal: 'Badges', globe: 'A restaurant’s menu from the web', drop: 'My bowl, glass and spoon|How was it made? (meal photos)', wand: 'Build me a workout', list: 'Programs', house: 'My gym', bag: 'Order screenshot',
+      phone: 'Widgets and shortcuts|Check this phone|App icon', calendar: 'Today’s page|This month|Week recap|Try a week|Year in review', medal: 'Badges', globe: 'A restaurant’s menu from the web', drop: 'My bowl, glass and spoon|How was it made? (meal photos)', wand: 'Build me a workout', list: 'Programs', house: 'My gym', bag: 'Order screenshot',
       link: 'Recipe from a link', share: 'Share days|Share my food with my clubs', down: 'Add shared days|Backup & export', gift: 'Your year, wrapped', watch: 'I have a smartwatch or band|Watch & Health Connect', copy: 'Start next time from this workout’s numbers', trash: 'Recently deleted', info: 'About GymDay', help: 'Help & tips', news: 'What\'s new' };
     Object.keys(byIcon).forEach(k => byIcon[k].split('|').forEach(t => { LINE[t] = k; }));
   }
@@ -188,7 +192,7 @@
   // 1.37 (19): other words people use for a few of them
   const SET_ALIAS = { 'Weight unit': 'kg lb units kilos pounds', Theme: 'dark light mode night colours colors', 'Text size': 'font bigger smaller large letters', 'Gym reminders': 'remind notification alarm alert',
     'Each set records': 'reps track reps weight only', 'Weekly goal': 'workouts a week target streak', 'Favourite foods': 'favorite favorites star starred saved', 'Keep the screen on': 'stay awake sleep lock dim goes off timeout battery',
-    'Pure black': 'dark blue black oled amoled battery background colour color', 'Height unit': 'cm centimetres feet inches ft tall', 'Your details': 'about me profile age birth month born height weight sex gender goal diet' };          // 1.47.1 (12): the US spelling
+    'Pure black': 'dark blue black oled amoled battery background colour color', 'One-rep maxes': '1rm orm rm one rep max maximum strongest test attempt pr', 'Ask before every change': 'do it for me confirm confirmation permission undo ai', 'Stop listening by itself': 'voice speech microphone pause silence speak talk mic', 'Height unit': 'cm centimetres feet inches ft tall', 'Your details': 'about me profile age birth month born height weight sex gender goal diet' };          // 1.47.1 (12): the US spelling
   const rowTitle = el => { const g = el.cloneNode(true); g.querySelectorAll('.xs, select, input, button, .chev').forEach(x => x.remove()); return g.textContent.replace(/\s+/g, ' ').trim(); };
   const KIND = { row: '.row > .grow, .field > .lbl, .field > label', btn: 'button.btn', h3: '.card > h3' };
   function settingsIndex() {
@@ -221,6 +225,7 @@
   function search(text) {
     const toks = tokensOf(text), out = { go: [], set: [], ex: [], food: [], day: [], wo: [], help: [] };
     if (!toks.length) return out;
+    const NUM = /^\s*\d+(?:[.,]\d+)?\s*(?:x|×|reps?|sets?|kgs?|lbs?|km|mins?|minutes?|hours?|h)?\s+(?=\D)/i, xt = NUM.test(text) ? tokensOf(text.replace(NUM, '')) : null;          // 1.79: "10 push ups"
     const bare = toks.filter(w => !VERB.has(w)), also = bare.length && bare.length < toks.length ? bare : null;          // "change weight unit": "weight unit" too
     const best = (name, extra) => { const a = score(toks, name, extra), b = also ? score(also, name, extra) : 0; return a ? a + (also ? 50 : 0) : b ? Math.max(1, b - 6) : 0; };
     out.sentence = !!also || toks.length < fold(text).split(' ').filter(Boolean).length;          // typed as a question: answers first
@@ -228,7 +233,7 @@
     DEST.forEach((d, i) => { if (d[4] && !d[4]()) return; if (!gy && GYM_DEST.has(d[1])) return; const sc = best(d[1], d[2]); if (sc) out.go.push({ sc, i }); });
     settingsIndex().forEach((s, i) => { const sc = best(s.t, s.d + ' ' + (SET_ALIAS[s.t] || '')); if (sc) out.set.push({ sc, i }); });
     const xd = id => D.ex[id] || {};
-    if (gy) S.allExercises().forEach(e => { if (xd(e.id).hide) return; const sc = score(toks, e.name, (e.aka || []).join(' ') + ' ' + e.primary.join(' ') + ' ' + (e.secondary || []).join(' ') + ' ' + e.group + ' ' + e.equip); if (sc) out.ex.push({ sc: sc + (xd(e.id).fav ? 2 : 0) + (xd(e.id).max ? 1 : 0), e }); });
+    if (gy) S.allExercises().forEach(e => { if (xd(e.id).hide) return; const more = (e.aka || []).join(' ') + ' ' + e.primary.join(' ') + ' ' + (e.secondary || []).join(' ') + ' ' + e.group + ' ' + e.equip, sc = score(toks, e.name, more) || (xt && xt.length ? score(xt, e.name, more) : 0); if (sc) out.ex.push({ sc: sc + (xd(e.id).fav ? 2 : 0) + (xd(e.id).max ? 1 : 0), e }); });
     if (gy) D.days.forEach(d => { const sc = score(toks, d.name, d.items.map(it => (S.getEx(it.ex) || {}).name || '').join(' ')); if (sc) out.day.push({ sc, d }); });
     if (gy) D.sessions.forEach(s => { const sc = score(toks, s.dayName, s.items.filter(it => !it.skipped).map(it => (S.getEx(it.ex) || {}).name || '').join(' ')); if (sc) out.wo.push({ sc: 1, s }); });      // newest first, as they are kept
     ((window.Help || {}).HELP || []).forEach(([id, ic, title, qs]) => qs.forEach(([qq, a], i) => { if (window.Help.shown && !window.Help.shown(id, i)) return; const sc = best(qq, a + ' ' + title); if (sc) out.help.push({ sc, id, i, q: window.__calm === false ? qq : String(qq).replace(/\s*\(1\.\d+(?:\.\d+)?(?:,\s*([^)]*))?\)\s*$/, (m, g) => (g ? ` (${g})` : '')), ic }); }));          // 1.35.2: no version number in the title

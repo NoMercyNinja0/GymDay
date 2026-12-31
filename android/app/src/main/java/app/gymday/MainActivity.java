@@ -2319,6 +2319,34 @@ public class MainActivity extends Activity {
             return a.toString();
         }
 
+        /** 1.79 (11): GymDay's widgets and tiles, added from inside the app (PinWidget): can this home screen, ask it, which are there. */
+        @JavascriptInterface
+        public boolean canPinWidget() {
+            return PinWidget.can(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean pinWidget(String kind) {
+            return PinWidget.ask(MainActivity.this, kind);
+        }
+
+        @JavascriptInterface
+        public String widgetsOn() {
+            return PinWidget.on(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean canAddTile() {
+            return PinWidget.canTile();
+        }
+
+        @JavascriptInterface
+        public boolean addTile(String kind) {
+            return PinWidget.askTile(MainActivity.this, kind, (k, code) -> runOnUiThread(() -> {
+                if (web != null) web.evaluateJavascript(PinWidget.js(k, code), null);
+            }));
+        }
+
         /** 1.78 (88, 93): can this phone read the words on a photo by itself? Asking also has the reader fetched, once. */
         @JavascriptInterface
         public boolean canReadText() {

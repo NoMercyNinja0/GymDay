@@ -72,12 +72,14 @@
       if (!fin && !running && !at && !a.pauseAt) h += `<div class="nx-line"><span class="grow">${t ? 'Paused at ' + K.fmtShort(t) : 'Not started'}</span><button type="button" class="btn sm primary" data-act="sxStart" data-i="${i}">${t ? 'Carry on' : 'Start'}</button></div>`;
       if (!fin && it.tgt) h += `<div class="tgt ntgt" data-act="tgtUse" data-i="${i}" aria-label="Try ${K.fmtW(it.tgt.w)} ${A.unit()} × ${K.fmtW(it.tgt.r)} ${esc(K.tgtWords(it.tgt).replace(/^· /, ''))}. Tap to use it">${ic('target', 18, 2)}<div class="grow"><b>Try ${K.fmtW(it.tgt.w)} ${A.unit()} × ${K.fmtW(it.tgt.r)}</b> <span class="muted">${it.tgt.up ? 'a little heavier' : 'on every set'}</span></div><span class="use">Use</span></div>`;
       if (window.Plus) h += window.Plus.itemLines(it, i, ex, fin);
+      if (window.Max179) h += window.Max179.card(it, i, ex, fin);          // 1.79: its one-rep max: asked once, and when to try a new one
       const ci = W.curIdx(it), start = at && !running && !fin && !a.pauseAt && !doneN, o = { start, quiet: (!running && !at) || !!a.pauseAt };
       h += '<div class="sets ns">';
       it.sets.forEach((s, r) => {
         h += r === ci ? panel(s, i, r, it, ex, o) : row(s, i, r, it, ex);
         if (window.SetX) h += window.SetX.under(it, s, i, r, false);
         if (window.NextSet) h += window.NextSet.under(it, s, i, r, false);
+        if (window.Max179) h += window.Max179.under(it, s, i, r);
       });
       const fa = K.fillFrom(it, i), hold7 = !!(A.isHold && A.isHold(ex)), two = K.twoCols(ex.track) && !hold7, ft = fa ? `${has(fa.w) ? (hold7 ? A.holdText(fa.w) : K.fmtW(+fa.w) + (ex.track === 'time' ? ' min' : ' ' + A.unit())) : ''}${two && has(fa.r) ? ' × ' + K.fmtW(+fa.r) : ''}`.trim() : '';
       h += `</div><div class="actions nact s9-act"><button type="button" class="n-link" data-act="addSet" data-i="${i}">${ic('plus', 18, 2.2)}<span>Add set</span></button>${window.Typed175 && !fa ? window.Typed175.link(i) : ''}${fa ? `<button type="button" class="n-link" data-act="setsAll" data-i="${i}" data-ri="${fa.ri}">${ic('copy', 18, 2)}<span>Copy ${esc(ft)} to the rest</span></button>` : ''}${fin ? `<button type="button" class="n-link" data-act="goBackTo" data-i="${i}"><span>Go back to it</span></button>` : ''}</div>`;

@@ -21,22 +21,24 @@
   // 1.36 (15): the place as words go round it. The first place is called "Gym", which made "My gym: Gym" and "From what Gym has"
   const atName = g => { const n = String((g || gym()).name || '').trim(); return /^(the )?gym$/i.test(n) ? 'the gym' : /^home$/i.test(n) ? 'home' : n || 'the gym'; };
   // whether the place being trained at has what the exercise needs (always yes when Trainer mode is off)
-  const has = ex => !on() || !ex || !(gym().off || []).includes(ex.equip);
-  const missing = () => (on() ? S.allExercises().filter(e => !has(e)).length : 0);
+  // 1.79 (25): it counts without Trainer mode too, once something was changed on My gym; and piece by piece (gear179.js)
+  const use = () => on() || !!st().gymUse;
+  const has = ex => !use() || !ex || (!(gym().off || []).includes(ex.equip) && !(window.Gear179 && window.Gear179.lacks(ex, gym())));
+  const missing = () => (use() ? S.allExercises().filter(e => !has(e)).length : 0);
   VIEWS.gym = {
     html() {
       const g = gym();
-      return top('My gym', 'Tick what it has. The library and the workout builder leave the rest out.') +
+      return top('My gym', window.Gear179 ? 'Switch off what it doesn’t have' : 'Tick what it has. The library and the workout builder leave the rest out.') +
         `<div class="chips">${gyms().map(x => `<button class="chip ${x.id === g.id ? 'on' : ''}" data-act="gymPick" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>
-        <div class="card">${KINDS.map(([k, label]) => `<div class="row" style="padding:7px 0"><div class="grow">${label}<div class="xs dim">${plural(S.allExercises().filter(e => e.equip === k).length, 'exercise')}</div></div><input type="checkbox" data-bind="gymHas" data-k="${k}" ${(g.off || []).includes(k) ? '' : 'checked'} style="width:22px;height:22px"></div>`).join('')}</div>
-        <p class="xs dim" style="margin:0 2px">${missing() ? `${plural(missing(), 'exercise')} left out at ${esc(atName(g))}.` : 'Everything in the library is available here.'} To leave out one single machine, open it in the library and choose "Hide from the library".</p>`;
+        <div class="card">${KINDS.map(([k, label]) => `<div class="row" style="padding:7px 0">${window.Gear179 ? window.Gear179.kindPic(k) : ''}<div class="grow">${label}<div class="xs dim">${plural(S.allExercises().filter(e => e.equip === k).length, 'exercise')}</div></div><input type="checkbox" data-bind="gymHas" data-k="${k}" ${(g.off || []).includes(k) ? '' : 'checked'} style="width:22px;height:22px"${window.Gear179 ? ` aria-label="${label}"` : ''}></div>`).join('')}</div>${window.Gear179 ? window.Gear179.row() : ''}
+        <p class="xs dim" style="margin:0 2px">${missing() ? `${plural(missing(), 'exercise')} left out at ${esc(atName(g))}.` : 'Everything in the library is available here.'}${window.Gear179 ? '' : ' To leave out one single machine, open it in the library and choose "Hide from the library".'}</p>`;
     }
   };
   ACT.openGym = () => A.go('gym');
-  ACT.gymPick = el => { st().gymId = el.dataset.id; S.save(); A.rerender(); toast('Training at ' + atName()); };
+  ACT.gymPick = el => { st().gymId = el.dataset.id; st().gymUse = true; S.save(); A.rerender(); toast('Training at ' + atName()); };
   document.addEventListener('change', e => {
     const t = e.target, b = t && t.dataset && t.dataset.bind;
-    if (b === 'gymHas') { const g = gym(), k = t.dataset.k; g.off = (g.off || []).filter(x => x !== k); if (!t.checked) g.off.push(k); S.save(); A.rerender(); }
+    if (b === 'gymHas') { const g = gym(), k = t.dataset.k; g.off = (g.off || []).filter(x => x !== k); if (!t.checked) g.off.push(k); st().gymUse = true; S.save(); A.rerender(); }
     else if (b === 'optTrainer') { st().trainer = t.checked; S.save(); A.rerender(); toast(t.checked ? 'Trainer mode is on: see the Today page' : 'Trainer mode is off'); }
   });
 
@@ -259,5 +261,5 @@
   window.SettingsRows.splice(1, 0, () => (on() ? `<div class="row" style="padding:6px 0 6px 14px"><div class="grow">Warm-up sets<div class="xs dim">Trainer mode adds a short ramp (about 40%, 60% and 80% of your first working set) before the first big lift for each body part</div></div><input type="checkbox" data-bind="optWarmups" ${st().warmups !== false ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optWarmups') { st().warmups = t.checked; S.save(); toast(t.checked ? 'Warm-up sets are on' : 'Warm-up sets are off'); } });
 
-  window.Trainer = { at: () => atName(), on, has, gym, gyms, missing, build, freshest, PROGRAMS, where, onSaved, programCard, warmups, warmupNote, ramp };
+  window.Trainer = { at: () => atName(), on, use, has, gym, gyms, missing, build, freshest, PROGRAMS, where, onSaved, programCard, warmups, warmupNote, ramp };
 })();

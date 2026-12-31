@@ -69,7 +69,7 @@
     [/\btris\b/g, 'triceps'], [/\bhammies\b/g, 'hamstring'], [/\bsit ?ups?\b/g, 'sit up'], [/\bdead ?lifts?\b/g, 'deadlift'], [/\bdips\b/g, 'dip'], [/\bcalves\b/g, 'calf'], [/\bbiceps? curls?\b/g, 'curl'], [/\btriceps? (pushdown|extension)/g, 'triceps $1']];
   const toks = s => {
     let t = fold(s).replace(/\b(each|per) side\b/g, ' '); for (const [re, to] of SYN) t = t.replace(re, to);
-    return t.split(' ').filter(w => w && !STOP.has(w) && !/^\d+$/.test(w)).map(w => (w.length > 3 && /[^s]s$/.test(w) && !/(press|cross|abs|plus)$/.test(w) ? w.slice(0, -1) : w));
+    return t.split(' ').filter(w => w && !STOP.has(w) && !/^\d+$/.test(w)).map(w => (w === 'ups' ? 'up' : w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^s]s$/.test(w) && !/(press|cross|abs|plus)$/.test(w) ? w.slice(0, -1) : w));
   };
   // words a library name adds that a program usually leaves out ("bench press" is the flat barbell one)
   const LOOSE = new Set(['barbell', 'flat', 'standing', 'back', 'grip', 'v', 'bar']);

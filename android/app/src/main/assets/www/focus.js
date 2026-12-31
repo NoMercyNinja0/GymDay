@@ -113,9 +113,9 @@
     if (s.eff === 0) { const lw = Math.min(w - step, roundTo(w * 0.92, step)); return lw > 0 ? { w: lw, r, why: 'that was all out: a little lighter keeps your reps' } : { w, r: Math.max(1, r - 2), why: 'that was all out: fewer reps this time' }; }
     return { w, r, why: 'the same again' + (window.SetX && D.settings.effort !== false && !window.Slim169 ? ' (say how hard it was for a closer suggestion)' : '') };          // (1.69: the question itself stands right above this line, setx.js)
   }
-  function nextIdx(it, r) { for (let k = r + 1; k < it.sets.length; k++) { const x = it.sets[k]; if (x.done) return -1; if (x.kind === 'w' || x.kind === 'd') continue; return k; } return -1; }
+  function nextIdx(it, r) { for (let k = r + 1; k < it.sets.length; k++) { const x = it.sets[k]; if (x.done) return -1; if (x.kind === 'w' || x.kind === 'd' || x.kind === 'm') continue; return k; } return -1; }
   function under(it, s, i, r, edit) {
-    if (edit || !trainer() || !A.repsOn() || !s.done || s.kind === 'w' || s.kind === 'd') return '';
+    if (edit || !trainer() || !A.repsOn() || !s.done || s.kind === 'w' || s.kind === 'd' || s.kind === 'm') return '';
     const ex = S.getEx(it.ex); if (!ex || ex.track !== 'weight' || it.fin) return '';
     if (it.sets.slice(r + 1).some(x => x.done)) return '';              // only under the last set ticked
     const k = nextIdx(it, r); if (k < 0) return '';

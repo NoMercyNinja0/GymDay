@@ -43,6 +43,8 @@
     const pair = (a, b) => { a.done = b.done = 1; if (b.f !== a.sf) { const w = food(a.x), n = food(b.x); if (w && n && fold(w) !== fold(n)) out.push({ k: 'name', was: w, now: n, g0: r1(a.g), g1: r1(b.g) }); } else if (!b.lab && a.s > 0 && Math.abs(b.g - a.s) > Math.max(4, a.s * 0.12)) out.push({ k: 'amount', was: food(b.x), g0: r1(a.g), g1: r1(b.g) }); };
     for (const b of L) { const a = R0[b.r8]; if (a && !a.done) pair(a, b); } for (const a of R0) if (!a.done) { const b = L.find(b => !b.done && (b.f === a.f || b.f === a.sf)); if (b) pair(a, b); } for (const b of L) if (!b.done && b.was) { const a = R0.find(a => !a.done && a.f === b.was); if (a) pair(a, b); }
     const a2 = R0.filter(a => !a.done), b2 = L.filter(b => !b.done); if (a2.length === 1 && b2.length === 1) pair(a2[0], b2[0]);          // one gone, one new: the one was the other
+    // 1.79 (23): more than one gone or new: a new one that weighs the same as exactly one that went was that one (a 110 g "chicken puff" and its ketchup gone, a 110 g paneer roll new)
+    else for (const b of b2) { const same = a2.filter(a => !a.done && a.g >= 30 && b.g > 0 && Math.abs(a.g - b.g) <= Math.max(3, 0.06 * a.g)), back = same.length === 1 ? b2.filter(c => !c.done && c.g > 0 && Math.abs(same[0].g - c.g) <= Math.max(3, 0.06 * same[0].g)) : []; if (same.length === 1 && back.length === 1) pair(same[0], b); }
     for (const a of R0) if (!a.done) out.push({ k: 'gone', was: food(a.x), g0: r1(a.g) }); for (const b of L) if (!b.done) out.push({ k: 'added', now: food(b.x), g1: r1(b.g) });
     return out.filter(x => x.was || x.now).slice(0, 12);
   }

@@ -98,7 +98,7 @@
   const gymOf = () => (window.Trainer && window.Trainer.gyms ? window.Trainer.gyms().find(g => g.id === 'gym') || window.Trainer.gym() : { off: [] });
   function can(id, o) {
     const ex = S.getEx(id); if (!ex || (D.ex[id] || {}).hide) return false; const c = (AT[id] || []).map(p => L[p][id])[0], need = c ? c[3] : '', kit = o.place === 'body' ? (o.kit || []).filter(k => k === 'pb') : o.kit || [];
-    if (o.place === 'gym') return !(o.off || gymOf().off || []).includes(ex.equip);
+    if (o.place === 'gym') return !(o.off || gymOf().off || []).includes(ex.equip) && !(window.Gear179 && window.Gear179.lacks(ex, gymOf()));
     if (need === 'gym' || ['Cable', 'Machine', 'Smith', 'Cardio'].includes(ex.equip)) return false;
     if (ex.equip === 'Barbell' && !kit.includes('bb')) return false; if (ex.equip === 'Dumbbell' && !kit.includes('db')) return false;
     if (ex.equip === 'Other' && need !== 'sl' && !kit.includes(need)) return false;
@@ -237,7 +237,8 @@
   const tenOf = id => (tens()[id] || [0])[0];
   /** A careful first weight: { w, from } (from: the lift it is worked out from, '' = body weight), or null when there is nothing to go by. */
   function first(ex, reps, lvl) {
-    if (!ex || ex.track === 'time') return null; const R = ratio(ex.id); if (!R) return null; const ps = AT[ex.id] || [], fam = FAM[ps[0]]; let best = null;
+    if (!ex || ex.track === 'time') return null; { const m = window.Max179 ? window.Max179.startOf(ex, reps) : 0; if (m) return { w: m, from: 'max' }; }          // 1.79: a one-rep max they typed says more than any other lift
+    const R = ratio(ex.id); if (!R) return null; const ps = AT[ex.id] || [], fam = FAM[ps[0]]; let best = null;
     if (!ex.assist) for (const [id, [t, n]] of Object.entries(tens())) {
       if (id === ex.id || !RATIO[id] || !S.getEx(id) || S.getEx(id).assist) continue; const same = (AT[id] || []).some(p => ps.includes(p)), kin = same || (AT[id] || []).some(p => FAM[p] === fam); if (!kin) continue;
       const v = (same ? 10 : 0) + Math.min(n, 9); if (!best || v > best.v) best = { v, id, w: t * R / ratio(id) * (same ? 0.9 : 0.78) };
@@ -253,7 +254,7 @@
   const planItem = id => { const w = where(); if (!w) return null; for (const d of [w.day].concat(w.days)) { const it = d && d.items.find(x => x.ex === id); if (it && it.rr) return it; } return null; };
   function rangeOf(id) {
     if (!on() || !tr()) return null; const it = planItem(id); if (it) return it.rr.slice(); const ex = S.getEx(id); if (!ex || ex.track !== 'weight' || !(tr().mode === 'own' || where())) return null;
-    const L2 = S.sessionsFor(id).slice(0, 5), r = L2.flatMap(x => x.sets.filter(S.work).map(y => num(y.r))).filter(Boolean).sort((a, b) => a - b); if (r.length < 3) return rangeFor(tr().goal, (AT[id] || []).some(p => ['SQ', 'HG', 'HP', 'HR', 'VL', 'IP', 'VP'].includes(p)) ? 'S' : 'I', tr().lvl | 0);
+    const L2 = S.sessionsFor(id).slice(0, 5), r = L2.flatMap(x => x.sets.filter(S.usual).map(y => num(y.r))).filter(Boolean).sort((a, b) => a - b); if (r.length < 3) return rangeFor(tr().goal, (AT[id] || []).some(p => ['SQ', 'HG', 'HP', 'HR', 'VL', 'IP', 'VP'].includes(p)) ? 'S' : 'I', tr().lvl | 0);
     const m = r[r.length >> 1]; return m <= 6 ? [4, 6] : m <= 8 ? [6, 10] : m <= 11 ? [8, 12] : [10, 15];
   }
 
@@ -261,16 +262,16 @@
       k: first (never done) · up (heavier) · more (one more rep) · keep (the same again) · down (too heavy last time) · back (after a break) · new (other reps than last time) */
   function next(ex, last, rr, n, o) {
     o = o || {}; const now = o.now || Date.now(), s1 = step(ex), as = !!ex.assist; if (!rr) return null; const lo = rr[0], hi = rr[1], all = v => Array(n).fill(v);
-    const done = last ? last.sets.filter(x => S.work(x) && num(x.r) > 0 && (num(x.w) > 0 || ex.track === 'bw')) : [];
+    const done = last ? last.sets.filter(x => S.usual(x) && num(x.r) > 0 && (num(x.w) > 0 || ex.track === 'bw')) : [];
     if (!done.length) { const f = ex.track === 'weight' || as ? first(ex, aimOf(rr), (tr() || {}).lvl) : null; return { k: 'first', w: f ? f.w : 0, from: f ? f.from : '', r: all(aimOf(rr)), was: [], top: 0 }; }
     const top = as ? Math.min(...done.map(x => num(x.w))) : Math.max(...done.map(x => num(x.w))), at = done.filter(x => num(x.w) === top), was = at.map(x => num(x.r)), low = Math.min(...was), days = Math.floor((day0(now) - day0(last.session.start)) / DAY), easy = at.every(x => x.eff === 3) || (last.session.feel === 'easy' && last.session.feelBy === 'you'), base = { was, top, days };
     if (ex.track === 'bw' && !as) { const all1 = was.length >= Math.min(n, 2) && low >= hi; return Object.assign(base, { k: all1 ? 'hard' : 'more', w: top, r: all(0).map((_, i) => (all1 ? hi : clamp((was[i] == null ? low : was[i]) + 1, 1, hi))) }); }
     // a step that is big next to the weight (5 kg dumbbells to 7.5): more reps first, and fewer are fine after it. Without this the weight would go up and down for weeks
-    const rel = as ? 0 : s1 / Math.max(top, 0.1), need = rel <= 0.13 ? 0 : Math.min(8, Math.round(rel * 14)), under = need ? Math.max(3, Math.min(lo - 2, lo - need)) : lo - 2, past = S.sessionsFor(ex.id).filter(r => r.session.start <= last.session.start).slice(0, 12), repsAt = (r, f) => r.sets.filter(x => S.work(x) && num(x.r) > 0 && f(num(x.w))).map(x => num(x.r));
+    const rel = as ? 0 : s1 / Math.max(top, 0.1), need = rel <= 0.13 ? 0 : Math.min(8, Math.round(rel * 14)), under = need ? Math.max(3, Math.min(lo - 2, lo - need)) : lo - 2, past = S.sessionsFor(ex.id).filter(r => r.session.start <= last.session.start).slice(0, 12), repsAt = (r, f) => r.sets.filter(x => S.usual(x) && num(x.r) > 0 && f(num(x.w))).map(x => num(x.r));
     const failed = need ? past.filter(r => { const q = repsAt(r, w => w > top + 0.01); return q.length && Math.min(...q) < under; }).length : 0, goal = base.goal = hi + (failed ? Math.min(12, need + 3 * (failed - 1)) : rel > 0.6 ? 3 : 0);          // tried once and too heavy: more reps before the next try
     if (days >= 21) { const cut = days >= 60 ? 0.8 : 0.9, w = as ? tidy(top + s1) : tidy(Math.max(least(ex), near(top * cut, s1))); return Object.assign(base, { k: 'back', w: Math.min(w, as ? w : top), r: all(clamp(low, lo, hi)) }); }
     // other reps than last time (a new plan): the weight for them, from last time's best set, a little careful
-    const same = low < lo && !as ? past.filter(r => Math.abs(Math.max(0, ...r.sets.filter(S.work).map(x => num(x.w))) - top) < 0.01) : [], stuck = same.length >= 3 && past[2] === same[2] && same.slice(0, 3).every(r => Math.min(...repsAt(r, w => Math.abs(w - top) < 0.01)) < lo) && top > least(ex);          // three times in a row short of the reps: a step back, then up again
+    const same = low < lo && !as ? past.filter(r => Math.abs(Math.max(0, ...r.sets.filter(S.usual).map(x => num(x.w))) - top) < 0.01) : [], stuck = same.length >= 3 && past[2] === same[2] && same.slice(0, 3).every(r => Math.min(...repsAt(r, w => Math.abs(w - top) < 0.01)) < lo) && top > least(ex);          // three times in a row short of the reps: a step back, then up again
     if (low < under || stuck || Math.max(...was) > goal + 3) { const b = bestSet(done), aim = aimOf(rr), w = as ? top : tidy(Math.max(least(ex), stuck ? Math.min(top - s1, near(top * 0.92, s1)) : down(b.e / (1 + aim / 30) * 0.95, s1))); if (as || w !== top) return Object.assign(base, { k: !o.fresh && (stuck || low < under) && w < top ? 'down' : 'new', w, r: all(aim) }); }
     if ((was.length >= Math.min(n, 2) || was.length === done.length) && (low >= goal || (easy && low >= (need ? hi : lo)))) { const legs = !as && ((tr() || {}).lvl | 0) < 2 && top >= (A.unit() === 'lb' ? 135 : 60) && (AT[ex.id] || []).some(p => ['SQ', 'HG', 'GL'].includes(p)), w = as ? Math.max(0, tidy(top - s1)) : tidy(top + s1 * (legs ? 2 : 1));          // legs take a bigger step (5 kg from 60 kg)
       return Object.assign(base, { k: 'up', w, r: all(easy && low < hi ? clamp(low, lo, hi) : need ? Math.max(5, lo - Math.round(need / 2)) : lo), easy: easy && low < goal }); }

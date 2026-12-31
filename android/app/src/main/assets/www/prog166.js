@@ -53,7 +53,7 @@
     have = new Set([...P.querySelectorAll('.ptile')].map(b => b.dataset.act));
     let h = X.top('Progress');
     if (none && !list) return h + weekCard() + grow() + (week ? week.outerHTML : '') + (window.Real172 ? window.Real172.row() : '') + `<div class="card np-none"><div class="n-rown">Nothing yet</div><div class="n-rows">Finish a workout and it shows up here, with every set you logged.</div><button type="button" class="btn primary block mt12" data-act="root" data-nav="days">Start a workout</button></div>`;
-    h += weekCard() + grow() + (window.Lifted171 ? window.Lifted171.sofar(true) : '') + (window.Real172 ? window.Real172.row() : '') + tools(have) + `<div class="sec-h np-sh"><span>Workouts</span>${seg(cal ? 'cal' : 'list')}</div>`;
+    h += weekCard() + (window.Small179 ? window.Small179.behindRow() : '') + grow() + (window.Lifted171 ? window.Lifted171.sofar(true) : '') + (window.Real172 ? window.Real172.row() : '') + tools(have) + `<div class="sec-h np-sh"><span>Workouts</span>${seg(cal ? 'cal' : 'list')}</div>`;
     if (cal) return h + cal.outerHTML;
     h += week ? week.outerHTML : '';
     const rows = list ? [...list.querySelectorAll(':scope > .card > *')] : [];

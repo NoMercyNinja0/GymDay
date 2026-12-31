@@ -198,7 +198,7 @@
   function overOf(t0) {
     const Cl = C(), Fd = F(); if (!overOn() || !Cl || !Fd || !Fd.targets) return null;
     const tg = Fd.targets(t0), goal = tg && tg.kcal > 0 ? tg.kcal : st().kcGoal > 0 ? st().kcGoal : 0, d = Cl.dayOf(t0); if (!goal || !d) return null;
-    if (tg && tg.goal === 'gain') return null;                                // a target to reach is not a limit
+    if (tg && (tg.goal === 'gain' || tg.goal === 'bulk')) return null;                                // a target to reach is not a limit
     const over = Math.round(d.eaten - goal); if (over < 50) return null;
     const w = (Cl.weightKg && Cl.weightKg(t0)) || 0, kg = w > 0 ? w : 60;
     const list = ACTS.map(([id, nm, met, kmh]) => { const min = over / ((met - 1) * kg / 60); return { id, nm, min: Math.round(min / 5) * 5 || 5, km: kmh ? Math.round(min / 60 * kmh * 2) / 2 : 0 }; });

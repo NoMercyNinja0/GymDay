@@ -341,7 +341,7 @@
     if (t.k === 'up' && it.up) return L('trending-up', `${w(t.w)} today.`, t.easy ? 'Last time was easy.' : `You did ${Math.min(...was)}${new Set(was).size > 1 ? ' or more' : ''} on every set.`, `<button type="button" class="btn sm" data-act="upUndo" data-i="${i}">Undo</button>`, 'up');
     if (t.k === 'range') return L('target', `${t.lo}–${t.hi} reps.`, `At ${t.hi} on every set the weight goes up.`);
     if (t.k === 'up') return ex.assist ? L('trending-up', `${w(t.w)} of help today.`, 'Less than last time.') : L('target', `${t.lo}–${t.hi} reps.`, `At ${t.to || t.hi} on every set the weight goes up.`);
-    if (t.k === 'first') return t.w ? L('whistle', `Start with ${w(t.w)}.`, t.from && S.getEx(t.from) ? `Worked out from your ${low(short(S.getEx(t.from)))}. Too easy? Add a little.` : 'A careful first weight. Too easy? Add a little.') : ex.track === 'bw' ? L('whistle', `${t.lo}–${t.hi} reps.`, 'Stop when your form goes.') : L('whistle', `${t.lo}–${t.hi} reps.`, 'Pick a weight you could lift 2 more times.');
+    if (t.k === 'first') return t.w ? L('whistle', `Start with ${w(t.w)}.`, t.from === 'max' ? 'Worked out from your one-rep max. Too easy? Add a little.' : t.from && S.getEx(t.from) ? `Worked out from your ${low(short(S.getEx(t.from)))}. Too easy? Add a little.` : 'A careful first weight. Too easy? Add a little.') : ex.track === 'bw' ? L('whistle', `${t.lo}–${t.hi} reps.`, 'Stop when your form goes.') : L('whistle', `${t.lo}–${t.hi} reps.`, 'Pick a weight you could lift 2 more times.');
     if (t.k === 'back') return L('whistle', `${w(t.w)} today.`, `A little lighter after ${t.days} days off.`);
     if (t.k === 'new') return L('whistle', `${w(t.w)} today.`, `For ${t.lo}–${t.hi} reps, worked out from your ${w(t.top)} × ${Math.max(...was)}.`);
     if (t.k === 'down') return L('whistle', `${w(t.w)} today.`, `${w(t.top)} was a bit too heavy.`);
@@ -353,7 +353,7 @@
   /** What a finished workout means for next time, the most useful first: [{ ex, x }] */
   function nextOf(s) {
     if (!s || s.keep === false || !hired()) return []; const out = [], d = S.getDay(s.dayId), rank = { up: 0, hard: 1, down: 2, more: 3, keep: 4 };
-    for (const it of s.items || []) { const ex = S.getEx(it.ex); if (!ex || it.skipped || ex.track === 'time') continue; const sets = (it.sets || []).filter(S.work); if (!sets.length) continue; const pl = d && d.items.find(x => x.ex === it.ex), rr = P.own(it.ex) || (pl && pl.rr) || P.rangeOf(it.ex); if (!rr) continue; const x = P.next(ex, { sets, session: s }, rr, pl && pl.rr ? Math.max(1, +pl.sets || 3) : sets.length, { now: s.start + DAY }); if (x && x.k !== 'first') out.push({ ex, x, rr }); }
+    for (const it of s.items || []) { const ex = S.getEx(it.ex); if (!ex || it.skipped || ex.track === 'time') continue; const sets = (it.sets || []).filter(S.usual); if (!sets.length) continue; const pl = d && d.items.find(x => x.ex === it.ex), rr = P.own(it.ex) || (pl && pl.rr) || P.rangeOf(it.ex); if (!rr) continue; const x = P.next(ex, { sets, session: s }, rr, pl && pl.rr ? Math.max(1, +pl.sets || 3) : sets.length, { now: s.start + DAY }); if (x && x.k !== 'first') out.push({ ex, x, rr }); }
     return out.sort((a, b) => (rank[a.x.k] == null ? 5 : rank[a.x.k]) - (rank[b.x.k] == null ? 5 : rank[b.x.k]));
   }
   function after1(s) {

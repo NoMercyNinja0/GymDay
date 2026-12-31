@@ -196,7 +196,7 @@
       throw e;
     }
   }
-  const call = (fn, args) => authed(t => http('/rest/v1/rpc/' + fn, { body: args || {}, token: t }));
+  const call = (fn, args) => (window.Agent && window.Agent.hold && window.Agent.hold(fn) ? Promise.reject(Object.assign(new Error('Do it for me asks you first'), { held: true })) : authed(t => http('/rest/v1/rpc/' + fn, { body: args || {}, token: t })));          // 1.79: what others would see waits for the person's yes (agent.js)
   // ---------------- 1.62: one call when the app opens ----------------
   // Opening the app used to ask the server about seven things, one call each: the account's revision (sync), the profile, the newest
   // version, a notice, what's new in the clubs, shared days waiting, and blocked people. Server v1.15 answers all seven in one call,
@@ -767,6 +767,10 @@
     block: (user, on) => rpc('gd_block', { p_user: user, p_on: !!on }).then(r => { ST.used.blocks = 1; return r; }),          // 1.62: the list the opening call brought is older than this change, so a later read of it asks the account
     blocks: () => rpc('gd_blocks'),
     reports: () => rpc('gd_reports_open'),
+    // 1.79 (server v1.29): the ids of what is out of sight until it is looked at, and how many reports wait; an older server has neither
+    hidden: () => rpc('gd_hidden').catch(e => { if (e && /^(PGRST202|42883)$/.test(String(e.code || ''))) return []; throw e; }), reportsN: () => rpc('gd_reports_n').catch(() => 0),
+    // 1.79 (29): after a report: the server's own function gd-tell writes an email to GymDay (once each; without names). Nothing waits for it
+    tell: () => authed(t => http('/functions/v1/gd-tell', { body: {}, token: t, timeout: 20000 })),
     // 1.62: server v1.16 gives the reports oldest first, a page at a time ({ items, more }), and lets the person who looks after GymDay take down a
     // reported person's picture or club's logo. Before v1.16 reportsPage() answers null and the app uses reports() as it always did.
     reportsPage: after => rpc('gd_reports_page', { p_after: after || null, p_limit: 20 }).catch(e => { if (e && /^(PGRST202|42883)$/.test(String(e.code || ''))) return null; throw e; }),

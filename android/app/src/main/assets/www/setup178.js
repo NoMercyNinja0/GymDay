@@ -38,10 +38,10 @@
   const sel = (id, label, opts, cur) => A.fl({ id, label, kind: 'select', options: `<option value="">Pick</option>${opts.map(([v, t]) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${t}</option>`).join('')}` });
   const SEX = [['m', 'Male'], ['f', 'Female'], ['', 'Rather not say']], sexNow = () => (me().sex === 'm' || me().sex === 'f' ? me().sex : M.setup && M.setup.sx ? '' : null);
   const ACTI = ['book', 'walk', 'bolt', 'flame'], actNow = () => (st().kcAct ? String((C() && C().ACTS || []).reduce((r, a) => (a[0] === String(st().kcAct) ? a[0] : r), '1.2')) : '');
-  const goals = () => (window.Food && window.Food.GOALS) || [['lose', 'Lose a little'], ['keep', 'Keep my weight'], ['gain', 'Gain muscle']], goalNow = () => (st().kcPlan ? st().kcPlan.goal || 'keep' : '');
-  const GOALT = { lose: ['leaf', 'A little under what you use, never below a safe minimum.'], keep: ['scale', 'What a usual day of yours uses.'], gain: ['dumbbell', 'A little more than you use, for slow, lean gains.'] };
-  // still growing: eating less isn't offered (someone who had chosen it before still sees it)
-  const goalList = () => goals().filter(g => g[0] !== 'lose' || !young() || goalNow() === 'lose').map(g => (g[0] === 'keep' && young() ? ['keep', 'Eat what my body needs'] : g));
+  const goals = () => (window.Food && window.Food.GOALS) || [['lose', 'Lose a little'], ['keep', 'Keep my weight'], ['gain', 'Gain muscle']], goalNow = () => (st().kcPlan ? (window.Food && window.Food.goalOf ? window.Food.goalOf(st().kcPlan) : st().kcPlan.goal || 'keep') : ''), lessOk = () => !young() || !!(window.Food && window.Food.mayLose && window.__grow9 !== false && window.Food.mayLose());
+  const GOALT = { lose: ['leaf', 'A little under what you use, never below a safe minimum.'], keep: ['scale', 'What a usual day of yours uses.'], gain: ['dumbbell', 'A little more than you use, for slow, lean gains.'], bulk: ['trending-up', 'More than you use, to put on weight steadily.'] };
+  // still growing: eating less is offered only when the weight is above the healthy range for the age (1.79, 39: food.js, mayLose)
+  const goalList = () => goals().filter(g => g[0] !== 'lose' || lessOk() || goalNow() === 'lose').map(g => (g[0] === 'keep' && young() ? ['keep', 'Eat what my body needs'] : g));
   const DIETS = () => (window.Review && window.Review.DIETS) || [['veg', 'Vegetarian'], ['egg', 'Vegetarian + eggs'], ['nonveg', 'Non-veg']], OILS = [['less', 'A little'], ['usual', 'Usual'], ['more', 'A lot']];
   // the workouts
   const HOW = () => (H() ? [['plan', 'whistle', 'Plan them for me', 'Free. The exercises and weights for each of your days.']] : []).concat([['ready', 'list', '5 ready-made days', 'Push, pull, legs, shoulders and arms, for a usual gym.'], ['own', 'plus', 'I make my own', 'Pick your exercises, now or later.']]);
@@ -221,7 +221,7 @@
   ACT.detailsOpen = () => { k0 = kcalNow(); A.go('details', {}); };
   ACT.dtOk = el => {
     if (!takeBody(false)) return; const chk = !!el.dataset.chk; if (chk) { M.chk8 = Object.assign({}, M.chk8, { ok: Date.now(), due: 0 }); asked(); } if (M.setup) { for (const s of ['body', 'act', 'food']) if (known(s)) M.setup.done[s] = 1; } keep();
-    const k = kcalNow(); A.back(); toast(k && k !== k0 ? `Saved. Your target is ${n0(k)} kcal a day` : chk ? 'Thanks. All up to date' : 'Saved');
+    const k = kcalNow(); A.back(); toast(k && k !== k0 ? (k0 && window.__kc179 !== false ? `Saved. Your target: ${n0(k0)} → ${n0(k)} kcal a day` : `Saved. Your target is ${n0(k)} kcal a day`) : chk ? 'Thanks. All up to date' : 'Saved'); if (window.Kcal179) window.Kcal179.told();
   };
   ACT.dtLater = () => A.back();
   const known = s => (s === 'body' ? me().h > 0 && !!kgNow() : s === 'act' ? !!st().kcAct : s === 'food' ? !!goalNow() && !!st().diet : false);

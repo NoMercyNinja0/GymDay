@@ -75,7 +75,7 @@ public class V158NativeTest {
     public void whatTheServiceIsAskedFor() {
         Intent c33 = Speech.intentOf("en-IN", null, 33, true);
         assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, c33.getStringExtra("android.speech.extra.SEGMENTED_SESSION"));
-        assertEquals(Speech.MAX_MS, c33.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 0));
+        assertEquals(Speech.PART_MS, c33.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 0));
         assertEquals(3500L, c33.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 0));
         assertEquals(2500L, c33.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 0));
         assertEquals(5, c33.getIntExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 0));

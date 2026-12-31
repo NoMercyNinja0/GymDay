@@ -272,7 +272,7 @@
   function liftEta(id) {
     const g = (D.ex[id] || {}).goal; if (!g || !(g.w > 0)) return { kind: 'none' };
     const cur = (A.recordsFor(id).w || {}).v || 0; if (cur >= g.w) return { kind: 'there' };
-    const now = Date.now(), pts = S.sessionsFor(id).filter(r => r.session.keep !== false && r.session.start >= now - 56 * DAY).map(r => ({ t: r.session.start, v: Math.max(0, ...r.sets.map(x => num(x.w))) })).filter(p => p.v > 0).reverse();
+    const now = Date.now(), pts = S.sessionsFor(id).filter(r => r.session.keep !== false && r.session.start >= now - 56 * DAY).map(r => ({ t: r.session.start, v: Math.max(0, ...r.sets.filter(S.usual).map(x => num(x.w))) })).filter(p => p.v > 0).reverse();
     if (pts.length < 4 || pts[pts.length - 1].t - pts[0].t < 14 * DAY) return { kind: 'few', n: pts.length };
     const perWeek = slope(pts) * 7; if (!(perWeek >= 0.1 * (A.unit() === 'lb' ? 2.2 : 1))) return { kind: 'flat', perWeek, n: pts.length };
     const weeks = (g.w - cur) / perWeek;
@@ -296,7 +296,7 @@
   function liftRange(id) {
     const ex = S.getEx(id); if (window.__v163 === false || !ex || ex.track !== 'weight') return { kind: 'none' };
     const now = Date.now(), u = A.unit(), step = A.wStepSize ? A.wStepSize(ex) : (u === 'lb' ? 5 : 2.5);
-    const pts = S.sessionsFor(id).filter(r => r.session.keep !== false && r.session.start >= now - 112 * DAY && r.session.start <= now + 60000).map(r => ({ t: r.session.start, v: Math.max(0, ...r.sets.map(x => num(x.w))) })).filter(p => p.v > 0).reverse();
+    const pts = S.sessionsFor(id).filter(r => r.session.keep !== false && r.session.start >= now - 112 * DAY && r.session.start <= now + 60000).map(r => ({ t: r.session.start, v: Math.max(0, ...r.sets.filter(S.usual).map(x => num(x.w))) })).filter(p => p.v > 0).reverse();
     if (!pts.length) return { kind: 'few', n: 0 };
     const first = pts[0], last = pts[pts.length - 1];
     if (pts.length < 6 || last.t - first.t < 28 * DAY) return { kind: 'few', n: pts.length };
@@ -338,13 +338,16 @@
     return rows.length ? `<div class="sec-h"><span>Goal dates</span><span class="sec-n">${rows.length}</span></div><div class="card pat-g">${rows.join('')}</div>` : '';
   }
   // the goal weight on the Body weight page
+  // 1.79 (39): while someone is growing: no goal below their weight, unless it is above the healthy range for their age (food.js, mayLose)
+  const noLess = v => { const F = window.Food, C = window.Calories, lb = A.unit() === 'lb', w = C && C.weightKg ? C.weightKg(Date.now()) || 0 : 0; return !!(F && F.mayLose && !F.mayLose() && w > 0 && (lb ? v / 2.20462 : v) < w - 0.05); };
   function bodyGoalCard() {
-    const g = num(st().goalKg), line = weightLine();
+    const g = num(st().goalKg); if (g > 0 && noLess(g)) return `<div class="card" id="goalKgCard"><div class="row"><h3 class="grow">Goal weight</h3><button class="btn sm ghost" data-act="goalKgSet">Change</button></div><p class="small muted mt8" id="goalOff9">Your goal of ${A.fmtW(g)} ${A.unit()} is put aside. While you are growing, your weight goes up with your height, so GymDay sets no goal below it. A doctor can say what is right for you.</p>${srcLine('weight')}</div>`;
+    const line = weightLine();
     return `<div class="card" id="goalKgCard"><div class="row"><div class="grow"><h3>Goal weight</h3>${g > 0 ? '' : `<div class="xs muted mt4">Set one and GymDay says when you would reach it at your pace.</div>`}</div>${g > 0 ? `<button class="btn sm ghost" data-act="goalKgSet">Change</button>` : `<button class="btn sm" data-act="goalKgSet">Set a goal</button>`}</div>${line ? `<p class="small mt8 goal-eta">${line}</p><p class="xs dim mt4">A straight line through your weigh-ins of the last 4 weeks. One weigh-in can swing a kilo with water and food, so the date moves as you log.</p>` : ''}${srcLine('weight')}</div>`;
   }
   ACT.goalKgSet = () => { const g = num(st().goalKg); A.openSheet(`<h2>Goal weight</h2><p class="small muted">The weight you are working towards. GymDay only uses it to say when you would get there at your pace.</p>
     <div class="row mt12" style="gap:10px"><input class="input grow" id="goalKgIn" type="number" inputmode="decimal" step="any" placeholder="Goal in ${A.unit()}" value="${g > 0 ? g : ''}"><button class="btn primary" data-act="goalKgSave">Save</button></div>${g > 0 ? `<button class="btn ghost block mt12" data-act="goalKgDel">Remove the goal</button>` : ''}`, sh => { const i = sh.querySelector('#goalKgIn'); if (i) setTimeout(() => i.focus(), 200); }); };
-  ACT.goalKgSave = () => { const v = num(($('#goalKgIn') || {}).value), lb = A.unit() === 'lb'; if (!(v >= (lb ? 55 : 25) && v <= (lb ? 550 : 250))) { window.toast('Type the weight you are aiming for'); return; } st().goalKg = Math.round(v * 10) / 10; S.save(true); A.closeSheet(); A.rerender(); window.toast('Goal weight saved'); };
+  ACT.goalKgSave = () => { const v = num(($('#goalKgIn') || {}).value), lb = A.unit() === 'lb'; if (!(v >= (lb ? 55 : 25) && v <= (lb ? 550 : 250))) { window.toast('Type the weight you are aiming for'); return; } if (noLess(v)) { window.toast('While you’re growing, GymDay sets no goal below your weight'); return; } st().goalKg = Math.round(v * 10) / 10; S.save(true); A.closeSheet(); A.rerender(); window.toast('Goal weight saved'); };
   ACT.goalKgDel = () => {
     const was = st().goalKg; delete st().goalKg; S.save(true); A.closeSheet(); A.rerender();
     const back = () => { if (st().goalKg == null && was != null) { st().goalKg = was; S.save(true); A.rerender(); } };      // 1.62 (12): with a way back
@@ -361,5 +364,5 @@
   window.SettingsRows.push(() => `<div class="row" style="padding:6px 0"><div class="grow">Patterns<div class="xs dim">Spots things in your log that are easy to miss, like protein dropping at weekends or a lift going up, with the numbers behind each</div></div><input type="checkbox" data-bind="optPatterns" ${on() ? 'checked' : ''} style="width:22px;height:22px"></div>`);
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optPatterns') { st().patterns = t.checked; memo = null; S.save(true); window.toast(t.checked ? 'Patterns are on' : 'Patterns are off'); } });
 
-  window.Patterns = { all, slope, weightEta, weightLine, liftEta, liftLine, liftRange, homeCard, foodDays, shiftOf, trainChange, CHANGES };
+  window.Patterns = { noLess, all, slope, weightEta, weightLine, liftEta, liftLine, liftRange, homeCard, foodDays, shiftOf, trainChange, CHANGES };
 })();

@@ -15,7 +15,7 @@
   const D = S.data;
   const MM = () => window.MuscleMenu, BF = () => window.BodyFig;
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const sing = w => (w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^su]s$/.test(w) ? w.slice(0, -1) : w);          // as the name search does (app.js exSing)
+  const sing = w => (w === 'ups' ? 'up' : w.length > 4 && /[^aeiou]ies$/.test(w) ? w.slice(0, -3) + 'y' : w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^su]s$/.test(w) ? w.slice(0, -1) : w);          // as the name search does (app.js exSing)
   const keyOf = t => norm(t).split(' ').filter(Boolean).map(sing).join(' ');
   const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
   const list = s => s.split(',').map(x => x.trim()).filter(Boolean);
@@ -212,7 +212,7 @@
   function negPiece(d, r, put) {
     if (d.t === 'eq') put({ id: 'ne:' + d.id, kind: 'ne', label: 'No ' + d.label.toLowerCase(), f: d.f, hard: true });
     else if (d.t === 'need') put({ id: 'nn:' + d.id, kind: 'nn', label: 'No ' + (d.id === 'bar' ? 'pull-up bar' : r), need: d.id, hard: true });
-    else if (d.t === 'noeq') put({ id: 'e:bodyweight', kind: 'eq', label: 'No ' + r, f: { eq: ['Bodyweight'] }, hard: true });
+    else if (d.t === 'noeq') put({ id: 'e:bodyweight', kind: 'eq', label: 'No ' + r, f: { eq: ['Bodyweight'], bare: true }, hard: true });
     else if (d.t === 'nogym') put({ id: 'p:home', kind: 'place', label: 'No gym', hard: true });
     else if (d.t === 'kind') put({ id: 'nk:' + d.id, kind: 'nk', label: 'No ' + r, kindv: d.id, hard: true });
     else if (d.t === 'cardio') put({ id: 'nc:cardio', kind: 'nc', label: 'No ' + r, hard: true });
@@ -239,7 +239,10 @@
     return m;
   }
   const HOME = e => e.equip === 'Bodyweight' || e.equip === 'Dumbbell';
-  const fits = (f, e, i) => (f.eq && f.eq.includes(e.equip)) || (f.re && f.re.test(i.hay));
+  // 1.79 (25): what an exercise needs is known piece by piece (gear179.js): "without equipment" is without a pull-up bar too, and "at home" is without a rack or a gym's bench
+  const needs = e => (window.Gear179 ? window.Gear179.needs(e.id) : []), GYMONLY = ['rack', 'hyper', 'ghd', 'situp', 'dipbars', 'captain', 'preacher', 'climbrope'];
+  const grpOf = {}; const groupOf = p => { if (!(p in grpOf)) { const n = {}; for (const e of S.allExercises()) if (roleOf(e, [p]) === 2) n[e.group] = (n[e.group] || 0) + 1; grpOf[p] = Object.keys(n).sort((a, b) => n[b] - n[a])[0] || ''; } return grpOf[p]; };          // a part's body part: upper chest is Chest
+  const fits = (f, e, i) => (f.bare && needs(e).length ? false : f.eq && f.eq.includes(e.equip)) || (f.re && f.re.test(i.hay));
   // ctx: { pool: the exercises the page's filters allow, nameScore: the name search (app.js exQuery), nameList: () => what the name search finds, dropped: [chip ids] }
   // returns null (a name search), or { took, pieces: [{id, label, off}], list, nWords }
   function run(q, ctx) {
@@ -276,7 +279,7 @@
       if (w.eq.length && !w.eq.some(f => fits(f, e, i))) continue;                                 // any of the equipment wanted (barbell or dumbbell)
       if (w.noEq.some(f => fits(f, e, i) || (f.eq && f.eq.some(n => i.words.has(sing(n.toLowerCase())))))) continue;
       if (w.need.some(n => !i.need.has(n)) || w.noNeed.some(n => i.need.has(n))) continue;
-      if (w.home && !(HOME(e) || /\b(bands?|kettlebells?)\b/.test(i.hay))) continue;
+      if (w.home && (!(HOME(e) || /\b(bands?|kettlebells?)\b/.test(i.hay)) || needs(e).some(k => GYMONLY.includes(k)))) continue;
       if (w.cardio && e.equip !== 'Cardio' && e.group !== 'Cardio') continue;
       if (w.noCardio && (e.equip === 'Cardio' || e.group === 'Cardio')) continue;
       if (w.kinds.length && !w.kinds.includes(e.kind)) continue;
@@ -298,11 +301,11 @@
         share = tops.length ? tops.filter(pp => mine.has(pp)).length / tops.length : 0;           // how much of what it is mainly for is what was asked
       }
       if (w.noParts.some(x => roleOf(e, x.parts) === 2)) continue;
-      found.push({ e, role, nb: catWords.some(t => i.words.has(t)) ? 1 : 0, lvw, band: share >= 0.7 ? 2 : share >= 0.4 ? 1 : 0, f: xd(e.id).fav ? 0 : 1, u: used[e.id] || 0, m: e.mine ? 1 : 0, s: Object.values(levelsOf(e)).reduce((t, l) => t + l, 0) });
+      found.push({ e, role, gr: role === 1 && w.parts.some(x => x.kind === 'muscle' && x.parts.some(pp => groupOf(pp) === e.group)) ? 1 : 0, nb: catWords.some(t => i.words.has(t)) ? 1 : 0, lvw, band: share >= 0.7 ? 2 : share >= 0.4 ? 1 : 0, f: xd(e.id).fav ? 0 : 1, u: used[e.id] || 0, m: e.mine ? 1 : 0, s: Object.values(levelsOf(e)).reduce((t, l) => t + l, 0) });
     }
     // what it is mainly for first, then what also works it (the stronger the better); inside each, the ones made for what was asked (most of their main work is it)
     // before the bit-of-everything ones; then favourites, the ones done most (last 90 days), the gym's usual ones, the bigger lifts, then by name
-    found.sort((a, b) => b.role - a.role || b.nb - a.nb || (a.role === 1 ? b.lvw - a.lvw : 0) || b.band - a.band || a.f - b.f || b.u - a.u || b.m - a.m || b.s - a.s || a.e.name.localeCompare(b.e.name));
+    found.sort((a, b) => b.role - a.role || b.nb - a.nb || (a.role === 1 ? b.gr - a.gr || b.lvw - a.lvw : 0) || b.band - a.band || a.f - b.f || b.u - a.u || b.m - a.m || b.s - a.s || a.e.name.localeCompare(b.e.name));
     if (!found.length && !hard && !dropped.size) return null;                                      // nothing found and not asked for: the name search's closest names help more
     return { took: true, pieces, list: found.map(r => r.e), nWords: p.N, no: on.some(x => /^No /.test(x.label)) };
   }

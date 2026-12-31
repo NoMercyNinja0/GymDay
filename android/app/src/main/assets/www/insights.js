@@ -407,12 +407,14 @@
     if (window.__v1651 === false) return said;
     if (window.Native && window.Native.changed) { try { window.Native.changed(); } catch (e) { /* not on a phone */ } }
     const after = targetsNow();
+    if (window.Kcal179) window.Kcal179.told();
     if (!after || !before || (after.kcal === before.kcal && after.p === before.p)) return said;
+    if (window.__kc179 !== false) return `${said}. Your target: ${after.kcal === before.kcal ? '' : `${nf(before.kcal)} → ${nf(after.kcal)} kcal`}${after.p === before.p ? '' : `${after.kcal === before.kcal ? '' : ', '}${nf(before.p)} → ${nf(after.p)} g protein`}`;          // 1.79: from what to what
     return `${said} · today’s target is now ${nf(after.kcal)} kcal and ${nf(after.p)} g protein`;
   }
   ACT.bodyAdd = () => { const raw = (($('#bodyIn') || {}).value || '').trim(), v = A.num(raw); if (!(v > 0)) { A.fieldErr('bodyIn', raw ? `That isn't a weight. Type it in ${A.unit()}, like ${A.unit() === 'lb' ? '160' : '72.5'}.` : 'Type your weight first.'); return; } if (v > (A.unit() === 'lb' ? 1100 : 500)) { A.fieldErr('bodyIn', `${A.fmtW(v)} ${A.unit()} is more than anyone weighs. Check the number.`); return; } const AF = window.After175, t5 = AF ? AF.dayT('b') : Date.now(); if (t5 == null) { AF.dayBad('b'); return; } const b0 = targetsNow(); addWeight(v, t5); A.rerender(); toast(weighNote(b0, AF ? AF.daySaid(t5, 'Added') : 'Added')); };          // 1.76: for an earlier day
-  ACT.bodyDel = el => { const b = (D.body || []).find(x => x.id === el.dataset.id); if (!b) return; D.body = D.body.filter(x => x !== b); S.save(true); A.rerender();
-    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast('Weigh-in removed', () => { if (!(D.body || []).includes(b)) { (D.body = D.body || []).push(b); D.body.sort((x, y) => x.t - y.t); S.save(true); A.rerender(); } }); else toast('Removed'); };
+  ACT.bodyDel = el => { const b = (D.body || []).find(x => x.id === el.dataset.id); if (!b) return; const b0 = targetsNow(); D.body = D.body.filter(x => x !== b); S.save(true); A.rerender(); const said = window.__kc179 !== false ? weighNote(b0, 'Weigh-in removed') : 'Weigh-in removed';
+    if (window.Motion && window.Motion.undoToast) window.Motion.undoToast(said, () => { if (!(D.body || []).includes(b)) { (D.body = D.body || []).push(b); D.body.sort((x, y) => x.t - y.t); S.save(true); if (window.Kcal179) window.Kcal179.told(); A.rerender(); } }); else toast('Removed'); };
 
   // =====================================================================================================
   // Optional extras (off until switched on in Settings): weekly schedule, ready-made plans
@@ -472,7 +474,7 @@
       ${sw('optPlans', st.plans, 'Ready-made plans', 'Adds a Plans button above your days on the Today page')}
       ${window.Extras ? window.Extras.settingsRows() : ''}
       ${(window.SettingsRows || []).map(f => f()).join('')}
-      ${window.Native ? window.Native.settingsRows() : ''}`, only)}</div>`;
+      ${window.Native ? window.Native.settingsRows() : ''}`, only)}${only === 'food' && window.srcLine ? window.srcLine('kcal', 'macro') : ''}</div>`;          // 1.79 (31): the sources stand here too
   }
   document.addEventListener('change', e => {
     const t = e.target, b = t.dataset.bind;
@@ -562,7 +564,7 @@
     g.textAlign = 'left'; let y = 668;
     const prs = (s.prs || []).length;
     if (prs) { box(72, y - 8, Wd - 144, 96, 24, K178('#0C2038')); g.fillStyle = K178('#22E3FF'); g.font = F(44, 800); g.fillText(`🏆  ${prs} new record${prs > 1 ? 's' : ''}`, 104, y + 56); y += 132; }
-    if (s.hc && (s.hc.avg || s.hc.kcal)) { g.fillStyle = K178('#8C9BB6'); g.font = F(36, 500); g.fillText([s.hc.avg ? `♥ ${Math.round(s.hc.avg)} bpm on average` : '', s.hc.kcal ? `${Math.round(s.hc.kcal)} kcal` : ''].filter(Boolean).join('   ·   '), 72, y + 30); y += 84; }
+    if (s.hc && (s.hc.avg || (window.Calories && window.Calories.hcKcal ? window.Calories.hcKcal(s) : s.hc.kcal))) { g.fillStyle = K178('#8C9BB6'); g.font = F(36, 500); g.fillText([s.hc.avg ? `♥ ${Math.round(s.hc.avg)} bpm on average` : '', (window.Calories && window.Calories.hcKcal ? window.Calories.hcKcal(s) : s.hc.kcal) ? `${Math.round(s.hc.kcal)} kcal` : ''].filter(Boolean).join('   ·   '), 72, y + 30); y += 84; }          // 1.79: its calories only with a heart rate
     const room = Math.max(1, Math.floor((Hd - 120 - y) / 78)), show = lines.slice(0, lines.length > room ? room - 1 : room);
     show.forEach(l => {
       g.textAlign = 'right'; g.fillStyle = K178('#8C9BB6'); const r = fit(l[1], 34, 500, 420); g.fillText(r, Wd - 72, y + 44); const rw = g.measureText(r).width;

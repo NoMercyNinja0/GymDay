@@ -35,8 +35,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 1.59: GymDay's own listener, asked for on 16 Dec 2026 ("make it like ... when they tap to speak, its recognition is still
- * happening until they click on stop speaking or send ... much more accurate"; he chose the Small model).
+ * 1.59: GymDay's own listener.
  *
  * GymDay records the microphone itself, so there is no tone and no restarting after pauses: it keeps listening until the
  * person taps Stop or Send (3 minutes at most). The words are worked out on the phone by Moonshine, an open-source speech
@@ -121,7 +120,8 @@ final class Ears {
 
     static final int RATE = 16000;
     static final int CHUNK = 1600;                   // 100 ms
-    static final long MAX_MS = 180000;               // 3 minutes at most, as with the phone's speech service
+    static final long MAX_MS = 180000;               // one stretch: 3 minutes at most. 1.79: until Stop or Send there is no limit
+    static final double RENEW_S = 90, RENEW_MOST_S = 300;          // 1.79: seconds of sound in one stream of the model before a new one begins (see work())
     static final long KEEP_MS = 180000;              // the model stays loaded this long after the last use
     static final double MIN_PASS = 0.5, MAX_PASS = 5.0;          // seconds of new sound between two passes (see work())
 
@@ -612,7 +612,7 @@ final class Ears {
         s.rec = new Thread(() -> record(s), "gymday-voice-mic");
         s.rec.start();
         worker.execute(() -> work(s));
-        main.postDelayed(() -> capAt(s), MAX_MS);
+        if (!cont) main.postDelayed(() -> capAt(s), MAX_MS);          // 1.79: only the person ends it
     }
 
     private void capAt(Session s) {
@@ -785,7 +785,7 @@ final class Ears {
             }
             engine.context(s.context, s.context.isEmpty() ? 0 : s.max);
             engine.begin();
-            double pending = 0, lastPass = 0;
+            double pending = 0, lastPass = 0, inStream = 0;
             boolean ended = false;
             while (!s.cancelled) {
                 float[] f = s.q.poll(80, TimeUnit.MILLISECONDS);
@@ -797,6 +797,7 @@ final class Ears {
                 } else {
                     engine.add(f);
                     pending += f.length / (double) RATE;
+                    inStream += f.length / (double) RATE;
                     if (s.finishing) continue;          // Stop was tapped: work through the rest without passes in between
                     if (pending >= Math.min(Math.max(MIN_PASS, lastPass), MAX_PASS)) {
                         long t0 = SystemClock.elapsedRealtime();
@@ -806,6 +807,14 @@ final class Ears {
                         if (show(s, lines, false)) {          // one-stretch mode: the stretch is finished
                             s.finishing = true;
                             closeMic(s);
+                        } else if (s.cont && (inStream >= RENEW_S && s.tr.quiet() || inStream >= RENEW_MOST_S)) {
+                            // 1.79: the model keeps every line and its sound for as long as a stream lasts, and hands all of them back at
+                            // each pass. With no limit on how long someone speaks, a new stream begins now and then, in a pause between two
+                            // sentences (after 5 minutes without one, wherever it is), so a long talk stays as quick and as small as a short one
+                            show(s, engine.pass(true), true);
+                            s.tr.fresh();
+                            engine.begin();
+                            inStream = 0;
                         }
                     }
                     continue;
@@ -859,6 +868,17 @@ final class Ears {
 
         boolean heard() {
             return all.length() > 0;
+        }
+
+        /** Nothing is being spoken just now: every line so far is finished. */
+        boolean quiet() {
+            return partial.isEmpty();
+        }
+
+        /** A new stream of the model: its lines are numbered anew. */
+        void fresh() {
+            sent.clear();
+            partial = "";
         }
 
         String finalJson() {

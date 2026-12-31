@@ -86,7 +86,7 @@
 
   // ---------------- an exercise the answer names, found in GymDay ----------------
   const ALT = { db: 'dumbbell', bb: 'barbell', ohp: 'overhead press', rdl: 'romanian deadlift', pullup: 'pull up', pushup: 'push up', chinup: 'chin up', situp: 'sit up', dumbbells: 'dumbbell', presses: 'press', curls: 'curl', rows: 'row', raises: 'raise', squats: 'squat', lunges: 'lunge', dips: 'dip', flyes: 'fly', flys: 'fly', flies: 'fly', extensions: 'extension', pulldowns: 'pulldown', pushups: 'push up', pullups: 'pull up' };
-  const one = w => (w.length > 2 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);          // curls -> curl, ups -> up; press stays
+  const one = w => (w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 2 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);          // curls -> curl, ups -> up; press stays
   const toks = s => fold(s).split(' ').flatMap(w => (ALT[w] || w).split(' ')).map(one).filter(w => w && !/^(the|a|an|with|on|of|and)$/.test(w));
   function matchEx(name) {
     const want = toks(name); if (!want.length) return null;
@@ -141,7 +141,7 @@
     const a = t.a;
     h += `<div class="ask-a"><p class="ask-t">${esc(a.answer)}</p>${a.points.length ? `<ul class="ask-pts">${a.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}${a.next ? `<p class="ask-next"><b>Next:</b> ${esc(a.next)}</p>` : ''}${t.looked && t.looked.length ? `<div class="ask-looked">${t.looked.map(l => `<div class="xs dim">Looked up: ${esc(l)}</div>`).join('')}</div>` : ''}
       ${t.cards.map((c, ci) => cardHtml(c, i, ci)).join('')}
-      ${last && a.chips.length ? `<div class="ask-chips" role="group" aria-label="Follow-up questions">${a.chips.map(c => `<button class="chip" data-act="askQ" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+      ${last && a.chips.length ? `<div class="ask-chips" role="group" aria-label="Follow-up questions">${a.chips.map((c, i) => `<button class="chip" data-act="askQ" data-q="${esc(c)}">${esc(c)}${i === 0 && a.chips.length > 1 && !t.own && window.__do179 !== false ? '<i class="rec9">Recommended</i>' : ''}</button>`).join('')}</div>` : ''}
       ${t.own ? own(a, i) + '</div>' : `${window.Src170 && window.Src170.on() ? `<p class="ask-src">General information, not medical advice. <button type="button" class="n-link" data-act="srcAll">Health sources</button></p>` : ''}${window.Safety && window.Safety.aiLink ? window.Safety.aiLink('Ask', t.q + ' → ' + a.answer) : ''}</div>`}`;
     return h;
   }
@@ -207,7 +207,7 @@
     A.openSheet(`<div class="ask" id="askSheet">${head}
       <div class="ask-body" id="askBody" aria-live="polite">${bodyHtml()}</div>
       <div class="ask-foot"${!okSigned() && !OWN() && window.__v155 !== false ? ' hidden' : ''}><p class="xs muted ask-note" id="askNote">${noteText()}</p>
-        <div class="ask-box"><textarea class="input grow" id="askIn" rows="1" maxlength="400" placeholder="${boxText()}" aria-label="${boxText()}" enterkeyhint="send" data-voice="ask"></textarea>${V && V.can() ? V.micFor('askIn') : ''}<button class="ask-send" id="askSend" data-act="askSend" aria-label="${isDo() ? 'Send what to do' : 'Send the question'}">${N6 ? N6.ic('send', 22, 2.2) : '➤'}</button></div></div></div>`,
+        <div class="ask-box"><textarea class="input grow" id="askIn" rows="1" maxlength="${window.__speak179 === false ? 400 : 4000}" placeholder="${boxText()}" aria-label="${boxText()}" enterkeyhint="send" data-voice="ask"></textarea>${V && V.can() ? V.micFor('askIn') : ''}<button class="ask-send" id="askSend" data-act="askSend" aria-label="${isDo() ? 'Send what to do' : 'Send the question'}">${N6 ? N6.ic('send', 22, 2.2) : '➤'}</button></div></div></div>`,
       s => { s.querySelector('.panel').classList.add('kc-tall', 'ask-panel'); s.querySelector('#askSheet').classList.toggle('ask-do', isDo()); const i = s.querySelector('#askIn'); i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ACT.askSend(); } }); },
       () => { chat = null; });
     if (q) send(q);
@@ -223,7 +223,7 @@
     return { t: "Couldn't answer just now", m: String((e && e.message) || 'Try again in a moment.').slice(0, 160), retry: true };
   };
   function send(q, ai) {
-    q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+    q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, isDo() ? 4000 : 2000);          // 1.79: as long as someone spoke
     if (!chat || chat.busy || q.length < 2) return;
     // 1.78 (98): the phone knows it: answered at once, nothing is sent and no question is used up. ai: "Ask the AI instead"
     const own = OWN() && !ai ? window.AskLog178.answer(q) : null;
@@ -234,7 +234,7 @@
       if (!window.Agent.agreed()) { chat.doPend = q; paint(); return; }
       if (left() <= 0) { toast('All 30 questions are used today. Back tomorrow.'); return; }
       const voice = Date.now() - (window.__askVoiceAt || 0) < 4000;
-      chat.doPend = null; window.Agent.start(q.slice(0, 300), { voice }); return;
+      chat.doPend = null; window.Agent.start(q, { voice }); return;
     }
     if (!agreed()) { chat.pend = q; chat.lookAsk = false; paint(); return; }
     if (lookAsk()) { chat.pend = q; chat.lookAsk = true; paint(); return; }          // 1.63: "One more thing GymDay sends"
@@ -308,7 +308,7 @@
     if (!f) { f = document.createElement('button'); f.id = 'askFab'; f.className = 'ask-fab'; f.type = 'button'; f.setAttribute('aria-label', 'Ask a question'); f.dataset.act = 'askOpen'; f.innerHTML = ICON; document.body.appendChild(f); }
     document.body.classList.toggle('v152', window.__v152 !== false);          // 1.52: room under the last card for the button (style.css)
     const top = A.top ? A.top().name : '';
-    f.classList.toggle('hidden', /^(session|welcome|tour|lock|signin|code|name|hire|trSetup|postNew|setup|details)$/.test(top) || (top === 'trPlan' && !!A.VIEWS.trPlan.noNav) || !!document.getElementById('askBar') || !!document.querySelector('#nAsk:not(.hidden)'));          // 1.62: and not over the sign-in screens
+    f.classList.toggle('hidden', /^(session|welcome|tour|lock|signin|code|name|hire|trSetup|postNew|setup|details)$/.test(top) || (top === 'trPlan' && !!A.VIEWS.trPlan.noNav) || !!document.getElementById('askBar') || !!document.querySelector('#nAsk:not(.hidden)') || (!!window.Small179 && window.Small179.canSay() && !!document.querySelector('#view .top-tools [data-act="sayIt"]')));          // 1.62: and not over the sign-in screens
     if (window.__v155 !== false) { clearTimeout(settleT); settleT = setTimeout(settle, 120); }
   }
   let fabT = 0; const later = () => { clearTimeout(fabT); fabT = setTimeout(fab, 60); };
@@ -364,10 +364,10 @@
   } catch (e) { /* no observer */ }
   // Settings → More features
   window.SettingsRows = window.SettingsRows || [];
-  window.SettingsRows.push(() => (window.__calm !== false && window.__ask !== false ? `<div class="row" style="padding:6px 0"><div class="grow">Ask<div class="xs dim">Ask a question about training, food or your own log: the bar on Today and the small button on other screens. 30 questions a day${V163() && window.AskLook ? '. For some questions it also sends the result of a lookup in your log: counts, totals, averages, dates, names and up to 20 entries' : ''}${DO() ? '. Its other side, Do it for me, does things in GymDay for you and asks before every change' : ''}</div></div><input type="checkbox" data-bind="optAsk" ${st().ask !== false ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
+  window.SettingsRows.push(() => (window.__calm !== false && window.__ask !== false ? `<div class="row" style="padding:6px 0"><div class="grow">Ask<div class="xs dim">Ask a question about training, food or your own log: the bar on Today and the small button on other screens. 30 questions a day${V163() && window.AskLook ? '. For some questions it also sends the result of a lookup in your log: counts, totals, averages, dates, names and up to 20 entries' : ''}${DO() ? '. Its other side, Do it for me, does things in GymDay for you' + (window.__do179 === false || st().doAsk === true ? ' and asks before every change' : ', and one tap undoes them') : ''}</div></div><input type="checkbox" data-bind="optAsk" ${st().ask !== false ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
   // 1.63: Ask looking through the whole log: on or off (the choice is asked in the chat, the first time)
   window.SettingsRows.push(() => (window.__calm !== false && window.__ask !== false && st().ask !== false && V163() && window.AskLook && st().askOk
     ? `<div class="row" style="padding:6px 0" id="askLookRow"><div class="grow">Ask looks through your whole log<div class="xs dim">${st().askLook ? 'On: for some questions GymDay sends the result of a lookup in your log' : 'Off: Ask answers from the short summary only'}</div></div>${st().askLook ? '<button class="btn sm" data-act="askLookNo" aria-label="Turn off Ask looking through your whole log">Turn off</button>' : `<button class="btn sm primary" data-act="askLookYes"${A.tok} aria-label="Allow Ask to look through your whole log">Allow</button>`}</div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (!t || !t.dataset || t.dataset.bind !== 'optAsk') return; st().ask = t.checked; S.save(true); toast(t.checked ? 'Ask is on' : 'Ask is off'); fab(); });
-  window.Ask = { ON, open, summary, matchEx, left, state: () => chat, fab, toks, canLook, doPend };
+  window.Ask = { ON, open, summary, matchEx, left, state: () => chat, fab, toks, canLook, doPend, paint: () => { if (chat) paint(); } };
 })();

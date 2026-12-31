@@ -59,7 +59,7 @@
   // = { y, m }, m from 0): never in the log, never sent. The day isn't known, so the new age counts from the month after the birthday: someone who turns 18 this
   // month is treated as under 18 until it is over. The age in years goes on being written to "About me", as before, for the website and older versions.
   const bornAge = t => { const b = S.meta.born; if (!b || !(b.y > 1900) || !(b.m >= 0 && b.m < 12)) return 0; const d = new Date(t || Date.now()); return Math.max(0, d.getFullYear() - b.y - (d.getMonth() <= b.m ? 1 : 0)); };
-  const typedAge = () => { const m = me(); return m.age > 0 ? m.age + Math.floor((Date.now() - (m.ageAt || Date.now())) / (365.25 * DAY)) : 0; };
+  const typedAge = () => { const m = me(); return m.age > 0 ? m.age + Math.max(0, Math.floor((Date.now() - (m.ageAt || Date.now())) / (365.25 * DAY))) : 0; };          // (1.79: typed on a phone whose clock is a little ahead: not a year younger here)
   const ageNow = () => bornAge() || typedAge();
   function bornKeep() { const a = bornAge(), m = me(); if (!a || !(m.h > 0) || typedAge() === a) return false; st().me = Object.assign({ sex: '' }, m, { age: a, ageAt: Date.now() }); S.save(); return true; }
   // by itself, when a birthday has passed. The settings are one record, and the newest one wins on every phone: with an account it is written only when what
@@ -83,6 +83,28 @@
   // lifestyle needs 15% less and a heavy one 15% more (section 4.4.3), with the lightly active step between. It gives ICMR-NIN's table
   // back for its reference adolescents (boys 10-12: 2,220, 13-15: 2,860, 16-18: 3,320; girls 2,060 / 2,400 / 2,500 kcal).
   // Workouts and activities are added on top ("Outside the gym I am"). Height is asked but these equations go by weight.
+  // 1.79 (30 Dec 2026, the calorie check: the numbers for teenagers were far too high):
+  // · 10 to 18: the Estimated Energy Requirement equations of the Dietary Reference Intakes for Energy (National Academies of
+  //   Sciences, Engineering, and Medicine, 2023, chapter 5): constant + a × age + h × height (cm) + w × weight (kg) + the energy
+  //   stored in growing, one equation for each of four activity groups (inactive, low active, active, very active), fitted to the
+  //   energy that young people of every body size really used (doubly labelled water). They take the place of BMR × the PAL of an
+  //   adolescent of average activity (FAO/WHO/UNU 2004): that goes by weight alone (for a boy of 16 each kg more counted 28 to 37
+  //   kcal, against the 13 to 23 that were measured), and an average adolescent's day already holds sport, so workouts added on
+  //   top counted twice.
+  //   GymDay's four levels are the four groups. The published equations cross at unusual body sizes, so a more active level never
+  //   gives less than a less active one.
+  // · 19 to 22: a fifth of the way each year from the young equations (taken at 18) to the adult ones, so the number no longer
+  //   drops by 400 to 800 kcal on a 19th birthday (the two sets of numbers are 3 to 22% apart for the same body: ICMR-NIN's
+  //   mostly-sitting adult is 1.4 × a lowered BMR, the least active young people measured used about 1.5 × theirs). In the same way the FAO/WHO/UNU age bands no longer meet in a step:
+  //   27 to 33 goes from the 18-30 equation to the 30-60 one, and 55 to 65 from that to the one for 60 and over (it was 16% in a day).
+  // · window.__kc179 = false, before the page loads: the 1.78 numbers, as they were.
+  const kc9 = () => window.__kc179 !== false;
+  // [constant, × age, × height in cm, × weight in kg] for inactive, low active, active and very active, 3 to 18 years
+  const EER = { m: [[-447.51, 3.68, 13.01, 13.15], [19.12, 3.68, 8.62, 20.28], [-388.19, 3.68, 12.66, 20.46], [-671.75, 3.68, 15.38, 23.25]],
+    f: [[55.59, -22.25, 8.43, 17.07], [-297.54, -22.25, 12.77, 14.73], [-189.55, -22.25, 11.74, 18.34], [-709.59, -22.25, 18.22, 14.25]] };
+  const growOf = (sex, a) => (a >= 14 ? 20 : sex === 'm' ? 25 : 30);          // kcal a day stored in growing: 9-13 years 25 (boys), 30 (girls); 14-18 years 20
+  function youngNeed(sex, a, h, w, lvl) { let v = 0; for (let i = 0; i <= lvl; i++) { const [c, ka, kh, kw] = EER[sex][i]; v = Math.max(v, c + ka * a + kh * h + kw * w); } return v + growOf(sex, a); }
+  const mix = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
   const ACTS = [['1.2', 'Mostly sitting'], ['1.3', 'Lightly active'], ['1.4', 'Active'], ['1.6', 'Very active']];
   const ACT_SUB = ['desk, classes, screens; little walking', 'on my feet some of the day', 'on my feet most of the day, or a physical job', 'hard physical work most of the day'];
   const actLevel = () => ({ '1.3': 1, '1.4': 2, '1.6': 3 })[String(st().kcAct)] || 0;
@@ -93,27 +115,44 @@
     f: { pal: [1.71, 1.74, 1.76, 1.76, 1.75, 1.73, 1.73, 1.72], eg: [25, 25, 26, 24, 19, 12, 5, 0] } };
   // FAO/WHO/UNU 2004 table 5.2 (Schofield): kcal a day = k × weight + c, for 18-30, 30-60 and 60 and over
   const SCHO = { m: [[15.057, 692.2], [11.472, 873.1], [11.711, 587.7]], f: [[14.818, 486.6], [8.126, 845.6], [9.082, 658.5]] };
-  function bmrOf(sex, a, w) {
-    if (a <= 18) return sex === 'm' ? 17.686 * w + 658.2 : 13.384 * w + 692.6;            // 10-18 years (Schofield), not lowered for children
-    const [k, c] = SCHO[sex][a < 30 ? 0 : a < 60 ? 1 : 2];
-    return (k * w + c) * (sex === 'm' ? 0.90 : 0.91);
+  const bmrYoung = (sex, w) => (sex === 'm' ? 17.686 * w + 658.2 : 13.384 * w + 692.6);            // 10-18 years (Schofield), not lowered for children
+  const bmrBand = (sex, i, w) => (SCHO[sex][i][0] * w + SCHO[sex][i][1]) * (sex === 'm' ? 0.90 : 0.91);
+  // the 1.78 way: a step at 19, 30 and 60
+  const bmrOld = (sex, a, w) => (a <= 18 ? bmrYoung(sex, w) : bmrBand(sex, a < 30 ? 0 : a < 60 ? 1 : 2, w));
+  function needOld(sex, a, w, lvl) {
+    if (a <= 18) { const i = Math.max(0, Math.min(7, a - 10)), T = TEEN[sex]; return (bmrOld(sex, a, w) * T.pal[i] + T.eg[i]) * TEEN_K[lvl]; }
+    return bmrOld(sex, a, w) * ADULT_PAL[lvl];
   }
-  function needOf(sex, a, w, lvl) {
-    if (a <= 18) { const i = Math.max(0, Math.min(7, a - 10)), T = TEEN[sex]; return (bmrOf(sex, a, w) * T.pal[i] + T.eg[i]) * TEEN_K[lvl]; }
-    return bmrOf(sex, a, w) * ADULT_PAL[lvl];
+  // 1.79: the adult bands meet without a step (27 to 33, 55 to 65)
+  const bmrAdult = (sex, a, w) => (a < 27 ? bmrBand(sex, 0, w) : a < 33 ? mix(bmrBand(sex, 0, w), bmrBand(sex, 1, w), (a - 27) / 6) : a < 55 ? bmrBand(sex, 1, w) : a < 65 ? mix(bmrBand(sex, 1, w), bmrBand(sex, 2, w), (a - 55) / 10) : bmrBand(sex, 2, w));
+  function bmrOf(sex, a, w) {
+    if (!kc9()) return bmrOld(sex, a, w);
+    if (a <= 18) return bmrYoung(sex, w);
+    return a < 23 ? mix(bmrYoung(sex, w), bmrAdult(sex, a, w), (a - 18) / 5) : bmrAdult(sex, a, w);
+  }
+  // `h`: the height in cm (the young equations need it; without one, the 1.78 way)
+  function needOf(sex, a, w, lvl, h) {
+    if (!kc9() || !(h > 0)) return needOld(sex, a, w, lvl);
+    if (a <= 18) return youngNeed(sex, a, h, w, lvl);
+    const ad = bmrAdult(sex, a, w) * ADULT_PAL[lvl];
+    return a < 23 ? mix(youngNeed(sex, 18, h, w, lvl), ad, (a - 18) / 5) : ad;
   }
   // a body not given as male or female: halfway between the two
   const bySex = f => { const s = me().sex; return s === 'm' || s === 'f' ? f(s) : (f('m') + f('f')) / 2; };
-  const known = t => { const m = me(), w = weightKg(t || Date.now()), a = ageNow(); return m.h > 0 && a > 0 && w ? { a: Math.max(10, a), w } : null; };
+  const known = t => { const m = me(), w = weightKg(t || Date.now()), a = ageNow(); return m.h > 0 && a > 0 && w ? { a: Math.max(10, a), w, h: num(m.h) } : null; };
   // Energy the body uses at rest in a day (BMR as above); null until height and age are known
   function rest(t) { const k = known(t); return k ? bySex(s => bmrOf(s, k.a, k.w)) : null; }
   // the whole day's need at the person's activity outside the gym, rounded to 10 kcal
-  const everyday = t => { const k = known(t); return k ? Math.round(bySex(s => needOf(s, k.a, k.w, actLevel())) / 10) * 10 : null; };
+  const everyday = t => { const k = known(t); return k ? Math.round(bySex(s => needOf(s, k.a, k.w, actLevel(), k.h)) / 10) * 10 : null; };
+  // 1.79: what the 1.78 formula gave for the same body (the one-time card says both), and whose equations the number follows
+  const everydayOld = t => { const k = known(t); return k ? Math.round(bySex(s => needOld(s, k.a, k.w, actLevel())) / 10) * 10 : null; };
+  const everydayAt = (t, lvl) => { const k = known(t); return k && ADULT_PAL[lvl] ? Math.round(bySex(s => needOf(s, k.a, k.w, lvl, k.h)) / 10) * 10 : null; };          // at another level than the one set
+  const everySrc = t => { const k = known(t); return !k || !kc9() || k.a >= 23 ? 'ICMR-NIN 2020, from your weight, age and how active you are' : `${k.a <= 18 ? 'National Academies 2023' : 'National Academies 2023 and ICMR-NIN 2020'}, from your height, weight, age and how active you are`; };
   // v1.21.10: the everyday burn in its parts: the body at rest, and the rest of a normal day (moving about, digesting food, and
   // growing under 19), at the activity level set in About me
   const everydayParts = t => {
     const e = everyday(t), r = rest(t), k = known(t); if (e == null || r == null) return null;
-    return { every: e, rest: Math.round(r), life: Math.max(0, e - Math.round(r)), level: (ACTS.find(a => a[0] === String(st().kcAct)) || ACTS[0])[1], kg: k ? k.w : null, young: k ? k.a < 19 : false };
+    return { every: e, rest: Math.round(r), life: Math.max(0, e - Math.round(r)), level: (ACTS.find(a => a[0] === String(st().kcAct)) || ACTS[0])[1], kg: k ? k.w : null, young: k ? k.a < 19 : false, eq: !k || !kc9() || k.a >= 23 ? 'a' : k.a <= 18 ? 'y' : 'm' };
   };
   const FEELS = { easy: 'easy', ok: 'OK', hard: 'hard' };
   // v1.17: the everyday burn already counts the whole day, the time of a workout or an activity included (at the person's usual pace
@@ -181,6 +220,10 @@
   const watchK = () => { const k = num(st().kcWatchK); return window.__calm !== false && st().kcWatchChk !== false && k >= 0.8 && k <= 1.15 ? k : 1; };
   const wkText = d => (d.wk && d.wk !== 1 ? ` · counted ${Math.round(Math.abs(1 - d.wk) * 100)}% ${d.wk < 1 ? 'lower' : 'higher'} (watch check)` : '');
 
+  // 1.79: a workout's calories from Health Connect count only when a heart rate came with them. A phone with no watch on the wrist
+  // writes "active calories" made from its step counter alone: 20 to 40 kcal for an hour in the gym, which then stood as the
+  // workout's burn (and added nothing to the day). Without a heart rate the workout is worked out from its time and effort as before.
+  const hcKcal = s => (s && s.hc && !s.hc.none && s.hc.kcal > 0 && (!kc9() || s.hc.avg > 0 || s.hc.max > 0) ? s.hc.kcal : 0);
   // What one workout burnt: { kcal (what is shown), net (what it adds to the everyday burn), src: typed | watch | shot | est | none }
   function burnOf(s) {
     const mins = Math.max(0, S.gymMs(s) / 60000), w = weightKg(s.start), restMin = restPerMin(s.start), per = everyPerMin(s.start);
@@ -188,7 +231,7 @@
     if (s.man && s.man.kcal > 0) return { kcal: s.man.kcal, net: beyond(s.man.kcal, mins, per), src: 'typed', mins, gross: s.man.kcal, cm: mins, per };
     // v1.12: read from screenshots of the watch's or app's summary (total calories include the resting part, over the watch's own time)
     if (s.shot && s.shot.kcal > 0) { const m = s.shot.mins || mins, g = s.shot.kcal + (s.shot.kind === 'active' ? restMin * m : 0); return { kcal: s.shot.kcal, net: beyond(g, m, per), src: 'shot', app: s.shot.app || '', mins, gross: g, cm: m, per, active: s.shot.kind === 'active', restMin }; }
-    if (s.hc && s.hc.kcal > 0) { const g = s.hc.kcal + (s.hc.kind === 'total' ? 0 : restMin * mins); return { kcal: s.hc.kcal, net: beyond(g, mins, per), src: 'watch', mins, gross: g, cm: mins, per, active: s.hc.kind !== 'total', restMin }; }
+    if (hcKcal(s) > 0) { const g = s.hc.kcal + (s.hc.kind === 'total' ? 0 : restMin * mins); return { kcal: s.hc.kcal, net: beyond(g, mins, per), src: 'watch', mins, gross: g, cm: mins, per, active: s.hc.kind !== 'total', restMin }; }
     if (!(mins >= 1)) return { kcal: 0, net: 0, src: 'none', mins, gross: 0, cm: 0, per };
     // lifting weights uses about 3.5 times resting energy when it is easy and about 6 times when it is hard
     const met = s.feel === 'easy' ? 3.5 : s.feel === 'hard' ? 6 : s.feel === 'ok' ? 5 : 4.5, kg = w || 70;
@@ -206,6 +249,12 @@
   const cutOf = (act, t0, t1) => { if (!act || act.whole) return null; const c = act.upto || act.at; return c >= t0 && c < t1 ? c : null; };
   // 1.24: the day's numbers came in by themselves from Health Connect (hcauto.js), and nobody has typed over them
   const viaHc = act => !!(act && act.hc && !act.typed);
+  // 1.79: such a day's calories count only when a heart rate shows that a watch or a band was worn (the day's own, or the resting
+  // one). A phone alone also writes a day's "total" and "active" calories to Health Connect: its own resting estimate plus what its
+  // step counter saw, with no workout in it. That passed as a watch's whole day (about 1,900 kcal for a boy who trains, his
+  // workouts left out). Its steps are real and still move the everyday burn; what was typed or read from screenshots counts as before.
+  const hrSeen = act => !!act && (act.avg > 0 || act.max > 0 || act.min > 0 || act.rest > 0);
+  const phoneOnly = act => kc9() && viaHc(act) && (act.kt > 0 || act.ka > 0) && !hrSeen(act);
   // v1.17: an activity added on the Food tab (sports.js): { kcal (shown), gross (with the resting part), mins, src: est | typed | shot }
   function actBurn(x) {
     const mins = Math.max(0, num(x.mins)), w = weightKg(x.t), kg = w || 70, restMin = restPerMin(x.t);
@@ -227,7 +276,8 @@
     const carbs = food.reduce((a, f) => a + num(f.c), 0), fat = food.reduce((a, f) => a + num(f.f), 0), fibre = food.reduce((a, f) => a + num(f.fib), 0);
     const sp = between('sports', 't', t0, t1).sort((a, b) => a.t - b.t).map(x => ({ x, b: actBurn(x) }));
     const base = mode() === 'all' ? everyday(t0) : null;
-    const act = actOf(t0), onWatch = !!(act && (act.kt > 0 || (act.ka > 0 && rest(t0) != null))), cut = onWatch ? cutOf(act, t0, t1) : null;
+    const act0 = actOf(t0), phone = phoneOnly(act0), act = phone ? Object.assign({}, act0, { kt: 0, ka: 0 }) : act0;          // 1.79: a phone's own calories are left out
+    const onWatch = !!(act && (act.kt > 0 || (act.ka > 0 && rest(t0) != null))), cut = onWatch ? cutOf(act, t0, t1) : null;
     // v1.17: what each activity adds. On a day counted from the watch, one done with the watch on is already in its total (one not yet
     // answered counts as on until it is: it can't be counted twice); one done without it adds what it burnt beyond resting.
     // v1.21.8: one that started after the watch's numbers were taken adds what it burnt beyond the usual pace (see addOf)
@@ -246,7 +296,7 @@
     const wAfter = ws.reduce((a, x) => a + (x.after ? x.add : 0), 0), left = cut != null ? (t1 - cut) / 60000 : 0;
     if (act && act.kt > 0) { watch = 'total'; wv = Math.round(act.kt * kw); tail = Math.round(everyPerMin(t0) * left); burnt = wv + tail + wAfter + spAdd; }
     else if (act && act.ka > 0) { const r = rest(t0); if (r != null) { watch = 'active'; wv = Math.round((r + act.ka) * kw); tail = Math.round(Math.max(0, everyPerMin(t0) - restPerMin(t0)) * left); burnt = wv + tail + wAfter + spAdd; } }
-    return { t0, food, ws, sp, eaten, protein, carbs, fat, fibre, gym, base, burnt, watch, act, onWatch, cut, wv, tail, steps: sa, wk: watch ? kw : 1, diff: eaten - burnt };
+    return { t0, food, ws, sp, eaten, protein, carbs, fat, fibre, gym, base, burnt, watch, act, onWatch, cut, wv, tail, steps: sa, wk: watch ? kw : 1, diff: eaten - burnt, phone };
   }
 
   // =====================================================================================================
@@ -353,25 +403,26 @@
       const SP = window.Sports;
       h += `<div class="card" id="kcWork"><h3>Burnt</h3>${d.ws.map(x => `<div class="list-item tap" data-act="kcOpenS" data-id="${esc(x.s.id)}"><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(x.s.dayName || 'Workout')}</div><div class="xs muted">${srcText(x.b)}</div>${whyTo(x)}</div><div class="right"><div class="small" style="font-weight:700">${x.b.src === 'est' ? '≈ ' : ''}${n0(x.b.kcal)}</div>${addsTo(x)}</div></div>`).join('')}
         ${SP ? d.sp.map(y => SP.rowHtml(y, d)).join('') : ''}${d.ws.length || d.sp.length ? '' : `<p class="small muted">No workout or activity ${isToday() ? 'yet today' : 'that day'}.</p>`}
-        ${d.base != null && !(d.watch && d.cut != null) ? `<div class="list-item"><div class="grow"><div class="small" style="font-weight:600">Everyday burn</div><div class="xs muted">ICMR-NIN 2020, from your weight, age and how active you are</div></div><div class="small" style="font-weight:700">≈ ${n0(d.base)}</div></div>` : ''}
+        ${d.base != null && !(d.watch && d.cut != null) ? `<div class="list-item"><div class="grow"><div class="small" style="font-weight:600">Everyday burn</div><div class="xs muted">${everySrc(d.t0)}</div></div><div class="small" style="font-weight:700">≈ ${n0(d.base)}</div></div>` : ''}
         ${d.watch ? `<div class="list-item tap" data-act="acView" id="kcWatchRow"><div class="grow"><div class="small" style="font-weight:600">${d.cut != null ? `Your watch, up to ${clock(d.cut)}` : 'Whole day, from your watch'}</div><div class="xs muted">${d.cut == null ? (d.watch === 'total' ? `counted as Burnt instead of the lines above${d.sp.some(y => y.add > 0) ? ', with what you did without the watch on top' : ''}` : 'your resting burn + its active calories, counted as Burnt')
           : `${d.watch === 'total' ? 'its total' : 'your resting burn + its active calories'}, with whatever it recorded before then · ${viaHc(d.act) ? 'kept up to date from Health Connect' : 'tap to change the time'}`}</div></div><div class="small" style="font-weight:700">${n0(d.cut == null ? d.burnt : d.wv)}</div></div>` : ''}
+        ${d.phone ? `<div class="list-item tap" data-act="acView" id="kcPhoneRow"><div class="grow"><div class="small" style="font-weight:600">Your phone’s own calories</div><div class="xs muted">not counted: Health Connect has no heart rate from a watch for ${isToday() ? 'today' : 'that day'}, so they come from the phone’s step count alone. Your steps are used.</div></div><div class="small dim" style="font-weight:700">–</div></div>` : ''}
         ${d.watch && d.cut != null ? `<div class="list-item" id="kcTailRow"><div class="grow"><div class="small" style="font-weight:600">Rest of the day after ${clock(d.cut)}</div><div class="xs muted">at your usual pace, until you add new numbers from your watch</div></div><div class="small" style="font-weight:700">+ ${n0(d.tail)}</div></div>` : ''}
         ${SP ? `<button class="btn block mt12" data-act="mvAdd">+ Add an activity</button><div class="xs dim mt4" style="text-align:center">A sport, a walk, a swim… by its calories${wOn() ? ', a photo of your watch' : ''}, or how long and how hard</div>` : ''}${srcLine('burn', 'kcal')}</div>`;
       if (calm) h += `<details class="card kc-moreday" id="kcMore"${moreOpen ? ' open' : ''}><summary class="kc-moreday-s">More about this day <span class="xs dim">eaten − burnt, the chart, body weight</span></summary>${diffCard + chart() + weightCard()}</details>`;
       else h += diffCard + chart() + weightCard();
       h += `<details class="card kc-how"><summary>How these numbers are worked out</summary>
-        <p class="xs muted mt8"><b>Eaten</b> is what you log. The food list holds about 21,000 foods (30,000 with the packets and menus) from open food tables (the US Department of Agriculture, the Indian Nutrient Databank, the UK's McCance and Widdowson's, Australia's AUSNUT, the FAO's West African table and, for Indian fruits, coconut water and sugarcane juice, ICMR-NIN's Indian Food Composition Tables 2017), with typical values, plus about 580 versions made different ways (rice by variety, rotis by flour, milk by fat, fish by Indian name, regional dishes) that GymDay worked out from those tables, each with a note saying how; a home recipe, the oil used and the size of the serving all change the real number. About 30 protein powders, protein foods and creatines carry their maker's own label numbers (searched in November 2026; makers change recipes, so check your tub). About 8,900 Indian packets come from Open Food Facts, from their labels as people entered them (© Open Food Facts contributors, open data under the Open Database License, ODbL); a packet not in the app is looked up online there. McDonald's India's menu comes from its published nutrition booklet (North & East); Pizza Hut's personal pan pizzas from its nutrition booklet; KFC, Burger King, Subway, Starbucks, La Pino'z and Wow! Momo from the numbers they list on Swiggy (read 16 November 2026), each checked against its own calories, with protein, carbs and fat worked out from a typical recipe where a chain lists only calories (marked as estimates); a few Domino's items are FatSecret India's estimates, because Domino's doesn't publish its numbers where they could be read. A dish that isn't in the app can be looked up on the web, with the pages the numbers came from. The 165 restaurant dishes under Eating out are foods from these tables served at restaurant portions; GymDay worked out the few that are not in a table from their recipes, each with a note.</p>
+        <p class="xs muted mt8"><b>Eaten</b> is what you log. The food list holds about 22,000 foods (32,000 with the packets and menus) from open food tables (the US Department of Agriculture, the Indian Nutrient Databank, the UK's McCance and Widdowson's, Australia's AUSNUT, the FAO's West African table and, for Indian fruits, coconut water and sugarcane juice, ICMR-NIN's Indian Food Composition Tables 2017), with typical values, plus about 580 versions made different ways (rice by variety, rotis by flour, milk by fat, fish by Indian name, regional dishes) that GymDay worked out from those tables, each with a note saying how; a home recipe, the oil used and the size of the serving all change the real number. About 30 protein powders, protein foods and creatines carry their maker's own label numbers (searched in November 2026; makers change recipes, so check your tub). About 8,900 Indian packets come from Open Food Facts, from their labels as people entered them (© Open Food Facts contributors, open data under the Open Database License, ODbL); a packet not in the app is looked up online there. McDonald's India's menu comes from its published nutrition booklet (North & East); Pizza Hut's personal pan pizzas from its nutrition booklet; KFC, Burger King, Subway, Starbucks, La Pino'z and Wow! Momo from the numbers they list on Swiggy (read 16 November 2026), each checked against its own calories, with protein, carbs and fat worked out from a typical recipe where a chain lists only calories (marked as estimates); a few Domino's items are worked out by GymDay from usual recipes, because Domino's doesn't publish its numbers where they could be read. A dish that isn't in the app can be looked up on the web, with the pages the numbers came from. The 165 restaurant dishes under Eating out are foods from these tables served at restaurant portions; GymDay worked out the few that are not in a table from their recipes, each with a note.</p>
         <p class="xs muted mt8"><b>Closer numbers (1.13)</b>: chapatis and rotis count as cooked (the Indian Nutrient Databank's number is for the dough, which put a chapati about a quarter too low): a medium one of 43 g is about 100 kcal. The Databank's chai has no sugar, so there are versions with 1½ and 2½ teaspoons a cup, and the overview asks about sugar in plain tea and ghee on rotis. Each line the AI reads from a meal photo takes the food list's numbers at the grams it saw, because photo apps tend to guess big plates too low (1.14: at home and eaten out, with vitamins and minerals too). Your home cooking's oil (asked once) adds about 3 g of fat to 100 g of curries, dals, sabzis, rice dishes and parathas from the Indian list when you cook with more oil, or takes off up to 2 g with less.</p>
-        <p class="xs muted mt8"><b>Burnt for the whole day</b>: when you add screenshots of your watch app's summary for a day, its total for the day is used (your workouts are already in it); with only active calories, your resting burn plus those. Numbers taken during the day (1.21.8) count up to that time: the rest of the day counts at your usual pace, and workouts and activities after it add what they burnt beyond that. The time is when you added them; change it in the watch's day if you took them earlier.</p>
+        <p class="xs muted mt8"><b>Burnt for the whole day</b>: when you add screenshots of your watch app's summary for a day, its total for the day is used (your workouts are already in it); with only active calories, your resting burn plus those. What Health Connect brings in by itself counts only on days with a heart rate from a watch or band (1.79): a phone alone makes its calories from its step counter, with no workout in them, so on such a day GymDay uses your everyday burn, your steps and your workouts. Numbers taken during the day (1.21.8) count up to that time: the rest of the day counts at your usual pace, and workouts and activities after it add what they burnt beyond that. The time is when you added them; change it in the watch's day if you took them earlier.</p>
         <p class="xs muted mt8"><b>What a workout adds (1.21.8)</b>: your everyday burn already counts every minute of the day, gym time included, at your usual pace, so a workout adds what it burnt beyond that. Each workout shows how much of it is already counted and what it adds.</p>
-        <p class="xs muted mt8"><b>Burnt in a workout</b> is taken from your watch when it recorded the workout, or from what you typed for it. Without either it is an estimate from how long the workout was, your body weight and how hard you said it felt. An estimate like this can easily be off by a fifth.</p>
+        <p class="xs muted mt8"><b>Burnt in a workout</b> is taken from your watch when it recorded the workout (with its heart rate; 1.79), or from what you typed for it. Without either it is an estimate from how long the workout was, your body weight and how hard you said it felt. An estimate like this can easily be off by a fifth.</p>
         <p class="xs muted mt8"><b>Activities (1.17)</b>: a sport, a walk or a swim is added with its calories from your watch (typed, or read from a photo of it), or worked out from how long it was, how hard you played and how tired you feel, with the energy each one takes from the 2024 Adult Compendium of Physical Activities (metabolic equivalents, METs: 1 MET is about 1 kcal per kg of body weight an hour). <b>Nothing is counted twice:</b> the everyday burn already counts every minute of the day at your usual pace, so a workout or an activity adds only what it burnt beyond that (its calories minus the everyday burn's share of its minutes; calories that leave out resting get that part back first). On a day counted from your watch's whole-day total, an activity done with the watch on is already in it; one done without it adds what it burnt beyond resting.</p>
-        <p class="xs muted mt8"><b>Everyday burn</b> is what a body of your weight, age and sex uses in a day at your activity outside the gym, by ICMR-NIN 2020 (see Daily limits below), also an estimate. You choose in Settings whether it is counted.</p>
+        <p class="xs muted mt8"><b>Everyday burn</b> is what a body of your weight, age and sex uses in a day at your activity outside the gym, by ICMR-NIN 2020 for adults and the National Academies’ equations for 10 to 18 (see Daily limits below), also an estimate: for one person it can be a few hundred kcal off, and your weight over a few weeks is the real check. You choose in Settings whether it is counted.</p>
         <p class="xs muted mt8"><b>Vitamins and minerals</b>: 25 of them for each food, from the same food tables (a food whose table has no number for one isn't counted for it), plus your supplements, against the daily needs that ICMR-NIN 2020 sets for your age and sex, with the safe upper limits.</p>
         <p class="xs muted mt8"><b>Caffeine, the smart target and planned meals (1.20)</b>: caffeine is counted from the US Department of Agriculture's own numbers for its foods, and for other foods from the same drink's US number by name (brewed coffee 40 mg in 100 g, coffee with milk 36, tea 20, cola 10, energy drinks 32, espresso 212), against 400 mg a day for adults (US FDA, EFSA, Health Canada) or 2.5 mg a kg under 18 (Health Canada). The smart target compares what you logged with your weight trend over 3 weeks (7,700 kcal a kg) and only suggests a change, at most 250 kcal at a time. Typed meals, thalis and planned meals use the food list's numbers for each food, like a meal photo.</p>
         <p class="xs muted mt8"><b>Fresh Indian foods (1.19)</b>: tender coconut water and malai, sugarcane juice, juice-stall juices, nimbu pani, fresh lime soda, chaas, lassi and other fresh drinks (sweet, salted or no sugar), street snacks made fresh, and Indian fruits, mango and banana kinds. ICMR-NIN's Indian Food Composition Tables 2017 measured 54 of them on Indian produce; the drinks and snacks are worked out from it (or another table where it has nothing), each with a note saying how. Its vitamin D for plant foods is left out: other tables find none in them.</p>
-        <p class="xs muted mt8"><b>Daily limits (1.18, ICMR-NIN 2020)</b>: calories from your goal and what a day like your last two weeks uses, with safe limits (a cut is never more than 500 kcal and is smaller for anyone under 18), or your own numbers. Your everyday need follows ICMR-NIN's Nutrient Requirements for Indians (2020): for adults, your basal burn from the FAO/WHO/UNU equations for your age and weight, lowered 10% for men and 9% for women as ICMR-NIN does for Indians, times 1.4 mostly sitting, 1.6 lightly active, 1.8 active or 2.3 very active (ICMR-NIN's sedentary, moderate and heavy, which give a 65 kg man its 2,110 / 2,710 / 3,470 kcal); for 10 to 18 years, the FAO/WHO/UNU 2004 method ICMR-NIN keeps for children (basal burn × the activity level for the age, plus the energy that growing stores; 15% less for a sitting day, 15% more for a very active one). Protein 1.6 g for each kg (1.8 when cutting), the amount for someone who trains, never under ICMR-NIN's minimum for your age (0.83 to 0.91 g a kg); fat about 27% of calories (20 to 35%); carbs the rest (45 to 65%); fibre 15 g for each 1,000 kcal (ICMR-NIN: 30 g in 2,000 kcal). Saturated fat under 10% of calories (WHO, ICMR-NIN), salt 5 g (2,000 mg sodium, ICMR-NIN), sugars 90 g in 2,000 kcal for all sugars (the UK and EU reference intake), with ICMR-NIN's 5% of calories for added sugar shown under the bars. Sugar and saturated fat come from the food tables; the Indian Nutrient Databank gives added sugar only, so an Indian recipe's milk or fruit sugar isn't counted.</p>
+        <p class="xs muted mt8"><b>Daily limits (1.18, ICMR-NIN 2020)</b>: calories from your goal and what a day like your last two weeks uses, with safe limits (a cut is about 15%, never more than 500 kcal, and for anyone under 18 at most 250 kcal, and only when their weight is above the healthy range for their age, by the World Health Organization’s growth reference; to gain muscle about 10% more, at most 300 kcal; to gain weight about 15% more, between 300 and 500 kcal), or your own numbers. Your everyday need follows ICMR-NIN's Nutrient Requirements for Indians (2020): for adults, your basal burn from the FAO/WHO/UNU equations for your age and weight, lowered 10% for men and 9% for women as ICMR-NIN does for Indians, times 1.4 mostly sitting, 1.6 lightly active, 1.8 active or 2.3 very active (ICMR-NIN's sedentary, moderate and heavy, which give a 65 kg man its 2,110 / 2,710 / 3,470 kcal); for 10 to 18 years (1.79), the Estimated Energy Requirement equations of the US National Academies (Dietary Reference Intakes for Energy, 2023, made for the US and Canada): from your height, weight, age and sex, one equation for each of the four levels, plus the energy that growing stores. They were fitted to what young people of every body size really used; the method before went by weight alone and took an average, sporty adolescent’s day as its start, which read too high once workouts were added. From 19 to 22 the number moves step by step to the adult one, and the adult equations’ age bands (at 30 and 60) no longer meet in a jump. Protein 1.6 g for each kg (1.8 when cutting), the amount for someone who trains, never under ICMR-NIN's minimum for your age (0.83 to 0.91 g a kg); fat about 27% of calories (20 to 35%); carbs the rest (45 to 65%); fibre 15 g for each 1,000 kcal (ICMR-NIN: 30 g in 2,000 kcal). Saturated fat under 10% of calories (WHO, ICMR-NIN), salt 5 g (2,000 mg sodium, ICMR-NIN), sugars 90 g in 2,000 kcal for all sugars (the UK and EU reference intake), with ICMR-NIN's 5% of calories for added sugar shown under the bars. Sugar and saturated fat come from the food tables; the Indian Nutrient Databank gives added sugar only, so an Indian recipe's milk or fruit sugar isn't counted.</p>
         <p class="xs muted mt8"><b>Checked</b>: every Indian Nutrient Databank recipe's calories now fit its own protein, carbs, fat and fibre (a few, like chicken pulao, didn't); a dozen recipes whose 100 g was far too dry (plain dosa at 381 kcal in 100 g) were scaled to the same dish in the other tables, keeping the calories of one piece; foreign packs were taken out.</p>
         <p class="xs muted mt8"><b>Overview</b>: worked out by the app from what you logged, against your daily limits. A vitamin or mineral counts as low under half of what you need, and only when most of the foods have a number for it (food lists rarely count the iodine in iodised salt). The foods it suggests are everyday ones with the most of what is missing for their size, picked by what you eat.</p>
         <p class="xs muted mt8"><b>Effort</b> is your average heart rate as a share of your maximum (the highest your watch has recorded in a workout, or 208 − 0.7 × your age), in the American College of Sports Medicine's bands: under 57% very light, 57–63% light, 64–76% moderate, 77–95% vigorous, 96% and over near-maximal. Steps a day follow Tudor-Locke and others (2008), whose bands are for adults: under 5,000 mostly sitting, from 5,000 lightly active, 7,500 fairly active, 10,000 active and 12,500 very active.</p>
@@ -477,14 +528,14 @@
     } else sum = `<b>${n0(d.burnt)} kcal</b> from workouts and activities`;
     const none = !d.ws.length && !d.sp.length ? `<p class="xs dim">No workouts or activities ${dl === 'Today' ? 'today' : 'that day'}${d.base != null && !d.watch ? ', so Burnt is just your everyday burn' : ''}.</p>` : '';
     const how = d.watch ? `<p class="xs muted mt8">On a day with your watch's numbers, they are used instead of GymDay's everyday burn${d.cut != null ? ', up to when they were taken' : ''}. Workouts and activities in them add nothing more.</p>`
-      : d.base != null ? `<p class="xs muted mt8">Your <b>everyday burn</b> is what your body uses in a normal day: at rest (from your weight${ep && ep.kg ? `, ${window.__v1651 === false ? g1(ep.kg) + ' kg' : wText(ep.kg)}` : ''}, height, age and sex, by ICMR-NIN 2020) plus moving about at the level you set in About me (<b>${esc(ep ? ep.level : '')}</b>). It already counts every minute of the day, gym time included, so each workout or activity adds only what it burnt beyond that.</p>`
+      : d.base != null ? `<p class="xs muted mt8">Your <b>everyday burn</b> is what your body uses in a normal day: at rest (from your weight${ep && ep.kg ? `, ${window.__v1651 === false ? g1(ep.kg) + ' kg' : wText(ep.kg)}` : ''}, height, age and sex, ${ep && ep.eq === 'y' ? 'by the equations for young people' : 'by ICMR-NIN 2020'}) plus moving about at the level you set in About me (<b>${esc(ep ? ep.level : '')}</b>). It already counts every minute of the day, gym time included, so each workout or activity adds only what it burnt beyond that.${ep && ep.eq !== 'a' ? ` From 10 to 18 the whole day follows the US National Academies’ equations (2023)${ep.eq === 'm' ? '; from 19 to 22 it moves step by step to ICMR-NIN’s numbers for adults' : ''}.` : ''}${d.phone ? ' Health Connect also has calories for this day, but no heart rate from a watch: they are your phone’s estimate from steps alone, so they are not used.' : ''}</p>`
       : `<p class="xs muted mt8">Burnt counts workouts and activities only (Calories burnt counts: Workouts only, in Settings or About me)${ep ? `. Your everyday burn would be about ${n0(ep.every)} kcal` : ''}.</p>`;
     // v1.21.12: add an activity from here too (by its calories, a photo of the watch, or how long and how hard)
     const addBtn = SP ? `<button class="btn primary block mt12" data-act="kcBurntAdd">+ Add an activity</button><div class="xs dim mt4" style="text-align:center">A sport, a walk, a swim… type its calories${wOn() ? ', add a photo of your watch' : ''}, or say how long and how hard</div>` : '';
     A.openSheet(`<h2>Burnt</h2><p class="small muted">${esc(dl)}</p>
       <div class="stats mt8"><div class="stat"><div class="k2">Burnt</div><div class="v">${n0(d.burnt)}</div><div class="k">kcal</div></div></div>
       <div class="sp-sub">What it's made of</div>${top}${wsRows}${spRows}${none}
-      ${/ [+−] /.test(sum) || !/ = /.test(sum) ? `<p class="small mt8 kc-sum">${sum}</p>` : ''}${addBtn}${how}${srcRows('burn', 'ninN', 'fao')}
+      ${/ [+−] /.test(sum) || !/ = /.test(sum) ? `<p class="small mt8 kc-sum">${sum}</p>` : ''}${addBtn}${how}${srcRows('burn', ...(ep && ep.eq !== 'a' ? ['nasem'] : []), 'ninN', 'fao')}
       <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="kcMe">About me</button><button class="btn grow" data-act="closeSheet">Close</button></div>`);
   };
   const redraw = () => { const t = A.top().name; if (t === 'calories' || t === 'days' || t === 'sessionDetail' || t === 'settings' || t === 'setPage' || t === 'micros' || t === 'supps' || t === 'history' || t === 'dayx' || t === 'insights') A.rerender(); };
@@ -1424,7 +1475,7 @@
   let statsId = null;
   ACT.kcStats = el => {
     const s = D.sessions.find(x => x.id === el.dataset.id); if (!s) return; statsId = s.id;
-    const m = s.man || {}, hc = s.hc && !s.hc.none ? s.hc : s.shot ? { kcal: s.shot.kcal, avg: s.shot.avg, min: s.shot.min, max: s.shot.max } : {}, from = s.hc && !s.hc.none ? 'watch: ' : 'screenshots: ', f = (id, label, v, ph, unit) => `<div class="grow">${A.fl({ id, label: label + (ph ? ' · ' + ph : ''), kind: 'num', mode: 'numeric', value: v > 0 ? v : '', suffix: unit })}</div>`;
+    const m = s.man || {}, hc = s.hc && !s.hc.none ? (hcKcal(s) > 0 ? s.hc : Object.assign({}, s.hc, { kcal: 0 })) : s.shot ? { kcal: s.shot.kcal, avg: s.shot.avg, min: s.shot.min, max: s.shot.max } : {}, from = s.hc && !s.hc.none ? 'watch: ' : 'screenshots: ', f = (id, label, v, ph, unit) => `<div class="grow">${A.fl({ id, label: label + (ph ? ' · ' + ph : ''), kind: 'num', mode: 'numeric', value: v > 0 ? v : '', suffix: unit })}</div>`;
     A.openSheet(`<h2>Calories and heart rate</h2><p class="muted small">${wOn() ? 'Type what your watch or the machine showed for this workout.' : 'Type what the machine or your app showed for this workout.'} Leave a box empty if you don't have it.</p>
       <div class="row fl-row mt12">${f('kcMK', 'Calories burnt', m.kcal, hc.kcal ? from + hc.kcal : '', 'kcal')}</div>
       <div class="row fl-row">${f('kcMA', 'Average heart rate', m.avg, hc.avg ? from + hc.avg : '', 'bpm')}</div>
@@ -1696,7 +1747,7 @@
     if (!a && !wOn()) return '';
     if (!a) return `<div class="card" id="acCard"><div class="row"><div class="grow"><div class="k2">Your day, from your watch</div><div class="xs muted">Screenshots of your watch app's summary for the day: steps, calories, heart rate, sleep</div></div></div>
       ${note}<button class="btn block mt8" data-act="acShots">📷 Add screenshots of ${isToday() ? 'today' : 'that day'}</button><button class="btn block ghost mt8" data-act="acType">✎ Type the day's calories instead</button></div>`;
-    return `<div class="card tap" id="acCard" data-act="acView"><div class="row"><div class="grow"><div class="k2">Your day, from your watch</div>${note}</div><span class="xs accent">More ›</span></div>${actPicture(a, d)}</div>`;
+    return `<div class="card tap" id="acCard" data-act="acView"><div class="row"><div class="grow"><div class="k2">${d.phone ? 'Your day, from your phone' : 'Your day, from your watch'}</div>${note}</div><span class="xs accent">More ›</span></div>${actPicture(a, d)}</div>`;
   }
   // ---------------------------------------------------------------- reading a day's screenshots
   let ac = null;              // { t0, pics, busy, err, res, view }
@@ -1720,9 +1771,10 @@
     });
   }
   const longDate = t => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const viewRec = a => (phoneOnly(a) ? Object.assign({}, a, { kt: 0, ka: 0, ph: 1 }) : a);
   function acSheet() {
     const o = ac; if (!o) return;
-    const F = window.Food, n = (o.pics || []).length, key = keyDay(o.t0), rec = o.view ? actOf(o.t0) : o.res ? actRec(o.res.day, n, key) : null;
+    const F = window.Food, n = (o.pics || []).length, key = keyDay(o.t0), rec = o.view ? viewRec(actOf(o.t0)) : o.res ? actRec(o.res.day, n, key) : null;          // 1.79: a phone's own calories are not shown as burnt
     const strip = n && F && F.photoStrip ? F.photoStrip(o.pics, { tall: true, max: 10, what: 'Screenshot', del: o.busy ? '' : 'acPicDel', add: o.busy ? '' : 'acMore', addText: 'Add a screenshot' }) : '';
     let body = '';
     if (o.busy) body = `<div class="kc-ai">${A.aiWait(`Reading ${n === 1 ? 'the screenshot' : `the ${n} screenshots together`}…`, 'Steps, calories, heart rate, sleep and anything else on them. They are sent to the AI service set up for your account, only to be read, and are not kept.')}</div>`;
@@ -1738,10 +1790,10 @@
         + (rec.kt || rec.ka ? `<p class="xs muted mt8">Saved, the Food tab counts ${rec.kt ? "your watch's total" : 'your resting burn plus these active calories'} as Burnt for ${esc(dateText(key).toLowerCase())}${!o.view && o.t0 === dayStart(Date.now()) ? ', up to now: the rest of the day and whatever you do after it count on top (you can change the time later)' : ''}.</p>` : '')
         + (o.view && (rec.kt || rec.ka) ? (window.HealthAuto && window.HealthAuto.mine(rec) ? window.HealthAuto.uptoNote(rec, o.t0) : uptoHtml(rec, o.t0)) : o.view && window.HealthAuto && window.HealthAuto.mine(rec) ? window.HealthAuto.uptoNote(rec, o.t0) : '')
         + (other ? `<div class="kc-wl warn mt8"><b>These say ${esc(dateText(other))}</b><span class="small">You are on ${esc(dateText(key))}. <span class="accent" data-act="acOtherDay" data-d="${esc(other)}">Save them to ${esc(dateText(other).toLowerCase())} instead</span></span></div>` : '')
-        + (o.view ? `<div class="row mt16" style="gap:8px"><button class="btn danger" data-act="acDel">Remove</button><button class="btn grow" data-act="${rec.typed ? 'acType' : 'acNew'}">${rec.typed ? 'Change' : 'New screenshots'}</button><button class="btn primary grow" data-act="closeSheet">Done</button></div>`
+        + (o.view ? `<div class="row mt16" style="gap:8px;flex-wrap:wrap"><button class="btn danger" data-act="acDel">Remove</button><button class="btn grow" style="flex:1 1 auto" data-act="${rec.typed ? 'acType' : 'acNew'}">${rec.typed ? 'Change' : 'New screenshots'}</button><button class="btn primary grow" style="flex:1 1 auto" data-act="closeSheet">Done</button></div>`          /* 1.79: on a narrow phone with the largest text, Done goes to a line of its own (New screenshots was cut) */
           : `<div class="row mt16"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="acSave">Save to ${esc(dateText(key).toLowerCase())}</button></div>`);
     }
-    A.openSheet(`<h2>${o.view ? 'Your day, from your watch' : 'Your day: screenshots'}</h2><div class="xs muted mb8">${esc(dateText(key))}${rec && rec.app ? ' · ' + esc(rec.app) : ''}${rec && rec.typed ? ' · typed by you' : ''}</div>${strip}${body}`, null, () => { if (ac === o) ac = null; });
+    A.openSheet(`<h2>${o.view ? (rec && rec.ph ? 'Your day, from your phone' : 'Your day, from your watch') : 'Your day: screenshots'}</h2><div class="xs muted mb8">${esc(dateText(key))}${rec && rec.app ? ' · ' + esc(rec.app) : ''}${rec && rec.typed ? ' · typed by you' : ''}</div>${strip}${body}`, null, () => { if (ac === o) ac = null; });
     ac = o;
   }
   async function acRead(o) {
@@ -1817,7 +1869,7 @@
   // =====================================================================================================
   ACT.kcMe = () => {
     const m = me(), w = weightU(Date.now()), sex = m.sex || '';
-    A.openSheet(`<h2>About me</h2><p class="muted small">Used to estimate your everyday burn and your daily target (ICMR-NIN 2020, for ages 10 to 100). It stays with your own data.</p>
+    A.openSheet(`<h2>About me</h2><p class="muted small">Used to estimate your everyday burn and your daily target (ICMR-NIN 2020 for adults, the National Academies’ equations for 10 to 18). It stays with your own data.</p>
       <div class="row fl-row mt12 wrap8${S.meta.born ? ' born8' : ''}"><div class="grow">${A.flH('kcH', m.h, { ph: 'e.g. 172' })}</div>
       <div class="grow">${ageField('kcA', { suffix: 'years' })}</div></div>
       <label class="lbl mt12">Body</label><div class="row" style="gap:8px;flex-wrap:wrap"><button class="chip ${sex === 'm' ? 'on' : ''}" data-act="kcSex" data-v="m">Male</button><button class="chip ${sex === 'f' ? 'on' : ''}" data-act="kcSex" data-v="f">Female</button><button class="chip ${!sex ? 'on' : ''}" data-act="kcSex" data-v="">Rather not say</button></div>
@@ -1845,11 +1897,11 @@
     st().kcAct = s.dataset.act2 || '1.2'; st().kcMode = all ? 'all' : 'workouts';
     S.save(true); return true;
   }
-  ACT.kcMeSave = () => { if (!meKeep()) return; A.closeSheet(); toast('Saved'); redraw(); };
+  ACT.kcMeSave = () => { const K = window.Kcal179, b0 = K && K.on() ? K.look() : null; if (!meKeep()) return; A.closeSheet(); toast(b0 ? K.say(b0, 'Saved') : 'Saved'); redraw(); };          // 1.79: and what it did to the target
   ACT.kcMePlan = () => { if (!meKeep()) return; A.closeSheet(); redraw(); if (ACT.kcPlan) setTimeout(() => ACT.kcPlan(), 0); };
   // v1.13: a workout's screenshots are easy to add later: a card on Days for 12 hours after a workout with no calories yet,
   // and a 📷 on such workouts in History
-  const noBurn = s => !!s && !(s.man && s.man.kcal > 0) && !(s.shot && s.shot.kcal > 0) && !(s.hc && !s.hc.none && s.hc.kcal > 0);
+  const noBurn = s => !!s && !(s.man && s.man.kcal > 0) && !(s.shot && s.shot.kcal > 0) && !(hcKcal(s) > 0);
   function shotAskCard() {
     if (!on() || D.active || !wOn()) return '';
     const s = D.sessions.reduce((a, x) => (!a || (x.end || x.start) > (a.end || a.start) ? x : a), null), skip = S.meta.shotSkip || {};
@@ -1898,5 +1950,5 @@
     shot: () => shot, keep: m => { shot = m; }, shotSheet: () => { if (shot) shotSheet(); }, snap,
     rows: () => { const r = $('#kcRows'); if (r && shot) r.innerHTML = shotRows(); const t = $('#kcSum'); if (t && shot) t.textContent = n0(shotSum()); },
     partOf, keyDay, photoK, pickKey, pickFor, aboutMe, topFoods, estKcal, youthOf, tsSlope, dupOff, stepsAdj, watchK, STEP_BASE, known,          // 1.46
-    actBurn, addOf, cutOf, actOf, everydayParts, ACTS, ACT_SUB, actLevel, bmrOf, needOf, readWorkout, shotOf, wkNumbers, fmtMin, restPerMin, everyPerMin, mode, redraw, setDay: t0 => { cur = dayStart(t0); } };
+    actBurn, addOf, cutOf, actOf, everydayParts, ACTS, ACT_SUB, actLevel, bmrOf, needOf, needOld, everydayOld, everydayAt, everySrc, hrSeen, phoneOnly, hcKcal, kc9, readWorkout, shotOf, wkNumbers, fmtMin, restPerMin, everyPerMin, mode, redraw, setDay: t0 => { cur = dayStart(t0); } };
 })();
