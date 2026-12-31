@@ -25,6 +25,7 @@ One person tried GymDay on an iPhone and wrote down four things that got in the 
 - **The watch has it already:** when a run, a ride, a swim or another activity is added by hand and Health Connect or Apple Health has one from that day, GymDay shows it with all its numbers and offers to import it.
 - **Same food, same calories:** a food read from a photo counts with the numbers of the food list, as when it is added by hand; before, a photo used the AI's own estimate for 100 g. Who has such foods in the log is told once, from what to what. Some dry sweets and a few names in the list were put right.
 - **Smaller things:** the microphone stands inside the box being typed in and no longer covers a button. An empty box for weight or reps doesn't look filled in. Changing the oil of a dish and then opening it no longer shows 0 kcal.
+- **On the server:** what many people put right after a meal was read goes along as a hint with the next ones, so that the same mistake is not made for the next person. It comes from those who agreed to share it, added up, without a name, an account or a photo.
 
   For Android's beta test; the iPhone's gets it together with 1.81.
 

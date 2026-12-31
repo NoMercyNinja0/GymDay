@@ -4,7 +4,7 @@
   "description": "Tests for GymDay's Supabase setup and Edge Functions",
   "scripts": {
     "test": "node test_sync.js && node test_clubs.js && node test_posts.js && node test_meals.js && node test_days.js && node test_barcodes.js && node test_feedback.js && node test_workin.js && node test_workin_next.js && node test_better.mjs && node test_reports.js && npm run test:function",
-    "test:function": "node --experimental-strip-types test_fn_barcode.mjs && node --experimental-strip-types test_fn_web.mjs && node --experimental-strip-types test_fn_count.mjs && node --experimental-strip-types test_fn_do.mjs && node --experimental-strip-types test_fn_do_direct.mjs && node --experimental-strip-types test_fn_order.mjs && node --experimental-strip-types test_fn_usual.mjs && node --experimental-strip-types test_push.mjs && node --experimental-strip-types test_tell.mjs"
+    "test:function": "node --experimental-strip-types test_fn_barcode.mjs && node --experimental-strip-types test_fn_web.mjs && node --experimental-strip-types test_fn_count.mjs && node --experimental-strip-types test_fn_do.mjs && node --experimental-strip-types test_fn_do_direct.mjs && node --experimental-strip-types test_fn_order.mjs && node --experimental-strip-types test_fn_usual.mjs && node --experimental-strip-types test_fn_learn.mjs && node --experimental-strip-types test_push.mjs && node --experimental-strip-types test_tell.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16"
