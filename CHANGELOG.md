@@ -11,7 +11,9 @@ How GymDay grew, from the first build on 14 November 2026. What is new in each v
 - **Food:** Which pack is better? puts two packets side by side and says which one is the better choice, by the UK Department of Health's nutrient profile. The whole food list was gone through: 214 packets and dishes had numbers that couldn't be right and were put right or taken out, and 58 restaurant dishes got protein, carbs and fat of their own. If you logged one of them, GymDay offers to put your log right. A packet typed in for one portion instead of 100 g is noticed when it is scanned.
 - **Clubs:** a photo is looked at on the phone before it goes into a club; nothing is sent for that, and only one that very likely shows nudity is held back. What someone reports is out of their sight at once. With the next update of GymDay's server it is out of everyone's but its writer's too when two people report it, until it is looked at.
 
-  For Android; the iPhone code has it too, not released there yet.
+- **1.79.1, for iPhone:** the number pad in a workout works on an iPhone. In Safari's engine a tap on one of its keys took the focus from the box, so the pad closed after one digit; and as it opened, the page could go round in a circle between giving the focus and taking it away, for as long as a minute. A ticked set whose weight was never typed no longer runs out at the right edge; Android gets that one with its next version.
+
+  1.79.0 is for Android, 1.79.1 for iPhone; both are in their beta tests.
 
 ## 1.78 (30 Dec 2026): runs without sets, Fun mode, and a lighter app
 

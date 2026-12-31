@@ -289,7 +289,7 @@
       </div>`;
     document.body.appendChild(pad);
     // the keys never take the focus away from the box being filled in
-    pad.addEventListener('pointerdown', e => { e.preventDefault(); });
+    for (const t of ['pointerdown', 'mousedown']) pad.addEventListener(t, e => { e.preventDefault(); });          // (1.79.1: mousedown too: an iPhone moves the focus there, and the pad closed after one digit)
     pad.addEventListener('click', e => { if (e.target.closest('[data-cam]') && cur) { buzz(4); return cam(); } const c = e.target.closest('[data-v]'); if (c && cur) { buzz(4); put(c.dataset.v); fresh = true; paint(); return; } const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); });
   }
   const rowOf = el => el.closest('.set-row'), saveOf = row => row && row.querySelector('[data-act="setClose"]');          // 1.69: a ticked set that is being changed: the bright key saves it, as the button on its card does (it did nothing before)
@@ -373,7 +373,7 @@
   function lock(el) { el.dataset.pad = '1'; el.setAttribute('inputmode', 'none'); el.readOnly = true; }
   function unlock(el) { if (el.dataset.pad !== '1') return; delete el.dataset.pad; el.readOnly = false; el.setAttribute('inputmode', 'decimal'); }
   const mark0 = root => { const on = padOn(); (root || document).querySelectorAll(PADDED).forEach(on ? lock : unlock); };
-  const hideKb = () => { try { if (S.isAndroid && window.Android && window.Android.hideKeyboard) window.Android.hideKeyboard(); } catch (e) { } };
+  const hideKb = () => { try { if (S.isAndroid && !window.GYMDAY_IOS && window.Android && window.Android.hideKeyboard) window.Android.hideKeyboard(); } catch (e) { } };          // (1.79.1: not on an iPhone: a read-only box opens no keyboard there, and closing it means taking the focus from the box)
   const hideKbSoon = el => { hideKb(); [150, 450].forEach(ms => setTimeout(() => { if (cur === el) hideKb(); }, ms)); };
   ['pointerdown', 'touchstart', 'mousedown'].forEach(t => document.addEventListener(t, e => {
     const el = e.target && e.target.closest && e.target.closest(PADDED); if (!el) return;

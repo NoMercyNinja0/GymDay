@@ -121,7 +121,8 @@
     scanBarcode: function (key) { post('scanBarcode', [String(key || '')]); },
     canReadText: function () { return true; },          // 1.78 (88, 93): the words on a photo, read by the iPhone itself; the answer comes to window.onText(id, json)
     readText: function (id, dataUrl) { post('readText', [String(id || ''), String(dataUrl || '')]); },
-    hideKeyboard: function () { try { var a = document.activeElement; if (a && a.blur) a.blur(); } catch (e) { } },
+    // closing the keyboard is taking the focus from the box. A read-only box (GymDay's own number pad) has no keyboard: it keeps the focus (1.79.1)
+    hideKeyboard: function () { try { var a = document.activeElement; if (a && a.blur && !a.readOnly) a.blur(); } catch (e) { } },
     vibrate: function (ms) { post('vibrate', [+ms || 20]); },
     openUrl: function (url) { post('openUrl', [String(url || '')]); }
   };
