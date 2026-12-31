@@ -174,6 +174,9 @@
   const v178 = f => () => codeNow() >= 116 && !!f(), gymOn = () => !window.Use || window.Use.gym();
   const v179 = f => () => codeNow() >= 117 && !!f();
   const NEWS = [
+    [118, '1.79.1', [          // the iPhone's own step: Android and the website never had the fault
+      ['📱', 'Typing weight and reps', 'The number pad in a workout works on an iPhone now. Before, it closed after one digit, or GymDay stopped for a minute.', '', null, () => codeNow() >= 118 && !!window.GYMDAY_IOS],
+    ]],
     [117, '1.79.0', [
       ['🧮', 'Your calories, re-checked', 'Everyday burn and daily target were worked out again from the sources, for every age. If yours changed, GymDay shows you from what to what, with everything it is made of, and you confirm it. There is a fourth goal: Gain weight.', 'Open Food', go(() => { A.setRoot('calories'); if (window.Kcal179 && window.Kcal179.due()) ACT.kc9Open(); }), v179(() => window.Calories && window.Calories.kc9 && window.Calories.kc9() && foodOn())],
       ['🪄', 'Do it for me, without the asking', 'It does what you ask at once, lists what it did, and one tap undoes it all. It asks only for what can’t be undone or what others would see, and the answer it recommends stands first.', 'Try it', go(() => window.Ask && window.Ask.open(null, 'do')), v179(() => window.__do179 !== false && window.Agent && window.Agent.ON())],

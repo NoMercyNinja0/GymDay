@@ -271,7 +271,7 @@
   document.addEventListener('focusin', e => {
     const el = e.target; if (!el.matches || !el.matches('.set-row input.num, .npick input')) return;
     el.setAttribute('enterkeyhint', 'next');
-    setTimeout(() => { try { el.select(); } catch (err) { } }, 0);
+    setTimeout(() => { if (document.activeElement !== el || (el.readOnly && window.GYMDAY_IOS)) return; try { el.select(); } catch (err) { } }, 0);          // (1.79.1: only while it has the focus: in Safari's engine select() also takes it)
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !e.target.matches || !e.target.matches('.set-row input.num')) return;
