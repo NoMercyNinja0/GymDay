@@ -2,6 +2,32 @@
 
 How GymDay grew, from the first build on 14 November 2026. What is new in each version is also in the app, under **Settings → About GymDay → What's new**.
 
+## 1.81 (1 Jan 2027): cards, or lists
+
+GymDay can show one thing on each screen, with a swipe up for the next, like short videos. Or everything on one page, as before. It asks once, with a small moving picture of both made from the person's own Today, and Settings → Look → Cards or lists changes it for each of the four places.
+
+- **1.81.0, Today:** what matters now stands first: the next workout, the food, or in the morning how ready the body is. What waits for the person has a card of its own, and the last one says that this is all for today.
+- **The workout:** one set fills the screen, with the moving figure, the weight and the reps in large numbers, and Done. Done ticks the set and slides on to the next. A finger along the bar at the top goes through the exercises: only the figure and the name show, and where it lets go, the workout goes on; the first time a hand shows it. To the right are Pause, Finish, Add exercise and every exercise; to the left how to do it, swap it, the seat and pin note and typing the sets.
+- **After a workout:** that it is saved, with its numbers; what was lifted; a record and the badges; how it felt; the muscles; the calories; and how it compares with last time, one by one.
+- **The exercises:** a tap in the Library opens one as high as the screen, moving. A swipe shows the next one of the same list. It can be saved, added to a day, or started from there.
+- On a small phone, or with large text, the rings and figures make room for the words, and a card with more on it than fits scrolls on before the next one comes. The log, the timers, the records and every question are the same in cards and lists.
+
+  For Android's and the iPhone's beta tests.
+
+## 1.80 (31 Dec 2026): what a tester's four notes changed
+
+One person tried GymDay on an iPhone and wrote down four things that got in the way. They are fixed, and so is everything else in the app that had the same kind of fault.
+
+- **1.80.0, finishing:** when every set is ticked, Finish saves the workout at once and opens its page; before, it asked again. The page says Saved and has a way back for 15 minutes. With a set left, or a long break to ask about, it asks as before. Finish on the Lock Screen, in the notification and on the widget opens GymDay on the finished workout; a locked phone asks to be unlocked first.
+- **Taps go where they should:** a tap on the running workout opens it, "Workout saved" opens that workout, "Still training?" opens the workout with Finish, and a gym day's reminder opens Today. The buttons in a reminder (Add, Taken, In an hour) say what they did for ten seconds, with Undo. Going back to a finished exercise opens it at once.
+- **Numbers you can type:** the totals on the page after a workout (the time, and a run's distance, heart rate and calories), the time of one exercise, a day's steps when the phone didn't count them, and the calories of a whole meal: its foods keep their amounts and their numbers move by the same share. Each says what it was and what it is, and can be undone.
+- **From before GymDay:** old best lifts, the farthest run, the fastest 5 km, and about how many workouts, kilos and kilometres. Records, milestones and badges start from there.
+- **The watch has it already:** when a run, a ride, a swim or another activity is added by hand and Health Connect or Apple Health has one from that day, GymDay shows it with all its numbers and offers to import it.
+- **Same food, same calories:** a food read from a photo counts with the numbers of the food list, as when it is added by hand; before, a photo used the AI's own estimate for 100 g. Who has such foods in the log is told once, from what to what. Some dry sweets and a few names in the list were put right.
+- **Smaller things:** the microphone stands inside the box being typed in and no longer covers a button. An empty box for weight or reps doesn't look filled in. Changing the oil of a dish and then opening it no longer shows 0 kcal.
+
+  For Android's beta test; the iPhone's gets it together with 1.81.
+
 ## 1.79 (31 Dec 2026): calories re-checked, and what was hidden made easy to find
 
 - **1.79.0, your numbers:** Every calorie number was worked out again from its sources, for every age. From 10 to 18 the everyday burn now comes from the US National Academies' 2023 equations (height, weight, age and how active the day is); before, it read too high. The years from 19 to 22 lead over to the adult numbers. A day or a workout that Health Connect or Apple Health knows only from a phone's step counter is not taken for a watch's any more. There is a fourth goal, Gain weight. Under 18, losing weight is offered only when the weight is above the healthy range for the age, by the World Health Organization's growth reference. If your target changed, GymDay says so the first time it opens after the update: from what to what, why, and everything it is made of; you change what isn't right and confirm it, or keep the old number. Other things an update moves for you (a strength level, a food whose number was wrong) are said the same way.
@@ -9,7 +35,7 @@ How GymDay grew, from the first build on 14 November 2026. What is new in each v
 - **Do it for me** does what you ask at once, lists what it did step by step, and one tap undoes all of it. It asks first only for what can't be undone or what other people would see, and says which. It can use every part of the app now, except passwords, signing in or out, deleting the account or all data, and what the AI may see. Speaking has no time limit. When the AI asks something with choices, the one it recommends is marked.
 - **Training:** the equipment is in pictures: pick a machine by what it looks like, see what an exercise needs, and leave out what your gym doesn't have, piece by piece. Your one-rep max in each exercise: asked once in the workout, and GymDay says when it is time to try a new one and adds the warm-ups. Strength levels for the squat, bench press and deadlift come from 809,986 competition results (van den Hoek and others, 2024), by sex and age.
 - **Food:** Which pack is better? puts two packets side by side and says which one is the better choice, by the UK Department of Health's nutrient profile. The whole food list was gone through: 214 packets and dishes had numbers that couldn't be right and were put right or taken out, and 58 restaurant dishes got protein, carbs and fat of their own. If you logged one of them, GymDay offers to put your log right. A packet typed in for one portion instead of 100 g is noticed when it is scanned.
-- **Clubs:** a photo is looked at on the phone before it goes into a club; nothing is sent for that, and only one that very likely shows nudity is held back. What someone reports is out of their sight at once. With the next update of GymDay's server it is out of everyone's but its writer's too when two people report it, until it is looked at.
+- **Clubs:** a photo is looked at on the phone before it goes into a club; nothing is sent for that, and only one that very likely shows nudity is held back. What someone reports is out of their sight at once. When two people report it, it is out of everyone's but its writer's too, until it is looked at.
 
 - **1.79.1, for iPhone:** the number pad in a workout works on an iPhone. In Safari's engine a tap on one of its keys took the focus from the box, so the pad closed after one digit; and as it opened, the page could go round in a circle between giving the focus and taking it away, for as long as a minute. A ticked set whose weight was never typed no longer runs out at the right edge; Android gets that one with its next version.
 

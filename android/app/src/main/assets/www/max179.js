@@ -92,7 +92,7 @@
   const box = (cls, t, s, b, more) => `<div class="mx9${cls ? ' ' + cls : ''}"${more || ''}><span class="mx9-i" aria-hidden="true">${ic(cls === 'ok' ? 'check' : cls === 'go' ? 'trending-up' : 'weight', 20, cls === 'ok' ? 2.6 : 2.1)}</span><div class="mx9-c"><div class="mx9-t"><b>${t}</b>${s ? `<span>${s}</span>` : ''}</div>${b ? `<div class="mx9-b">${b}</div>` : ''}</div></div>`;
   const btn = (act, t, id, main) => `<button type="button" class="btn sm${main ? ' primary' : ''}" data-act="${act}" data-id="${esc(id)}">${t}</button>`;
   /** The card inside an open exercise: the question, what was said after it, or the time to try again. */
-  function card(it, i, ex, fin) {
+  function card(it, i, ex, fin, peek) {          // (1.80: peek: only drawn, not on the screen yet)
     if (!D.active || A.inEdit() || !able(ex) || it.skipped) return ''; const id = ex.id, x = xOf(id);
     if (told && told.a !== D.active.id) told = null;          // said in another workout
     if (told && told.id === id) {
@@ -101,7 +101,7 @@
       if (told.k === 'up' && x.orm > 0) return box('ok', `New one-rep max: ${W(x.orm)}`, `It was ${W(told.was)}. It’s saved in Settings → Workouts → One-rep maxes.`, btn('mxOk', 'OK', id), ' role="status"');
     }
     if (fin) return '';
-    if (askOn() && !(x.orm > 0) && !x.ormNo) { seen.add(id); const e = estOf(id); return box('', 'Your one-rep max here?', `The most you can lift once${ex.pair || (S.isPair && S.isPair(ex)) ? ', in each hand' : ''}.${e ? ` Your sets point to about ${W(e)}.` : ''}`, btn('mxNo', 'I don’t know', id) + btn('mxType', 'Type it', id, true)); }
+    if (askOn() && !(x.orm > 0) && !x.ormNo) { if (!peek) seen.add(id); const e = estOf(id); return box('', 'Your one-rep max here?', `The most you can lift once${ex.pair || (S.isPair && S.isPair(ex)) ? ', in each hand' : ''}.${e ? ` Your sets point to about ${W(e)}.` : ''}`, btn('mxNo', 'I don’t know', id) + btn('mxType', 'Type it', id, true)); }
     if (it.sets.some(S.work) || it.sets.some(s => s.kind === 'm')) return '';          // tired from the sets, or already trying
     const d = due(id); return d ? box('go', 'Time to try a new max?', `${whyDue(d)} GymDay suggests ${W(d.to)}.`, btn('mxLater', 'Later', id) + btn('mxTry', 'Try it', id, true)) : '';
   }

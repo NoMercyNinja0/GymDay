@@ -142,6 +142,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     /// A button on the running workout's Lock Screen card (tick, next, pause, resume, finish).
     func liveAction(_ what: String) {
         guard ["tick", "next", "pause", "resume", "finish"].contains(what) else { return }
+        if what == "finish" { run("window.noteFinish?window.noteFinish():window.noteAction&&window.noteAction('finish')"); return }          // 1.80: GymDay opens on the finished workout
         run("window.noteAction&&window.noteAction(\(Self.js(what)))")
     }
 

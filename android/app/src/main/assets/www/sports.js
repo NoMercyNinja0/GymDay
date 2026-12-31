@@ -60,12 +60,12 @@
     if (words.length) rows = rows.slice().sort((a, b) => (b.hay.startsWith(words[0]) - a.hay.startsWith(words[0])) || (b.pop - a.pop));
     if (!rows.length) return `<p class="small muted mt8">Nothing called that. Pick <b>Another sport or activity</b> under Other sports and type its name.</p>
       <div class="list-item tap" data-act="mvPick" data-id="other"><span class="mv-ic">🏅</span><div class="grow"><div class="small" style="font-weight:600">Another sport or activity</div></div><span class="chev">›</span></div>`;
-    return rows.map(x => `<div class="list-item tap" data-act="mvPick" data-id="${x.id}"><span class="mv-ic">${x.ic}</span><div class="grow" style="min-width:0"><div class="small ellipsis" style="font-weight:600">${esc(x.name)}</div><div class="xs muted">about ${n0(perHour(x))} kcal an hour at a moderate effort</div></div><span class="chev">›</span></div>`).join('');
+    return rows.map(x => `<div class="list-item tap" data-act="mvPick" data-id="${x.id}"><span class="mv-ic">${x.ic}</span><div class="grow" style="min-width:0"><div class="small clamp2" style="font-weight:600">${esc(x.name)}</div><div class="xs muted">about ${n0(perHour(x))} kcal an hour at a moderate effort</div></div><span class="chev">›</span></div>`).join('');
   }
   const showSel = () => `<div class="row mt12 act-show"><div class="grow xs muted">Show my activities</div><select class="input" data-bind="actShow" aria-label="Show my activities">${[['cal', 'On the Food tab only'], ['hist', 'Also in Progress'], ['goal', 'Progress + weekly goal']].map(([v, l]) => `<option value="${v}" ${(st().actShow || 'cal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
   function listSheet() {
     const o = mv;
-    A.openSheet(`<h2>Add an activity</h2><p class="xs muted">${esc(dayText(o.day))}. Pick what you did: you can type its calories${wOn() ? ', add a photo of your watch' : ''}, or say how long and how hard.</p>
+    A.openSheet(`<h2>Add an activity</h2><p class="xs muted">${esc(dayText(o.day))}. Pick what you did: you can type its calories${wOn() ? ', add a photo of your watch' : ''}, or say how long and how hard.</p>${window.Import180 ? window.Import180.sport(o, () => { if (mv === o) listSheet(); }) : ''}
       <div class="search mt8"><span class="ic">⌕</span><input class="input" id="mvQ" placeholder="Search: cricket, walk, kabaddi, yoga…" value="${esc(o.q || '')}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
       ${groupsHtml(o.q ? '' : o.g)}<div id="mvList" class="mt8">${listItems(o.q, o.g)}</div>
       ${showSel()}<p class="xs dim mt8">How much energy each one takes is from the 2024 Adult Compendium of Physical Activities${C.youthOf && C.youthOf(Date.now()) ? '; under 19 it is worked out the Youth Compendium’s way, from your own resting burn' : ''}.</p>`, null, () => { if (mv === o) mv = null; });
@@ -149,7 +149,8 @@
   const trackEx = o => { const ex = !o.id && window.Cardio178 && (!window.Use || window.Use.gym()) && o.day === dayStart(Date.now()) && !D.active ? S.getEx(TRACK[o.aid]) : null; return ex ? ex.id : ''; };
   ACT.mvTrack = () => { const id = mv && trackEx(mv); if (!id) return; mv = null; A.closeSheet(); ACT.exStartNow({ dataset: { id } }); };
   function formSheet() {
-    const o = mv, sp = BY().get(o.aid) || BY().get('other');
+    const o = mv, sp = BY().get(o.aid) || BY().get('other'), im = window.Import180 && !num(o.mins) ? window.Import180.sport(o, () => { if (mv === o) formSheet(); }) : '';          // 1.80: the watch has one: asked before anything is typed
+    if (im) { A.openSheet(`<h2>${esc(sp.name)}</h2><div class="xs muted">${esc(dayText(o.day))}</div>${im}`, null, () => { if (mv === o) mv = null; }); mv = o; return; }
     A.openSheet(`<h2>${sp.ic} ${esc(o.aid === 'other' && o.name ? o.name : sp.name)}</h2><div class="xs muted">${esc(dayText(o.day))}</div>${trackEx(o) ? `<button type="button" class="btn block mt12" data-act="mvTrack">${window.N166 ? window.N166.ic('play', 20, 1.6) : '▶'}<span>Not done yet? Track it now</span></button>` : ''}<div id="mvBody">${formHtml(o)}</div>`, null, () => { if (mv === o) mv = null; });
     mv = o;
   }
@@ -163,8 +164,9 @@
 
   ACT.mvAdd = () => {
     const day = C.day ? C.day() : dayStart(Date.now());
-    mv = { step: 'list', q: '', g: 'pop', day };
+    mv = { step: 'list', q: '', g: 'pop', day }; if (window.Import180) window.Import180.reset('mv:');
     listSheet();
+    { const o = mv, B8 = window.Bring178, I8 = window.Import180; if (I8 && B8 && B8.ready()) { const had = I8.forDay('', day).length; B8.look(day).then(() => { if (mv === o && o.step === 'list' && !o.q && I8.forDay('', day).length !== had) listSheet(); }); } }          // (a new one that has only just come)
   };
   ACT.mvGroup = el => { if (!mv) return; mv.g = el.dataset.g; mv.q = ''; const q = $('#mvQ'); if (q) q.value = ''; const l = $('#mvList'); if (l) l.innerHTML = listItems('', mv.g); document.querySelectorAll('.mv-groups .chip').forEach(c => c.classList.toggle('on', c.dataset.g === mv.g)); };
   ACT.mvPick = el => {

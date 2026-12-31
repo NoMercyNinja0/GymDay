@@ -412,6 +412,13 @@
     if (Array.isArray(e.items)) for (const x of e.items) { x.kcal = Math.round(num(x.kcal) * k); for (const m of ['p', 'c', 'f', 'fib']) if (num(x[m]) > 0) x[m] = r1(num(x[m]) * k); for (const m of ['g', 'mg']) if (num(x[m]) > 0) x[m] = Math.round(num(x[m]) * k); }
     if (e.obk) e.obk = e.kcal;
   }
+  // 1.80: only the numbers move, all by one share; the names and the amounts stay as they were logged (own180.js: a whole meal's calories typed in one number)
+  function scaleNums(e, k) {
+    const f = e.fid && !e.b && !e.pc && !(Array.isArray(e.items) && e.items.length) ? foodOfEntry(e) : null, own = f && f.base ? OWNK.map(m => rr2(num(f.base[m]) * k)) : null;
+    const one = o => { if (num(o.kcal)) o.kcal = Math.round(num(o.kcal) * k); for (const m of ['p', 'c', 'f', 'fib']) if (num(o[m])) o[m] = r1(num(o[m]) * k); }, each = o => { for (const m of Object.keys(o)) if (typeof o[m] === 'number') o[m] = rr2(o[m] * k); return o; }, hx = o => { if (Array.isArray(o.hx)) o.hx = o.hx.map(v => (v == null ? v : rr2(num(v) * k))); };
+    one(e); hx(e); if (Array.isArray(e.items)) for (const x of e.items) { one(x); hx(x); if (x.per && typeof x.per === 'object') x.per = each(Object.assign({}, x.per)); } if (e.left && Array.isArray(e.left.parts)) e.left.parts.forEach(one);
+    if (e.b && typeof e.b === 'object') e.b = each(Object.assign({}, e.b)); if (own) { e.ob = {}; OWNK.forEach((m, i) => { e.ob[m] = own[i]; }); } if (own || e.obk) delete e.obk; if (typeof e.ob === 'string') delete e.ob;
+  }
   ACT.kcScale = el => {
     const e = D.food.find(x => x.id === el.dataset.id), k = +el.dataset.v; if (!e || !(k > 0) || e.src === 'left') return;
     const was = JSON.parse(JSON.stringify(e));
@@ -973,6 +980,22 @@
     put('#u2707899', 'cookies');
     put('#u2709786', 'garlic|poondu|lahsun');
     put('#k13-890', 'ginger|inji|adrak');
+    // 1.80: found while the names of photographed foods were held against the list
+    put('#ekheerr', 'kheer|payasam|paal payasam|pal payasam|rice payasam|arisi payasam|chawal ki kheer');          // was kheer kadam, a milk sweet (312 kcal in 100 g)
+    put('#iASC285', 'semiya payasam|semiya kheer|seviyan kheer|vermicelli payasam|sevai payasam');
+    put('#k11-998', 'fried papad|papad fried|fried appalam|appalam fried|deep fried papad|fried pappad');          // was grilled papad
+    put('#a22204003', 'roasted almond|roasted almonds|almond roasted|roasted badam|badam roasted');          // was honey roasted
+    put('#a24705010', 'green chilli|green chillies|green chilies|green chili|hari mirch|pachai milagai|raw green chilli');          // was a raita
+    put('#iASC129', 'veg fried rice|vegetable fried rice|fried rice veg|fried rice vegetable');          // was the one with brown rice
+    put('#a13406011', 'spring roll|spring rolls|veg spring roll|vegetable spring roll');          // was a Filipino meat roll
+    put('#a19803005', 'milkshake|milk shake|strawberry milkshake|vanilla milkshake|chocolate milkshake|strawberry shake|vanilla shake|chocolate shake');          // was the fruit alone
+    put('#iASC507', 'pickle|achar|achaar|oorugai|urugai|mango pickle|aam ka achar|mangai oorugai');          // was small onion pickle
+    put('#iASC509', 'mixed pickle|mixed vegetable pickle|mix pickle|vegetable pickle');
+    put('#iASC005', 'aam panna|aam ka panna|raw mango drink');          // was the fruit
+    put('#g1ab1fa172', 'lemon tea|sulaimani');
+    put('#u2710386', 'latte|cafe latte|coffee latte');          // was a matcha one
+    put('#a11101003', 'green tea');
+    put('#s173757', 'boiled chickpea|boiled chickpeas|chickpea boiled|boiled chana|boiled channa|chana boiled');
   };
   const ALIAS3 = window.Fast.lazy(() => { const o = ALIAS3A(); ALIAS3B(o); return o; }, true);
   // a usual amount for foods whose first measure isn't one: [the measure, how many] or [grams]
@@ -1066,6 +1089,12 @@
     return r0;
   }
   function search(q, cu) {
+    const L = search1(q, cu); if (!L.length || (L[0].src !== 8 && L[0].src !== 7)) return L;
+    const S = [...new Set(sfWords(sfBare(q)))]; if (!S.length) return L;          // 1.80: the list's own food of that name before a packet ("Greek yogurt" was one maker's, "green tea" a pack of dry leaves)
+    const i = L.slice(0, 40).findIndex(x => x.src !== 7 && x.src !== 8 && !isChainRow(x) && sfNames(x).some(G => sfIs(S, G, RAWOK.test(DB.gr[x.gr] || '')))); if (i > 0) { const M = L.slice(), x = M.splice(i, 1)[0]; M.unshift(x); return M; }
+    return L;
+  }
+  function search1(q, cu) {
     if (!DB || !FNV()) return search0(q, cu);
     const ix = fnIndex(), pl = ix ? ix.dishes.get(fnPhrase(q)) : '';
     if (pl) return search0(pl, cu);                                                                   // another name of a dish: the plain name's foods
@@ -1185,6 +1214,44 @@
     const out = { name: best.name, fid: best.id, src: best.src, g: grams, v, sure, match };
     if (nm && nm.tw) out.tw = nm.tw; else if (nm && nm.plain) out.pl = nm.plain;
     return out;
+  }
+  // 1.80: the list's food that IS the one named, or null. A food read from a photo (typed or said, too) then takes the list's numbers for 100 g, as when
+  // it is picked by hand ("Greek yogurt" had two). Stricter than a typed line: the words said are exactly one of the food's names, in any order (its name,
+  // a name beside a "/", one in its brackets), or the whole name has a food of its own in the by-hand tables ("roti", "curd"). How it is cooked counts, and so
+  // does everything beside it: "Pickle" is not small onion pickle, a whey shake not its powder, yogurt with honey not yogurt. o.per: the reader's own numbers
+  // for 100 g: a food far away from them isn't the same one, and of two foods with the name (a light and a milky tea) the nearer one is it
+  const SF_EASY = new Set('plain homemade home style regular average typical simple normal fresh hot cooked prepared recipe usual restaurant takeaway small medium large big edible part nfs'.split(' ')), SF_JOIN = new Set('and with the of from in for made'.split(' '));
+  const sfWords = t => fold(String(t || '')).split(' ').filter(w => w.length > 1 && !/^\d/.test(w) && !SF_JOIN.has(w)).map(fixW).map(lstem);
+  const sfBare = t => (/\bjuice\b/i.test(t) ? String(t).replace(/\b(?:no|without|no added|without added) sugar\b|\bunsweetened\b|\b100 ?%/gi, ' ') : String(t || ''));          // a juice is without sugar unless it says so
+  // a name as groups: each group is one word, or words beside a "/" that mean the same ("Chapati/Roti")
+  const sfGroups = t => sfBare(t).replace(/&/g, ' ').split(/[\s,;:]+/).filter(Boolean).map(w => w.split('/').map(sfWords).filter(l => l.length)).filter(g => g.length).map(g => g.map(l => l.join(' ')));
+  function sfNames(x) {          // [the name as groups, whether its plain words ("plain", "cooked") may go unsaid]
+    if (x.sf80) return x.sf80; const nm = String(x.name), out = [[sfGroups(nm.replace(/\([^)]*\)/g, ' ')), 1]];
+    // the other names in its brackets; what follows a ";" or a ":" there is what it is made of ("(thecha; green chilli, garlic)")
+    for (const b of nm.match(/\(([^)]*)\)/g) || []) for (const seg of b.slice(1, -1).split(/[;:]/)[0].split(',')) { const ws = fold(seg).split(' ').filter(Boolean); if (ws.length && ws.length <= 4 && !/\d/.test(seg) && !ws.some(w => w !== 'with' && DESCW.has(w))) out.push([sfGroups(seg), 0]); }
+    return (x.sf80 = out.filter(g => g[0].length));
+  }
+  const sfSame = (a, b) => a === b || (SYN[a] || []).some(y => lstem(fold(y)) === b) || (SYN[b] || []).some(y => lstem(fold(y)) === a);
+  // S: the words said (stems); a name of a food of the list is it when each says every word of the other. raw: fruit, vegetables and nuts are raw without saying so
+  const sfIs = (S, [G, main], raw) => {
+    const easy = w => SF_EASY.has(w) || (raw && (w === 'raw' || w === 'whole')), S1 = S.filter(w => !easy(w)), G1 = main ? G.filter(g => !g.every(easy)) : G;
+    return (G1.length ? G1 : G).every(g => g.some(a => S.some(s => sfSame(s, a)))) && (S1.length ? S1 : S).every(s => G.some(g => g.some(a => sfSame(s, a))));
+  };
+  function sameFood(name, opts) {
+    if (!DB) return null; const o = opts || {}, per = o.per || {}, k = num(per.kcal), rawOf = x => RAWOK.test(DB.gr[x.gr] || ''), kc = x => num(dbFood(x).base.kcal);
+    const said = [String(name || '').replace(/\([^)]*\)/g, ' ')], own = x => x && x.src !== 7 && x.src !== 8 && !isChainRow(x);
+    for (const b of String(name || '').match(/\(([^)]*)\)/g) || []) { const ws = fold(b).split(' ').filter(Boolean); if (ws.length >= 2 && ws.length <= 4 && !/\d/.test(b) && !ws.some(w => DESCW.has(w))) said.push(b.slice(1, -1)); }
+    const near = (x, r, d) => { const v = kc(x); return !(k > 0) || Math.abs(v - k) <= d || (v > 0 && v <= k * r && k <= v * r); };
+    const far = x => { const b = dbFood(x).base; return !(k > 0) ? 0 : (4 * Math.abs(num(b.p) - num(per.p)) + 4 * Math.abs(num(b.c) - num(per.c)) + 9 * Math.abs(num(b.f) - num(per.f))) / Math.max(20, (k + num(b.kcal)) / 2); };          // how unlike its numbers are, as a share of its calories
+    for (const t of said) {
+      const S = [...new Set(sfWords(sfBare(t)))]; if (!S.length) continue; const is = x => own(x) && sfNames(x).some(G => sfIs(S, G, rawOf(x)));
+      let r = bestRow(t, false, o); const sure = lastSure, nm = lastNm;          // the food the line gets by hand
+      if (r && !(own(r) && near(r, 2, 40) && (is(r) || (sure && nm && nm.plain) || (sure && S.length && (() => { const wk = S.filter(w => !LPLAIN.has(w)).join(' '), ak = wk && (drinkAlias(wk) || (DIET_ALIAS[wk] && DIET_ALIAS[wk]()) || ALIAS3()[wk] || ALIAS2[wk] || ALIAS()[wk]), al = ak && aliasRow(ak); return !!al && al.id === r.id; })())))) r = null;
+      if (r && far(r) <= 0.3) return r;
+      const L = search0(S.join(' '), -1).slice(0, 60).filter(x => is(x) && near(x, 1.45, 25)).sort((a, b) => far(a) - far(b) || (b.pop ? 1 : 0) - (a.pop ? 1 : 0)), n = L[0];
+      if (r) return n && n.id !== r.id && far(n) < far(r) / 2 ? n : r; if (n) return n;
+    }
+    return null;
   }
   // 1.45 (72): a typed line with more than one food: "podi dosa with 100 ml sambar", "3 chapati with 150 g chicken curry", "idli and
   // sambar", "bread with butter". Each food is its own line with its own amount (what came after "with" was dropped and its amount
@@ -1499,7 +1566,7 @@
   function foodOfEntry(e) {
     if (e.b && e.ul) return { fid: e.fid, name: e.name, sub: 'Open Food Facts', base: e.b, units: e.ul.map(x => ({ label: x[0], f: x[1], g: x[2], gram: x[0] === 'g' })), def: 0, kind: 'off', hx: Array.isArray(e.hx) ? e.hx : null };
     const f = e.fid ? foodById(e.fid) : null;
-    return f && e.ob ? ownOn(f, e.ob) : f;          // 1.47: logged with your own numbers for it (a favourite's)
+    return f && e.ob && typeof e.ob === 'object' ? ownOn(f, e.ob) : f;          // 1.47: logged with your own numbers for it (a favourite's). 1.80: ob is also the oil of one dish ('less'): that opened with 0 kcal
   }
 
   // =====================================================================================================
@@ -4290,6 +4357,7 @@
     const b = (act, label, sub) => `<div class="list-item tap" data-act="${act}" data-meal="${meal}"><div class="grow"><div class="small" style="font-weight:600">${label}</div>${sub ? `<div class="xs muted">${sub}</div>` : ''}</div><div class="accent">›</div></div>`;
     A.openSheet(`<h2>${nm}</h2>
       ${mine.some(e => e.src !== 'left') && window.__left178 !== false ? b('lvOpen', mine.some(e => e.src === 'left') ? 'Change the leftovers' : 'Leftovers', 'take a photo of what you left, or type its weight') : ''}
+      ${window.Own180 && mine.some(e => e.src !== 'left') ? b('owMeal', 'Change the calories', `${n0(mine.reduce((a, e) => a + num(e.kcal), 0))} kcal: type what the whole meal had`) : ''}
       ${ys.length ? b('kcMealRepeat', `Repeat ${isToday(t0) ? "yesterday's" : 'the day before’s'} ${nm.toLowerCase()}`, ys.map(e => esc(e.name)).join(', ').slice(0, 120) + ` · ${n0(ys.reduce((a, e) => a + e.kcal, 0))} kcal`) : ''}
       ${window.ClubFood ? window.ClubFood.menuRow(meal, mine.filter(e => e.src !== 'left').length) : ''}
       ${mine.length && !isToday(t0) ? b('kcMealToday', 'Copy this meal to today', `as today's ${nm.toLowerCase()}`) : ''}
@@ -5677,5 +5745,5 @@
     if (f.pic) setTimeout(() => { if (!D.food.some(x => x.pic === f.pic)) S.deletePhoto(f.pic); }, 8000);
   };
   const swipeCopy = id => { const e = D.food.find(x => x.id === id); if (e && e.src !== 'left') daysSheet([e], mealOf(e), 'swipe'); };
-  window.Food = { mayLose, bmiTop, goalOf, goalsNow, dryPart, packOf, scanCode, picked: () => (pk ? pk.food : null), pickPhoto, GOALS, split, usualMeal: usualOf, history, scanPack, codeOk, copyAt: (e, meal, t) => { const o = copyOf(e, dayStartOf(t), meal); o.t = t; delete o.ok; return o; }, drinkKind, mlOf: x => (x ? mlPerG(x, portionsOf(x.ps).map(u => ({ label: u.label, g: u.g }))) : 1), plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
+  window.Food = { mayLose, bmiTop, goalOf, goalsNow, dryPart, packOf, scanCode, picked: () => (pk ? pk.food : null), pickPhoto, GOALS, split, usualMeal: usualOf, history, scanPack, codeOk, copyAt: (e, meal, t) => { const o = copyOf(e, dayStartOf(t), meal); o.t = t; delete o.ok; return o; }, drinkKind, mlOf: x => (x ? mlPerG(x, portionsOf(x.ps).map(u => ({ label: u.label, g: u.g }))) : 1), plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, scaleNums, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, sameFood, oily: x => OILY.test(x.name) && !NOT_OILY.test(x.name), valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
 })();

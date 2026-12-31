@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import UserNotifications
 
 /// GymDay's reminders on iPhone: gym days, "still training?", supplements, the evening protein reminder, the morning brief and
@@ -53,12 +54,20 @@ final class Reminders {
                 WLog.add(o, meal: c.userInfo["meal"] as? String ?? "")
                 GymDayIntents.told()
                 rescheduleAll()          // tonight's protein reminder and the meal reminder count it
+                // 1.80: it only went away, and nobody could tell whether it had worked: now it says what was logged, with Undo, for ten seconds
+                let supp = J.str(o, "k") == "supp", kcal = Int(J.num(o, "kcal").rounded())
+                did((supp ? "Taken: " : "Added: ") + J.str(o, "n"), supp || kcal <= 0 ? "" : "\(kcal) kcal", back: true)
             }
+        case "undo":
+            WLog.undo()
+            GymDayIntents.told()
+            rescheduleAll()
         case "hour":
             if let again = c.mutableCopy() as? UNMutableNotificationContent {
                 again.attachments = []
                 let t = UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)
                 center.add(UNNotificationRequest(identifier: "later." + n.request.identifier, content: again, trigger: t))
+                did("I’ll remind you again at " + Date().addingTimeInterval(3600).formatted(date: .omitted, time: .shortened), c.title, back: false)          // 1.80
             }
         case "photo": return "mealphoto"
         case "start": return "start:" + (c.userInfo["day"] as? String ?? "-")          // 1.73: the afternoon's workout begins
@@ -66,6 +75,28 @@ final class Reminders {
         default: return c.userInfo["to"] as? String ?? Push.place(c.userInfo["go"])          // 1.78 (18): "go": a notification from a club
         }
         return ""
+    }
+
+    /// 1.80: what a reminder's button did, without a sound; it goes by itself after ten seconds (the phone lets GymDay run that long).
+    private func did(_ title: String, _ body: String, back: Bool) {
+        let c = content(title, body, to: "today")
+        c.sound = nil
+        c.interruptionLevel = .passive
+        if back { buttons(c, [("undo", "Undo")]) }
+        center.add(UNNotificationRequest(identifier: "did", content: c, trigger: nil))
+        endDid()
+        didTask = UIApplication.shared.beginBackgroundTask(withName: "GymDay said") { [weak self] in self?.endDid() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            self?.center.removeDeliveredNotifications(withIdentifiers: ["did"])
+            self?.endDid()
+        }
+    }
+
+    private var didTask = UIBackgroundTaskIdentifier.invalid
+    private func endDid() {
+        guard didTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(didTask)
+        didTask = .invalid
     }
 
     /// Everything again (after notifications were allowed, say).
@@ -127,7 +158,7 @@ final class Reminders {
                 let wd = Calendar.current.component(.weekday, from: t) - 1          // 0 = Sunday, as on Android
                 let name = wd < days.count ? days[wd] : ""
                 if name.isEmpty { continue }
-                list.append(at(t, id: "gym.\(i)", content(name + " today", "Time for the gym. Tap to open GymDay.")))
+                list.append(at(t, id: "gym.\(i)", content(name + " today", "Time for the gym. Tap to open GymDay.", to: "today")))
             }
         }
         replace(prefix: "gym.", with: list, max: 8)
@@ -138,7 +169,7 @@ final class Reminders {
         center.removePendingNotificationRequests(withIdentifiers: ["still"])
         let when = Date(timeIntervalSince1970: ms / 1000)
         guard when > Date() else { return }
-        center.add(at(when, id: "still", content("Still training?", "Your workout is still running. Tap to finish it or keep going.")))
+        center.add(at(when, id: "still", content("Still training?", "Your workout is still running. Tap to finish it or keep going.", to: "still")))
     }
 
     // MARK: 1.78 (118): meal photos taken without internet (waitread178.js)

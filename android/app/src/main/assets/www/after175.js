@@ -45,7 +45,7 @@
   const usualMin = a => usualOf(a)[0];
   // what gives it away, in words: "18 sets in 2 min", "20 min of timed sets in 2 min"
   function why(s, ms) { const d = did(s); if (ms == null) ms = S.gymMs(s); const fast = d.n >= 4 && ms / 1000 / d.n < 60; return `${!fast && d.timed >= 2 ? `${Math.round(d.timed)} min of timed sets` : plural(d.n, 'set')} in ${A.fmtDur(ms)}`; }
-  function strip(s) { for (const it of s.items || []) { delete it.ms; delete it.run; for (const x of it.sets || []) { delete x.t; delete x.at; delete x.ms; } } }
+  function strip(s) { for (const it of s.items || []) { if (!it.tm) delete it.ms; delete it.run; for (const x of it.sets || []) { delete x.t; delete x.at; delete x.ms; } } }
   // the watch's numbers were read for other minutes: they go (and what the watch said about how hard it was)
   function moved(s, w0, e0) { if (Math.abs(s.start - w0) < MIN && Math.abs((s.end || s.start) - e0) < MIN) return false; delete s.hc; if (s.feelBy === 'watch') { delete s.feel; delete s.feelBy; } if (window.Cardio178) window.Cardio178.retime(s); return true; }          // (1.78: a run's own time follows)
   // Edit's own boxes (date, start time, gym time) save on every key: on the way from 75 to 60 the time is 6 minutes for a moment. So
@@ -173,9 +173,9 @@
     }; }
   ACT.afOpen = el => {
     const s = D.sessions.find(x => x.id === el.dataset.id); if (!s) return; const aft = looks(s) && !s.after && !s.afterNo, ms = S.gymMs(s), end = s.end || s.start, [u, own] = aft ? usualOf(s) : [0, 0], st = aft && u ? end - u * MIN : s.start;
-    E = { s, aft, d: did(s), mins: aft ? (u || '') : Math.max(1, Math.round(ms / MIN)), usual: aft && u ? (own ? 1 : 2) : 0, date: ymd(st), time: hm(st), end0: end, gap: s.paused || 0, tt: 0, tm: 0, m0: Math.max(1, Math.round(ms / MIN)), st0: s.start };
+    E = { s, aft, d: did(s), mins: aft ? (u || '') : Math.max(1, Math.round(ms / MIN)), usual: aft && u ? (own ? 1 : 2) : 0, date: ymd(st), time: hm(st), end0: end, gap: s.paused || 0, tt: 0, tm: 0, m0: Math.max(1, Math.round(ms / MIN)), st0: s.start, then: el.then };
     const run = window.Cardio178 && window.Cardio178.only(s); A.openSheet(`<h2>${aft ? 'Logged after training?' : run ? 'Time' : 'Gym time'}</h2><p class="small muted">${aft ? `${esc(why(s).replace(/^./, c => c.toUpperCase()))}. Say how long it really was, so your gym time and calories are right.` : esc(s.dayName || 'Workout')}</p><div class="af5-s" id="afSheet">${fields(E)}</div>
-      <div class="row mt12"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="afSave">Save</button></div>`, sh => { const i = sh.querySelector('#afM'), h = sh.querySelector('#afH'); if (i && !i.value && !(h && h.value)) setTimeout(() => { try { i.focus(); } catch (e) { /* fine */ } }, 250); }, () => { E = null; });
+      <div class="row mt12"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="afSave">Save</button></div>`, sh => { const i = sh.querySelector('#afM'), h = sh.querySelector('#afH'); if (i && !i.value && !(h && h.value)) setTimeout(() => { try { i.focus(); } catch (e) { /* fine */ } }, 250); }, () => { const t = E; E = null; if (t && t.then) setTimeout(t.then, 0); });          // (1.80: from the page after the workout: back to it)
   };
   // the same tidying as after Edit: records, the order of the list, the watch read again
   function tidy(id) { const v = VIEWS.sessionEdit; if (v && v.leave) v.leave({ id }); else { D.sessions.sort((a, b) => b.start - a.start); S.save(true); } }
@@ -187,7 +187,7 @@
     s.start = v.start; if (t.aft) delete s.paused; s.end = v.start + v.mins * MIN + (s.paused || 0); moved(s, w0, e0);
     if (t.aft || (lk && !s.after && !looks(s))) { s.after = 1; delete s.afterNo; strip(s); }          // answered, or a time nobody could have ticked it in was put right
     A.closeSheet(); tidy(s.id); A.rerender();
-    undo(`${window.Cardio178 && window.Cardio178.only(s) ? 'Time' : 'Gym time'}: ${A.fmtDur(S.gymMs(s))}`, () => { if (!D.sessions.includes(s)) return; const o = JSON.parse(was); for (const k of Object.keys(s)) if (!(k in o)) delete s[k]; Object.assign(s, o); tidy(s.id); A.rerender(); });
+    undo(`${window.Cardio178 && window.Cardio178.only(s) ? 'Time' : 'Gym time'}: ${A.fmtDur(S.gymMs(s))}`, () => { if (!D.sessions.includes(s)) return; const o = JSON.parse(was); for (const k of Object.keys(s)) if (!(k in o)) delete s[k]; Object.assign(s, o); tidy(s.id); A.rerender(); if (t.then && $('#finHero')) t.then(); });
   };
   ACT.afNot = el => { const s = D.sessions.find(x => x.id === el.dataset.id); if (!s) return; s.afterNo = 1; S.save(true); A.rerender(); undo('Hidden', () => { delete s.afterNo; S.save(true); A.rerender(); }); };
 

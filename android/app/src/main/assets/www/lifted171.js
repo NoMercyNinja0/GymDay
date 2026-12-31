@@ -194,9 +194,9 @@
   }
 
   // ---------------- everything ever lifted ----------------
-  let memo = { k: '' };
+  let memo = { k: '' }; const old8 = () => (window.Own180 ? window.Own180.totals().kg : 0);          // 1.80: what was lifted before GymDay is where it begins
   function all() {
-    const last = D.sessions[0], k = [D.sessions.length, last && last.id, last && last.end, A.unit(), S.data.rev || 0, A.repsOn()].join(':'); if (memo.k === k) return memo.v; let tot = 0; const at = {}, by = {};
+    const b8 = old8(), last = D.sessions[0], k = [D.sessions.length, last && last.id, last && last.end, A.unit(), S.data.rev || 0, A.repsOn(), b8].join(':'); if (memo.k === k) return memo.v; let tot = b8; const at = {}, by = {};
     for (let i = D.sessions.length - 1; i >= 0; i--) { const s = D.sessions[i], kg = kgOf(sum(s).v); by[s.id] = [tot, tot + kg]; for (const p of PATH) if (tot < T[p][0] && tot + kg >= T[p][0]) at[p] = s.start; tot += kg; }
     memo = { k, v: { kg: tot, at, by } }; return memo.v;
   }
@@ -227,13 +227,14 @@
   VIEWS.lifted = {
     html() {
       const { kg, i } = where(PATH), at = all().at, nx = PATH[i], pc = nx ? Math.max(1, Math.min(99, Math.floor(kg / T[nx][0] * 100))) : 100;
-      const t7 = !!window.Lifted177, grid = (L, ok) => `<div class="lf7-g${t7 ? ' lf8-g' : ''}">${L.map(p => `<${t7 ? `button type="button" data-act="lfThing" data-k="${p}"` : 'div'}${ok ? ' class="ok"' : ''}>${pic(p)}<b>${NAME[p]}</b>${ok && at[p] ? `<span>${A.fmtDate(at[p])}</span>` : ''}</${t7 ? 'button' : 'div'}>`).join('')}</div>`;
-      return `<div class="top"><button type="button" class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>Lifted so far</h1><div class="sub">Every set you ever logged</div></div></div>
-        <div class="card lf7-big"><b>${num(own(kg))}</b><span>${plural(D.sessions.length, 'workout')}${i > 0 ? `, more than ${T[PATH[i - 1]][1]}` : ''}</span></div>
+      const t7 = !!window.Lifted177, grid = (L, ok) => `<div class="lf7-g${t7 ? ' lf8-g' : ''}">${L.map(p => `<${t7 ? `button type="button" data-act="lfThing" data-k="${p}"` : 'div'}${ok ? ' class="ok"' : ''}>${pic(p)}<b>${NAME[p]}</b>${ok && at[p] ? `<span>${A.fmtDate(at[p])}</span>` : ok && old8() >= T[p][0] ? '<span>before GymDay</span>' : ''}</${t7 ? 'button' : 'div'}>`).join('')}</div>`;
+      return `<div class="top"><button type="button" class="back" data-act="back" aria-label="Back">‹</button><div class="grow"><h1>Lifted so far</h1><div class="sub">Every set you ever logged${old8() ? ', and before GymDay' : ''}</div></div></div>
+        <div class="card lf7-big"><b>${num(own(kg))}</b><span>${plural(D.sessions.length + (window.Own180 ? window.Own180.totals().n : 0), 'workout')}${i > 0 ? `, more than ${T[PATH[i - 1]][1]}` : ''}</span></div>
         ${nx ? (t7 ? `<button type="button" class="card lf7-nx lf8-nx" data-act="lfThing" data-k="${nx}">${pic(nx)}<span class="grow"><small>Next</small><b>${NAME[nx]}</b><span class="lf7-b"><i style="width:${pc}%"></i></span><span class="lf7-w">${wt(T[nx][0] - kg)} to go</span></span><em>${pc}%</em></button>` : `<div class="card lf7-nx">${pic(nx)}<div class="grow"><small>Next</small><b>${NAME[nx]}</b><span class="lf7-b"><i style="width:${pc}%"></i></span><span class="lf7-w">${wt(T[nx][0] - kg)} to go</span></div><em>${pc}%</em></div>`) : ''}${t7 ? window.Lifted177.shelfRow() : ''}
         ${i > 0 ? `<div class="sec-h"><span>Passed</span><span class="dim">${i} of ${PATH.length}</span></div><div class="card lf7-gc">${grid(PATH.slice(0, i).reverse(), true)}</div>` : ''}
         ${i + 1 < PATH.length ? `<div class="sec-h"><span>Still to come</span></div><div class="card lf7-gc">${grid(PATH.slice(i + 1), false)}</div>` : ''}
         <div class="card"><label class="row lf7-sw"><span class="grow"><b>Compare with real things</b><span>After a workout, on Progress, in clubs and in the evening</span></span><input type="checkbox" data-bind="optReal" ${on() ? 'checked' : ''}></label></div>
+        ${window.Own180 ? window.Own180.link(old8() ? `${wt(old8())} of it from before GymDay` : 'Trained before GymDay? Count it in') : ''}
         <details class="card lf7-src"><summary><span class="grow">Where the weights come from</span>${ic('chevD', 20, 2)}</summary>${PARTS.map(([t, K]) => `<h4>${t}</h4>${K.map(k => `<button type="button" class="lf7-sr" data-act="lfSrc" data-k="${k}">${pic(k)}<span class="grow"><b>${T[k][3](wt(T[k][0]))}</b><span>${esc(T[k][4])}</span></span>${ic('arrow-up-right', 18, 2)}</button>`).join('')}`).join('')}<p>Real ones differ: these are usual weights.</p></details>${t7 ? window.Lifted177.sources() : ''}`;
     }
   };

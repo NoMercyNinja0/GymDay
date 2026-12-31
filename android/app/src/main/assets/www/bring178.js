@@ -114,6 +114,13 @@
     const c = C8(); if (!c || !c.is(ex)) return []; return [...F.values()].filter(x => x.id !== hid && x.s >= a - 10 * MIN && x.s < b && fits(ex, x) && !usedBy(x) && !D.sports.some(y => y.hid === x.id && !y.hc)).sort((p, q) => q.s - p.s).slice(0, 3)
       .map(x => ({ id: x.id, name: nameOf(x), line: [x.km > 0 ? c.kmText(x.km, ex) : '', c.minText(Math.round((x.e - x.s) / MIN)), A.fmtClock(x.s, 12), x.app].filter(Boolean).join(' · ') }));
   }
+  // 1.80 (import180.js): everything that began between two moments, the latest first; is it in GymDay already, in any form; and one brought in because somebody said so
+  const list = (a, b) => [...F.values()].filter(x => x.s >= a && x.s < b).sort((p, q) => q.s - p.s), known = x => usedBy(x) || !!covered(x) || !!twin(x) || !!typed(x);
+  async function take(x) {
+    const o = await entry(x); if (D.sports.some(y => y.id === o.id)) return null; st().hcOut = out().filter(i => i !== x.id && i !== o.id); D.sports.push(o); S.save(true); A.rerender(); const m = `Imported: ${said(o)}`, undo = () => { drop([o.id]); }; if (window.Motion && window.Motion.undoToast) window.Motion.undoToast(m, undo); else toast(m); return o;
+  }
+  // leave to look at the workouts there, without switching on that they come in by themselves
+  let once = null; function allow(cb) { const n = N(); if (!n && !window.__hcSessions) return cb(false); if (ready()) return cb(true); once = cb; if (window.__hcAllow) { window.__hcAllow(); return undefined; } if (n.hcSessionsAsk) n.hcSessionsAsk(); else if (n.hcBringAsk) n.hcBringAsk(); else { once = null; cb(false); } return undefined; }
   // picked for an exercise: the activity it had come in as goes, so it isn't there twice
   // (it stays known by its number on the set, so it doesn't come in again as long as that workout is there)
   function used(id) { const L = D.sports.filter(y => y.hc && y.hid === id); for (const y of L) { D.sports.splice(D.sports.indexOf(y), 1); S.bin.not(`p:${y.id}`); } if (L.length) S.save(true); return L; }
@@ -125,7 +132,7 @@
   // (me().dist: how far has been asked for once; a no to it is a no)
   function askOn() { const n = N(); if (!n) return; if (window.__hcSessions || (perm().exer === true && (perm().dist !== false || me().dist))) { turn(true); return; } me().dist = 1; if (n.hcBringAsk) { wait = 1; n.hcBringAsk(); } else if (n.hcSessionsAsk) { wait = 1; n.hcSessionsAsk(); } }
   let wait = 0; const p0 = window.onHealthExerPerm;
-  window.onHealthExerPerm = ok => { if (!wait) { if (p0) p0(ok); return; } wait = 0; if (ok) turn(true); else { toast(`Not allowed. You can allow workouts for GymDay in ${where()}`); A.rerender(); } };
+  window.onHealthExerPerm = ok => { if (once) { const f = once; once = null; f(ok); return; } if (!wait) { if (p0) p0(ok); return; } wait = 0; if (ok) turn(true); else { toast(`Not allowed. You can allow workouts for GymDay in ${where()}`); A.rerender(); } };
   document.addEventListener('change', e => { const t = e.target; if (!t || !t.dataset || t.dataset.bind !== 'optBring') return; if (t.checked) { if (!on()) { t.checked = false; askOn(); } } else turn(false); });
   const row = o => (can() || (N() && status().install) ? `<div class="row${o && o.wrap ? ' set-wrap' : ''}">${window.SetKit && !(o && o.plain) ? window.SetKit.tile('heart-pulse') : ''}<div class="grow">Bring in my workouts<div class="xs dim">From ${where()}, each time you open GymDay</div></div><input type="checkbox" data-bind="optBring"${on() ? ' checked' : ''} aria-label="Bring in my workouts from ${where()}"></div>` : '');
   // Today, once or twice, for somebody who has not said yet (one suggestion at a time: new166.js decides)
@@ -135,5 +142,5 @@
   // ---------------------------------------------------------------- each time GymDay is opened
   const soon = ms => setTimeout(() => { if (on() && !document.hidden && Date.now() - last > 90000) (window.Fast && window.Fast.quiet ? window.Fast.quiet(() => look(), 3000) : look()); }, ms);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(1200); }); soon(2600);
-  window.Bring178 = { on, settle: s => { const n = on() ? settle(num(s.start) - DAY, s) : 0; if (n) S.save(true); return n; }, can, ready, where, look, near, get: id => F.get(id), full, heart, used, logged, drop, note, unnote, row, card, askOn, turn, said, appOf, T };
+  window.Bring178 = { on, settle: s => { const n = on() ? settle(num(s.start) - DAY, s) : 0; if (n) S.save(true); return n; }, can, ready, where, look, near, list, known, take, allow, fits, usedBy, nameOf, get: id => F.get(id), full, heart, used, logged, drop, note, unnote, row, card, askOn, turn, said, appOf, T };
 })();

@@ -101,6 +101,9 @@
       <button type="button" class="btn primary n-main" data-act="newDay">${ic('plus', 22, 2.2)}<span>Create a day</span></button><div class="n-or">Or begin with one of these</div>${r.join('')}</section>`;
   }
 
+  // 1.71: with a trainer, its words stand on today's workout
+  const nextCard = () => (window.Trainer171 && window.Trainer171.hero(workoutCard)) || workoutCard();
+
   // ---------------- readiness, sleep and the week ----------------
   const RT = { good: 'good', ok: 'live', low: 'warn', rest: 'bad' };
   const part = (id, act, r, num, lab, sub, tone) => `<button type="button" class="n-stat" id="${id}" data-act="${act}"><span class="n-st1">${r}<b class="n-stn${String(num).replace(/<[^>]+>/g, '').length > 6 ? ' n-long' : ''}">${num}</b></span><span class="n-stl">${lab}</span><span class="n-sts${tone ? ' tt-' + tone : ''}">${sub}</span></button>`;
@@ -175,30 +178,34 @@
 
   // ---------------- Today ----------------
   const P0 = () => !!(window.Progress && window.Progress.sleepOf) && st().recovery !== false;
-  VIEWS.days.html = function () {
-    const B = A.homeBits, H = window.Home, CU = window.CloudUI, G = window.Guide, U = window.Use, gym = gymOn();
-    let h = top(B.greeting(), { date: B.todayLong(), search: false });
-    h += CU && CU.noticeCard ? CU.noticeCard() : ''; h += window.Safety && window.Safety.waitCard ? window.Safety.waitCard() : '';          // 1.79: reports that wait, for the person who looks after GymDay
-    h += CU && CU.banner ? CU.banner() : '';
-    const news = G && G.newsBanner ? G.newsBanner() : ''; h += news;
-    const k9 = (window.Kcal179 && window.Kcal179.today()) || (window.Changed179 && window.Changed179.card()) || ''; h += k9;          // 1.79: the target changed with the update: said first, and nothing else is suggested until it is confirmed
-    h += window.ShareDays ? window.ShareDays.card() : '';
-    h += window.WorkIn176 ? window.WorkIn176.card() : '';          // 1.76
-    const wk9 = window.Small179 && !(H && H.home().hide.includes('recap')) ? window.Small179.recap() : ''; h += wk9;          // 1.79 (13): from Sunday evening to the end of Monday the week comes first
-    h += window.Dayline178 ? window.Dayline178.card() : '';          // 1.78 (97): yesterday in one sentence, on the day's first opening
-    h += !k9 && U && U.card ? U.card() : '';
+  // What waits for the person, in its order: the list has it above its cards, Today as cards (cards181.js) one a screen, in the same order.
+  function waits() {
+    const H = window.Home, CU = window.CloudUI, G = window.Guide, U = window.Use, gym = gymOn(), L = [], add = (k, h) => { if (h) L.push({ k, h }); return h || ''; };
+    add('notice', CU && CU.noticeCard ? CU.noticeCard() : ''); add('reports', window.Safety && window.Safety.waitCard ? window.Safety.waitCard() : '');          // 1.79: reports that wait, for the person who looks after GymDay
+    add('signin', CU && CU.banner ? CU.banner() : '');
+    const news = add('news', G && G.newsBanner ? G.newsBanner() : '');
+    const k9 = add('changed', (window.Kcal179 && window.Kcal179.today()) || (window.Changed179 && window.Changed179.card()) || '');          // 1.79: the target changed with the update: said first, and nothing else is suggested until it is confirmed
+    add('shared', window.ShareDays ? window.ShareDays.card() : '');
+    add('workin', window.WorkIn176 ? window.WorkIn176.card() : '');          // 1.76
+    const wk9 = add('week', window.Small179 && !(H && H.home().hide.includes('recap')) ? window.Small179.recap() : '');          // 1.79 (13): from Sunday evening to the end of Monday the week comes first
+    add('dayline', window.Dayline178 ? window.Dayline178.card() : '');          // 1.78 (97): yesterday in one sentence, on the day's first opening
+    add('use', !k9 && U && U.card ? U.card() : '');
     // 1.75: one suggestion at a time: three things to try in the first week, later how it is so far; else a trainer
     // 1.78: before all of them, what is still open of the first questions (setup178.js)
-    const su = k9 || (window.Setup178 && window.Setup178.card()) || (window.Better178 && window.Better178.card()) || '', of = su || !window.Trainer171 ? '' : window.Trainer171.offer(), fw = su || (window.First175 && !/trBegin/.test(of) ? window.First175.card(!!news) : ''), u9 = su || fw || !window.Uses179 ? '' : window.Uses179.card(), qu = su || fw || u9 || !window.FunPlay178 ? '' : window.FunPlay178.questCard(); if (!k9 && !fw && !qu && !u9) h += of;          // 1.79 (1): at each opening one thing this person has never used; it stands under the next workout
+    const su = k9 || (window.Setup178 && window.Setup178.card()) || (window.Better178 && window.Better178.card()) || '', of = su || !window.Trainer171 ? '' : window.Trainer171.offer(), fw = su || (window.First175 && !/trBegin/.test(of) ? window.First175.card(!!news) : ''), u9 = su || fw || !window.Uses179 ? '' : window.Uses179.card(), qu = su || fw || u9 || !window.FunPlay178 ? '' : window.FunPlay178.questCard(); if (!k9 && !fw && !qu && !u9) add('offer', of);          // 1.79 (1): at each opening one thing this person has never used; it stands under the next workout
              // 1.78 (73): in Fun mode the day's quest comes before the trainer's offer
-    if (su && !k9) h += su;
-    if (gym && !D.days.length && !D.active) h += noDays();
-    if (!su) h += fw || qu;
-    const br = !su && !fw && !u9 && !qu && !of && window.Bring178 ? window.Bring178.card() : ''; h += br;          // 1.78: workouts from the phone's health app
-    if (!su && !fw && !u9 && !qu && !of && !br && gym && window.Small179) h += window.Small179.behindRow();          // 1.79 (14): from Thursday on, a muscle that falls behind
+    if (su && !k9) add('setup', su);
+    if (gym && !D.days.length && !D.active) add('nodays', noDays());
+    if (!su) add('first', fw || qu);
+    const br = !su && !fw && !u9 && !qu && !of && window.Bring178 ? window.Bring178.card() : ''; add('bring', br);          // 1.78: workouts from the phone's health app
+    if (!su && !fw && !u9 && !qu && !of && !br && gym && window.Small179) add('behind', window.Small179.behindRow());          // 1.79 (14): from Thursday on, a muscle that falls behind
+    return { list: L, u9, wk9 };
+  }
+  VIEWS.days.html = function () {
+    const B = A.homeBits, H = window.Home, U = window.Use, gym = gymOn(), wt = waits(), u9 = wt.u9, wk9 = wt.wk9;
+    let h = top(B.greeting(), { date: B.todayLong(), search: false }) + wt.list.map(x => x.h).join('');
     const wk = !foodOn() && gym ? weekCard() : '', cards = [];
-    const T7 = window.Trainer171;          // 1.71: with a trainer, its words stand on today's workout
-    if (gym && (D.days.length || D.active)) cards.push({ k: 'next', h: (T7 && T7.hero(workoutCard)) || workoutCard() });
+    if (gym && (D.days.length || D.active)) cards.push({ k: 'next', h: nextCard() });
     cards.push({ k: 'tiles', h: stats(!!wk) }, { k: 'hero', h: foodCard() || wk }, { k: 'sore', h: gym ? soreRow() : '' });
     // the other cards, as they were (each shows only when it has something to say)
     const t = tpl((window.Today ? window.Today.top() : '') + (window.Insights ? window.Insights.homeCards() : ''));
@@ -261,5 +268,5 @@
   const after0 = A.afterRender;
   A.afterRender = name => { boxPaint(name); if (after0) after0(name); if (window.Ask && window.Ask.fab) window.Ask.fab(); };
 
-  window.New166 = { hero, top, tools, libHead, litOf, figs, groupsOf, aboutMin, listOf, workSets, minsOf, link, hm, n0, plural, boxPaint };
+  window.New166 = { waits, nextCard, soreRow, hero, top, tools, libHead, litOf, figs, groupsOf, aboutMin, listOf, workSets, minsOf, link, hm, n0, plural, boxPaint };
 })();

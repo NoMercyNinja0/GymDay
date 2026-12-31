@@ -16,7 +16,7 @@
   ACT.chg9Open = () => {
     const l = items(true); if (!l.length) return;
     A.openSheet(`<h2>What changed for you</h2><p class="small muted">This version put some numbers right. Tap one to look at it and change it.</p>
-      <div class="n-rowsbox mt12">${l.map(x => N.row(x.act, x.i, esc(x.t), esc(x.s))).join('')}</div>${window.srcLine ? window.srcLine(...new Set(l.map(x => ({ lvl: 'lvl', food: 'foods', goalw: 'weight', goal: 'kcal' })[x.k]).filter(Boolean))) : ''}<div class="row mt16"><button type="button" class="btn primary grow" data-act="chg9Ok">OK</button></div>`);
+      <div class="n-rowsbox mt12">${l.map(x => N.row(x.act, x.i, esc(x.t), esc(x.s))).join('')}</div>${window.srcLine ? window.srcLine(...new Set(l.map(x => ({ lvl: 'lvl', food: 'foods', food0: 'foods', list: 'foods', goalw: 'weight', goal: 'kcal' })[x.k]).filter(Boolean))) : ''}<div class="row mt16"><button type="button" class="btn primary grow" data-act="chg9Ok">OK</button></div>`);
   };
   ACT.chg9Ok = () => { M.chg9 = Object.assign({}, seen()); for (const x of items(true)) M.chg9[x.k] = 1; S.saveMeta(); A.closeSheet(); A.rerender(); };
 
@@ -27,7 +27,9 @@
   add('goalw', () => { const P = window.Patterns, g = +S.data.settings.goalKg || 0; return P && P.noLess && g > 0 && P.noLess(g) ? { i: 'scale', t: 'Your goal weight', s: `${A.fmtW(g)} ${A.unit()} → put aside while you are growing`, act: 'openBody' } : null; });
   add('food', () => {
     const F = window.Fixed179, l = F ? F.list() : []; if (!l.length) return null; const n = new Set(l.map(x => x.id)).size, r = l.find(x => x.b);
-    return { i: 'food', t: n === 1 ? 'A food in your log' : `${n} foods in your log`, s: r ? `${r.n}: ${Math.round(r.a.kcal / r.g * 100)} → ${Math.round(r.b.kcal / r.g * 100)} kcal in 100 g${n > 1 ? ', and more' : ''}` : 'Their label was wrong. See which', act: 'fx9Open' };
+    return { i: 'food', t: n === 1 ? 'A food in your log' : `${n} foods in your log`, s: r ? `${r.n}: ${F.FIX[r.id][1][0]} → ${F.FIX[r.id][2][0]} kcal in 100 g${n > 1 ? ', and more' : ''}` : 'Their label was wrong. See which', act: 'fx9Open' };
   });
+  // 1.80: the dry sweets put right after an answer to 1.79's list
+  add('food0', () => { const F = window.Fixed179, l = F && F.N0 && seen().food ? F.list().filter(x => F.N0.has(x.id)) : [], r = l.find(x => x.b); return l.length ? { i: 'food', t: 'A food in your log', s: r ? `${r.n}: ${F.FIX[r.id][1][0]} → ${F.FIX[r.id][2][0]} kcal in 100 g` : 'Its numbers were wrong. See which', act: 'fx9Open' } : null; });
   window.Changed179 = { add, items, card };
 })();

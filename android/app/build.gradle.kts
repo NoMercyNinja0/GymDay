@@ -19,8 +19,8 @@ android {
         applicationId = "app.gymday"
         minSdk = 26
         targetSdk = 36      // 1.30: Google Play needs Android 16 (API 36) for new apps and updates
-        versionCode = 118
-        versionName = "1.79.1"
+        versionCode = 120
+        versionName = "1.81.0"
         // 1.44: the barcode reader's native code only for phone chips (no x86 emulators), which keeps the APK small
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

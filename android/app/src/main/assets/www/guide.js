@@ -173,7 +173,24 @@
   // 1.78.0: each line goes with its own part
   const v178 = f => () => codeNow() >= 116 && !!f(), gymOn = () => !window.Use || window.Use.gym();
   const v179 = f => () => codeNow() >= 117 && !!f();
+  const v180 = f => () => codeNow() >= 119 && !!f();
+  const v181 = f => () => codeNow() >= 120 && !!f();
   const NEWS = [
+    [120, '1.81.0', [
+      ['📱', 'Cards, if you like them', 'One thing on each screen, and a swipe for the next: Today, your workout, the page after it and the exercises. You choose cards or lists, and can change it any time.', 'Choose', go(() => ACT.lkOpen()), v181(() => window.Look181)],
+      ['💪', 'Your workout, one set at a time', 'Large numbers and one Done button; the next set slides in by itself. Slide along the bar at the top for another exercise, swipe sideways for Pause, Finish and Swap.', 'How it works', go(() => helpGo('A workout as cards')), v181(() => window.Cards181 && gymOn())],
+      ['🎬', 'Exercises to swipe through', 'With cards on, an exercise you tap in the Library fills the screen and moves. Swipe for the next one, save it, add it to a day or start it.', 'Open the Library', go(() => { A.setRoot('library'); if (ACT.libView) ACT.libView({ dataset: { v: 'all' } }); }), v181(() => window.Feed181 && gymOn())],
+      ['🏁', 'After a workout, one by one', 'Your numbers, a record, your badges, the muscles and the calories, each on its own screen.', 'How it works', go(() => helpGo('After a workout, one by one')), v181(() => window.After181 && gymOn())],
+    ]],
+    [119, '1.80.0', [
+      ['🏁', 'Finish, and it’s done', 'When every set is ticked, Finish saves the workout at once and its page opens, from the Lock Screen and the notification too. Not finished yet? One tap takes you back.', 'How it works', go(() => helpGo('Finishing')), v180(() => window.After180 && gymOn())],
+      ['✏', 'Change any total', 'After a workout, tap the time, the distance or another number and type the right one. The time of one exercise, a day’s steps and the calories of a whole meal can be typed too.', 'How it works', go(() => helpGo('Changing the numbers after a workout')), v180(() => window.Own180 && window.After180 && gymOn())],
+      ['⌚', 'I see a run in your health data', 'Add a run, a ride or a swim by hand, and GymDay looks whether your watch has it: all its numbers, and one tap to import it.', 'How it works', go(() => helpGo('A run your watch has recorded')), v180(() => window.Import180 && window.Import180.on() && window.Bring178 && window.Bring178.can())],
+      ['🏅', 'Your records from before GymDay', 'Add your old best lifts, your farthest run and your totals. Records, milestones and badges then start from there.', 'Add them', go(() => { A.setRoot('history'); ACT.bfOpen(); }), v180(() => window.Own180 && gymOn())],
+      ['🍲', 'Same food, same calories', 'A food from a photo now counts like the same food added by hand. If something you eat often changes, Today shows it, from what to what.', 'How it works', go(() => helpGo('The same calories by photo and by hand')), v180(() => window.List180 && foodOn())],
+      ['🔔', 'Taps go where you expect', 'A tap on your running workout, “Workout saved” or a reminder opens what it is about. Buttons like Taken or Add say what they did, with Undo.', '', null, v180(() => window.GYMDAY_IOS || (window.Store && window.Store.isAndroid))],
+      ['🎤', 'The microphone, out of the way', 'It stands inside the box you type in now, and no longer covers a button.', '', null, v180(() => window.Speech && window.Speech.can && window.Speech.can())],
+    ]],
     [118, '1.79.1', [          // the iPhone's own step: Android and the website never had the fault
       ['📱', 'Typing weight and reps', 'The number pad in a workout works on an iPhone now. Before, it closed after one digit, or GymDay stopped for a minute.', '', null, () => codeNow() >= 118 && !!window.GYMDAY_IOS],
     ]],

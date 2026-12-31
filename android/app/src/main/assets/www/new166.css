@@ -140,6 +140,7 @@ html.n166[data-look] .card.n-one { display: flex; align-items: center; gap: 12px
 .n-askin { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; min-height: 56px; background: var(--n-card); border: 1px solid var(--n-line); border-radius: 20px; padding: 0 5px 0 4px; }
 .n-askb { flex: 1 1 auto; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; background: transparent; color: var(--n-second); font: inherit; font-size: calc(16px * min(var(--fs), 1.06)); text-align: left; border-radius: 16px; }
 .n-askb span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.n-askin:has(> .n-askm) > .n-askb { gap: 8px; padding: 0 4px 0 10px; }          /* 1.80: beside the microphone its words stand in one line, from 350 px on */
 .n-askm { width: 46px; height: 46px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 15px; background: transparent; color: var(--n-live); }
 .n-plus { width: 56px; min-height: 56px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--n-line); border-radius: 20px; background: var(--n-raised); color: var(--n-text); }
 .n-askb:active, .n-askm:active, .n-plus:active { background: var(--n-sel); }

@@ -564,7 +564,8 @@ public class MainActivity extends Activity {
             if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
             String to = intent.getStringExtra("to");
             if (!"weight".equals(to) && !"food".equals(to) && !"foodtab".equals(to) && !"supps".equals(to) && !"mealphoto".equals(to)
-                    && !"recovery".equals(to) && !"waitread".equals(to) && !(to != null && to.matches("bell|days|workin|(chat|club):[0-9a-f-]{36}"))) return;      // v1.20: the Food widget, reminders; 1.28: the Meal photo tile; 1.61: the Recovery widget; 1.78: a meal photo that was read, notifications from clubs
+                    && !"recovery".equals(to) && !"waitread".equals(to) && !(to != null && to.matches("bell|days|workin|finish|workout|saved|still|today|(chat|club):[0-9a-f-]{36}"))) return;      // v1.20: the Food widget, reminders; 1.28: the Meal photo tile; 1.61: the Recovery widget; 1.78: a meal photo that was read, notifications from clubs
+            if ("finish".equals(to) && !widgetToken(this).equals(intent.getStringExtra("tok"))) return;          // 1.80: only GymDay's own card and widget finish a workout
             goTo = to;
             if (web != null) web.evaluateJavascript("window.onShortcut&&(window.onShortcut(" + JSONObject.quote(to) + "),window.Android.pendingGo())", null);
         } catch (Exception ignored) {

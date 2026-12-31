@@ -46,7 +46,7 @@
   A.afterRender = name => {
     if (after0) after0(name);
     if (!tipsOn() || !TIPS[name] || (!SHOW.includes(name) && window.__tips !== true && window.__calm !== false) || (M().tips || {})[name]) return;
-    const view = $('#view'); if (!view || view.querySelector('.tip')) return;
+    const view = $('#view'); if (!view || view.querySelector('.tip') || view.querySelector('#rlDay, #rlX')) return;          // 1.81: as cards, Today has it in "For you" (cards181.js) and a workout has its hand; it lay across the card here
     const top = view.querySelector('.top, .session-top');          // under the screen's title (a workout: under its bar)
     if (top) top.insertAdjacentHTML('afterend', tipHtml(name)); else view.insertAdjacentHTML('afterbegin', tipHtml(name));
     // 1.36 (22): one tip at a time. In a workout the "Drag ≡ to move an exercise" line waits until this one has its Got it
@@ -54,8 +54,9 @@
   };
   ACT.tipOk = el => {
     const m = M(); m.tips = Object.assign({}, m.tips, { [el.dataset.tip]: 1 }); if (S.saveMeta) S.saveMeta();
-    const card = el.closest('.tip'); if (card) card.remove();
+    const card = el.closest('.tip'), inCard = card && card.closest('#rlDay'); if (card) card.remove(); if (inCard) A.rerender();
   };
+  const tip = name => (tipsOn() && TIPS[name] && SHOW.includes(name) && !(M().tips || {})[name] ? tipHtml(name) : '');
 
   // ---------------------------------------------------------------- the Help page
   // [id, icon, title, [[question, answer], …]]
@@ -395,6 +396,6 @@
   ACT.helpOpen = el => A.go('help', { s: (el && el.dataset && el.dataset.s) || '' });
   ACT.tipsAgain = () => { const m = M(); m.tips = {}; if (S.saveMeta) S.saveMeta(); window.toast('The tips will show again on each screen'); };
 
-  window.Help = { TIPS, get HELP() { return all(); }, tipHtml, shown, later: f => { if (made) f(); else LATE.push(f); } };
+  window.Help = { TIPS, get HELP() { return all(); }, tipHtml, tip, shown, later: f => { if (made) f(); else LATE.push(f); } };
   window.Fast.lazy(all, true);          // written in a quiet moment, so the Help page opens at once
 })();

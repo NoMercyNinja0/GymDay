@@ -167,6 +167,7 @@ public class Nudges extends BroadcastReceiver {
         long at = System.currentTimeMillis() + 3600000;
         if (note > 0) c.getSystemService(NotificationManager.class).cancel(note);
         prefs(c).edit().putString("sLater", new JSONArray(keepLater(c)).put(new JSONObject(one.toString()).put("t", at)).toString()).commit();
+        if (note > 0) Tell.did(c, "I’ll remind you again at " + android.text.format.DateFormat.getTimeFormat(c).format(new java.util.Date(at)), one.optString("title", ""), null);          // 1.80
     }
 
     /** What was put off and is still to come (half an hour of grace), as a list. */

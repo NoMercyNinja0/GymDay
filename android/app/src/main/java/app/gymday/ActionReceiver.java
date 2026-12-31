@@ -41,6 +41,8 @@ public class ActionReceiver extends BroadcastReceiver {
         else WLog.undo(c, now);
         int note = i.getIntExtra("note", 0);
         if (note > 0) c.getSystemService(android.app.NotificationManager.class).cancel(note);          // the button was on a notification: it is done with
+        // 1.80: it only went away, and nobody could tell whether it had worked: now it says what was logged, with Undo, for ten seconds
+        if (note > 0 && add) Tell.logged(c, new org.json.JSONObject(i.getStringExtra("sug")));
         WStyle.refreshAll(c);
         MainActivity m = MainActivity.live();
         if (m != null) m.logs();

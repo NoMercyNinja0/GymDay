@@ -79,13 +79,15 @@ extension WorkoutAttributes.ContentState {
             if has.contains("tick") { ids.append("tick") } else if has.contains("finish") { ids.append("finish") }
             if has.contains("pause") { ids.append("pause") }
         }
-        return ids.map { CardButton(id: $0) }
+        return ids.enumerated().map { CardButton(id: $0.element, main: $0.offset == 0 && $0.element != "pause") }
     }
 }
 
 /// One of the workout's buttons, with its word and its picture (the same words as on Android's widget).
 struct CardButton: Hashable {
     let id: String
+    /// The main button of the two, filled with the blue: the first, unless it is Pause. (1.80: so Finish too, when every set is ticked, as on Android.)
+    let main: Bool
 
     var word: String {
         switch id {
@@ -106,7 +108,4 @@ struct CardButton: Hashable {
         default: return "arrow.up.forward.app"
         }
     }
-
-    /// The main button of the two (filled with the blue).
-    var main: Bool { id == "tick" || id == "resume" }
 }

@@ -7,7 +7,7 @@
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const DAY = 86400000, WEEK = 7 * DAY;
   const sheetOpen = () => !$('#sheet').classList.contains('hidden');
-  const onDay = t => { const d = A.fmtDate(t); return /^(Today|Yesterday)$/.test(d) ? d.toLowerCase() : 'on ' + d; };
+  const onDay = t => { if (t === 1) return 'before GymDay'; const d = A.fmtDate(t); return /^(Today|Yesterday)$/.test(d) ? d.toLowerCase() : 'on ' + d; };
 
   // ============================================================== "Still training?" (a workout left running)
   const STILL_MS = 2 * 3600000;           // ask after 2 hours with no set ticked
@@ -71,9 +71,10 @@
   // ============================================================== your own badges
   const kg = v => v * (D.settings.unit === 'lb' ? 0.45359237 : 1);
   // upTo (1.36): only the workouts finished by then, to find the day a badge was really earned
+  const old8 = () => (window.Own180 ? window.Own180.totals() : { n: 0, kg: 0 });          // 1.80: workouts and weight from before GymDay count in
   function totals(upTo) {
-    const ss = upTo ? D.sessions.filter(s => (s.end || s.start) <= upTo) : D.sessions;
-    const t = { n: ss.length, vol: 0, dayVol: 0, prs: 0, ms: 0, early: 0, weekMax: 0, exN: 0, streak: 0 };
+    const ss = upTo ? D.sessions.filter(s => (s.end || s.start) <= upTo) : D.sessions, b8 = old8();
+    const t = { n: ss.length + b8.n, vol: b8.kg, dayVol: 0, prs: 0, ms: 0, early: 0, weekMax: 0, exN: 0, streak: 0 };
     const weeks = {}, exs = new Set();
     for (const s of ss) {
       let v = 0;
@@ -119,7 +120,8 @@
   // said "Earned today"; now it says the day, and a date already kept that is later than the log's is put right
   // 1.72: all of them in one go through the log, oldest workout first, instead of adding up the log again and again for each badge
   function earnedAll() {
-    const ss = D.sessions.map(s => [s.end || s.start || 0, s]).sort((p, q) => p[0] - q[0]), at = {}, left = new Set(BADGES), t = { n: 0, vol: 0, dayVol: 0, prs: 0, ms: 0, early: 0, weekMax: 0, exN: 0, streak: 0 }, weeks = new Map(), run = new Map(), exs = new Set(), w0 = ss.length ? A.weekStartOf(ss[0][1].start) : 0;
+    const ss = D.sessions.map(s => [s.end || s.start || 0, s]).sort((p, q) => p[0] - q[0]), at = {}, left = new Set(BADGES), b8 = old8(), t = { n: b8.n, vol: b8.kg, dayVol: 0, prs: 0, ms: 0, early: 0, weekMax: 0, exN: 0, streak: 0 }, weeks = new Map(), run = new Map(), exs = new Set(), w0 = ss.length ? A.weekStartOf(ss[0][1].start) : 0;
+    if (b8.n || b8.kg) for (const b of left) { const [x, need] = b[4](t); if (x >= need) { at[b[0]] = 1; left.delete(b); } }          // 1.80: earned before GymDay: no day (1)
     for (let i = 0; i < ss.length; i++) {
       const [end, s] = ss[i]; let v = 0; t.n++;
       for (const it of s.items) { if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex) continue; const done = (it.sets || []).filter(x => x.done); if (!done.length) continue; exs.add(ex.id); if (ex.track !== 'time') done.forEach(x => { v += S.volOf(ex, x, s.start); }); }

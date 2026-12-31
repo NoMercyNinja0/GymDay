@@ -47,6 +47,7 @@ struct WorkoutLiveActivity: Widget {
             } minimal: {
                 Image(systemName: "dumbbell.fill").foregroundStyle(g.accent)
             }
+            .widgetURL(Go.to(context.state.ended ? "saved" : "workout"))          // 1.80
             .keylineTint(g.accent)
         }
     }
@@ -87,6 +88,7 @@ struct LockCard: View {
             }
         }
         .padding(16)
+        .widgetURL(Go.to(s.ended ? "saved" : "workout"))          // 1.80: a tap leads to the workout, not to whatever page was open last
         .background { g.glass(s.ended ? "rec" : "live") }
         .environment(\.colorScheme, WTheme.scheme(phone))
         .activityBackgroundTint(g.dark ? hue(0x0D182B) : hue(0xF2F6FF))

@@ -858,8 +858,13 @@ struct WorkoutButtons: View {
     var body: some View {
         HStack(spacing: 8) {
             ForEach(Array(s.two.prefix(most)), id: \.self) { b in
-                Button(intent: WorkoutButtonIntent(action: b.id)) { GlowPill(g: g, word: b.word, symbol: b.symbol, main: b.main, height: height, wide: true) }
-                    .buttonStyle(.plain)
+                if b.id == "finish" {          // 1.80: opens GymDay
+                    Button(intent: FinishWorkoutIntent()) { GlowPill(g: g, word: b.word, symbol: b.symbol, main: b.main, height: height, wide: true) }
+                        .buttonStyle(.plain)
+                } else {
+                    Button(intent: WorkoutButtonIntent(action: b.id)) { GlowPill(g: g, word: b.word, symbol: b.symbol, main: b.main, height: height, wide: true) }
+                        .buttonStyle(.plain)
+                }
             }
         }
     }
@@ -953,7 +958,7 @@ struct LockView: View {
             }
         }
         .containerBackground(.clear, for: .widget)
-        .widgetURL(f.kind == .gym ? Go.start(f.day) : Go.to("home"))
+        .widgetURL(f.kind == .gym ? Go.start(f.day) : Go.to(f.kind == .live ? "workout" : "home"))          // (1.80: during a workout, the workout)
     }
 }
 

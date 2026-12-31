@@ -71,7 +71,7 @@ html.n166 .nset .stb:active { background: color-mix(in srgb, var(--n-sel) 70%, v
 .ns-box { position: relative; display: block; min-width: 0; }
 html.n166 .nset .ns-box .input.num { font-family: inherit; width: 100%; height: 52px; min-height: 52px; padding: 0 4px; border: 0; border-radius: 16px; background: transparent; box-shadow: none; color: var(--n-text); text-align: center; font-size: calc(26px * var(--fsl)); font-weight: 700; letter-spacing: -.3px; }
 html.n166 .nset .ns-box .input.num:focus { box-shadow: 0 0 0 2px var(--n-live); background: var(--n-card); }
-html.n166 .nset .ns-box .input.num::placeholder { color: var(--n-muted); opacity: 1; font-weight: 600; }
+html.n166 .nset .ns-box .input.num::placeholder { color: var(--n-muted); opacity: .6; font-weight: 300; }
 .ns-u { position: absolute; right: 6px; top: 50%; transform: translateY(-46%); font-size: calc(13px * var(--fs)); font-weight: 500; color: var(--n-muted); pointer-events: none; }
 .ns-go { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 4px; }
 html.n166 .nset .ns-done, html.n166 .nset .ns-save { flex: 1 1 auto; width: auto; height: auto; min-height: 56px; border-radius: 18px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; font-size: calc(17px * var(--fs)); font-weight: 600; }

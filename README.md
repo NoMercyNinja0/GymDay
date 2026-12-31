@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b>Status:</b> version 1.79.0 for Android, in a closed test on Google Play. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
+  <b>Status:</b> version 1.81.0, in the beta tests on Google Play and TestFlight. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
 </p>
 
 <p align="center">
@@ -41,6 +41,7 @@
 **Workouts**
 - 526 exercises, each with a moving 3D body you can turn all the way round, and the muscles it works.
 - One tap logs a set. The next one starts from what you did last time.
+- One set on each screen with large numbers and a swipe for the next, or the whole workout as a list: you choose, and the same goes for Today, the page after a workout and the exercises.
 - Runs, rides and swims without sets: time, distance and heart rate, tracked with a clock, typed, or brought in from Apple Health or Health Connect by themselves.
 - The workout on the lock screen, with buttons to tick a set or pause.
 - Your one-rep max for each lift, and a nudge with the warm-ups when it is time to try a new one.

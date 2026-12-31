@@ -523,10 +523,11 @@
       sum = `${n0(d.cut != null ? d.wv : (d.watch === 'total' && d.wk === 1 ? d.act.kt : d.wv))}${d.tail ? ` + ${n0(d.tail)}` : ''}${wsAdd ? ` + ${n0(wsAdd)}` : ''}${spAdd ? ` + ${n0(spAdd)}` : ''} = <b>${n0(d.burnt)} kcal</b>`;
     } else if (d.base != null) {
       top = line('Everyday burn', `${ep ? `your body at rest ${n0(ep.rest)} + a normal day's moving about${ep.young ? ' and growing' : ''} ${n0(ep.life)} (${esc(ep.level.toLowerCase())})` : 'from About me'}`, n0(d.base), '', '')
-        + (d.steps && d.steps.adj ? line('Steps', `${n0(d.steps.steps)} steps${d.steps.mine ? `, about ${n0(d.steps.mine)} of them in what is logged below` : ''}: ${d.steps.adj > 0 ? 'more' : 'fewer'} than the ${n0(d.steps.base)} of a usual day for you`, `${d.steps.adj > 0 ? '+' : '−'} ${n0(Math.abs(d.steps.adj))}`) : '');
+        + (window.Own180 && !(d.steps && d.steps.adj) ? line('Steps', d.act && d.act.steps > 0 ? `${n0(d.act.steps)}${d.act.ts ? ', typed by you' : ''}: like a usual day for you` : 'none counted. Tap to type them', '+ 0', 'owSteps', String(t0)) : '')
+        + (d.steps && d.steps.adj ? line('Steps', `${n0(d.steps.steps)} steps${d.act && d.act.ts ? ' (typed by you)' : ''}${d.steps.mine ? `, about ${n0(d.steps.mine)} of them in what is logged below` : ''}: ${d.steps.adj > 0 ? 'more' : 'fewer'} than the ${n0(d.steps.base)} of a usual day for you`, `${d.steps.adj > 0 ? '+' : '−'} ${n0(Math.abs(d.steps.adj))}`, window.Own180 ? 'owSteps' : '', String(t0)) : '');
       sum = `${n0(d.base)}${d.steps && d.steps.adj ? ` ${d.steps.adj > 0 ? '+' : '−'} ${n0(Math.abs(d.steps.adj))}` : ''}${wsAdd ? ` + ${n0(wsAdd)}` : ''}${spAdd ? ` + ${n0(spAdd)}` : ''} = <b>${n0(d.burnt)} kcal</b>`;
     } else sum = `<b>${n0(d.burnt)} kcal</b> from workouts and activities`;
-    const none = !d.ws.length && !d.sp.length ? `<p class="xs dim">No workouts or activities ${dl === 'Today' ? 'today' : 'that day'}${d.base != null && !d.watch ? ', so Burnt is just your everyday burn' : ''}.</p>` : '';
+    const none = !d.ws.length && !d.sp.length ? `<p class="xs dim">No workouts or activities ${dl === 'Today' ? 'today' : 'that day'}${d.base != null && !d.watch ? (d.steps && d.steps.adj ? ', so Burnt is your everyday burn and your steps' : ', so Burnt is just your everyday burn') : ''}.</p>` : '';
     const how = d.watch ? `<p class="xs muted mt8">On a day with your watch's numbers, they are used instead of GymDay's everyday burn${d.cut != null ? ', up to when they were taken' : ''}. Workouts and activities in them add nothing more.</p>`
       : d.base != null ? `<p class="xs muted mt8">Your <b>everyday burn</b> is what your body uses in a normal day: at rest (from your weight${ep && ep.kg ? `, ${window.__v1651 === false ? g1(ep.kg) + ' kg' : wText(ep.kg)}` : ''}, height, age and sex, ${ep && ep.eq === 'y' ? 'by the equations for young people' : 'by ICMR-NIN 2020'}) plus moving about at the level you set in About me (<b>${esc(ep ? ep.level : '')}</b>). It already counts every minute of the day, gym time included, so each workout or activity adds only what it burnt beyond that.${ep && ep.eq !== 'a' ? ` From 10 to 18 the whole day follows the US National Academies’ equations (2023)${ep.eq === 'm' ? '; from 19 to 22 it moves step by step to ICMR-NIN’s numbers for adults' : ''}.` : ''}${d.phone ? ' Health Connect also has calories for this day, but no heart rate from a watch: they are your phone’s estimate from steps alone, so they are not used.' : ''}</p>`
       : `<p class="xs muted mt8">Burnt counts workouts and activities only (Calories burnt counts: Workouts only, in Settings or About me)${ep ? `. Your everyday burn would be about ${n0(ep.every)} kcal` : ''}.</p>`;
@@ -1743,7 +1744,7 @@
       <div class="kc-words">${dayWords(a, d).map(t => `<p>${esc(t)}</p>`).join('')}</div>`;
   }
   function actCard(d) {
-    const a = d.act, HA = window.HealthAuto, note = HA && HA.dayNote ? HA.dayNote(a, d.t0) : '';       // 1.24: automatic from the watch
+    const a = window.Own180 && window.Own180.stepsOnly(d.act) ? null : d.act, HA = window.HealthAuto, note = HA && HA.dayNote ? HA.dayNote(a, d.t0) : '';       // 1.24: automatic from the watch (1.80: steps that were typed have their own row)
     if (!a && !wOn()) return '';
     if (!a) return `<div class="card" id="acCard"><div class="row"><div class="grow"><div class="k2">Your day, from your watch</div><div class="xs muted">Screenshots of your watch app's summary for the day: steps, calories, heart rate, sleep</div></div></div>
       ${note}<button class="btn block mt8" data-act="acShots">📷 Add screenshots of ${isToday() ? 'today' : 'that day'}</button><button class="btn block ghost mt8" data-act="acType">✎ Type the day's calories instead</button></div>`;
@@ -1942,7 +1943,7 @@
     }
   });
 
-  window.Calories = { stampFor, rollDay, linesSheet, FOODS, burnOf, shotBtn, dayOf, dayLabel, everyday, rest, weightKg, weightU, wText, addFood, homeCard, burnCard, on, ageNow, prevDay, bornAge, bornKeep, bornBoxes, bornIn, ageField, ageRead, ageTake,
+  window.Calories = { stepBase: () => STEP_BASE[actLevel()], stampFor, rollDay, linesSheet, FOODS, burnOf, shotBtn, dayOf, dayLabel, everyday, rest, weightKg, weightU, wText, addFood, homeCard, burnCard, on, ageNow, prevDay, bornAge, bornKeep, bornBoxes, bornIn, ageField, ageRead, ageTake,
     whenAt: t => { if (!whenOn() || !(t > 0) || t > Date.now() || dayStart(t) !== cur) return false; const d = new Date(t); d.setSeconds(0, 1); when = { k: 'at', t: d.getTime(), set: Date.now(), day: cur }; return true; },          // 1.77: the time a photo was taken, as if it had been chosen
     day: () => cur, toToday: () => { cur = foodToday(); }, setDay: t => { const d = dayStart(t); if (isFinite(d) && d <= foodToday()) cur = d; },          // 1.65: Do it for me logs food on a day it was told
     stampFor, foodToday, lateStamp, whenT, whenRow, whenNow, whenOn, whenReset: () => { when = null; }, whenHook: f => { whenHook = f || null; }, lateNight: t0 => lateNight() && t0 === foodToday(),
