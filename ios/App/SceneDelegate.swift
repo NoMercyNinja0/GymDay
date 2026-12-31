@@ -82,7 +82,7 @@ final class Router {
 
     func go(_ to: String) {
         if to.hasPrefix("start:") { start(String(to.dropFirst(6))); return }
-        guard ["weight", "food", "foodtab", "supps", "mealphoto", "recovery", "waitread"].contains(to) || (!to.isEmpty && Push.place(to) == to) else { return }      // 1.61: recovery (the Recovery widget); 1.78: a meal photo that was read
+        guard ["weight", "food", "foodtab", "supps", "mealphoto", "recovery", "waitread", "workout", "saved", "still", "today"].contains(to) || (!to.isEmpty && Push.place(to) == to) else { return }      // 1.61: recovery (the Recovery widget); 1.78: a meal photo that was read
         host?.handOver("go", to, fn: "onShortcut")
     }
 

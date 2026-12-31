@@ -549,10 +549,38 @@
   // ---------------- a 🎤 for every text box ----------------
   const okBox = el => !!el && el.matches && el.matches('textarea, input[type="text"], input[type="search"], input:not([type])') && !el.readOnly && !el.disabled && !el.dataset.novoice && !/^(numeric|decimal|tel|email|url|none)$/.test(el.getAttribute('inputmode') || '') && !/(password|email|username|one-time-code|tel)/.test(el.getAttribute('autocomplete') || '') && !el.closest('#vxPanel') && !(window.__v165 !== false && el.closest('.ask-box'));          // 1.65: Ask's box has its own mic, and the floating one covered its send button
   let dockFor = null, dockT = 0;
+  // 1.80: where it stands: in the end of the box being typed in, where its words go. In the corner it lay on something to tap in 69 of 72 places (the end of "Add", the + of the last
+  // food found, Clubs). A box too narrow for it: in the corner, or the first free place above it, or on the left. A box with a microphone of its own needs no second one.
+  // Looked at again when the keyboard comes, after scrolling, when what is typed changes the page, and every 0.7 s (the bars at the bottom come and go by themselves)
+  const TAP9 = 'button, a[href], input, select, textarea, summary, label, [data-act], [data-bind], [role="button"], [role="switch"], [role="tab"]', IN9 = 44; let putT = 0, eyeT = 0;
+  const ownMic = el => !!el.id && [...document.querySelectorAll('[data-act="voiceInto"]')].some(b => b.dataset.into === el.id && b.getClientRects().length);
+  // what is to be tapped under a circle of this size there (a whole page or a sheet with an action of its own is not)
+  const under9 = (x, y, z, own) => { for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [.7, .7], [-.7, .7], [.7, -.7], [-.7, -.7]]) { const e = document.elementFromPoint(x + z / 2 + i * (z / 2 + 3), y + z / 2 + j * (z / 2 + 3)), c = e && e.closest(TAP9); if (c && c !== own && c.id !== 'vxDock' && !(c.tagName === 'LABEL' && own && c.contains(own)) && c.getBoundingClientRect().height < innerHeight * .6) return c; } return null; };
+  const noRoom = () => { document.querySelectorAll('.vx-room').forEach(x => { x.classList.remove('vx-room'); x.style.removeProperty('--vx-room'); }); };
+  function eye() { const d = document.getElementById('vxDock'), el = dockFor; if (!d || !el || d.classList.contains('hidden')) { clearInterval(eyeT); eyeT = 0; return; } if (!document.hidden && !d.classList.contains('vx-mv')) putDock(); }
+  function putDock() {
+    const d = document.getElementById('vxDock'), el = dockFor; if (window.__dock180 === false || !d || d.classList.contains('hidden') || !el || !el.isConnected) return; if (!eyeT) eyeT = setInterval(eye, 700);
+    const H = innerHeight, W = innerWidth, r = el.getBoundingClientRect(), set = (cls, css) => { d.classList.remove('vx-mv'); if (d.classList.contains('vx-in') !== !!cls) d.classList.toggle('vx-in', !!cls); if (d.dataset.at !== css) { d.dataset.at = css; d.style.cssText = css; } }; d.style.pointerEvents = 'none';
+    try {
+      if (r.bottom < 24 || r.top > H - 24) { d.classList.add('vx-mv'); return; }          // the box has been scrolled away
+      if (r.width >= 180) {          // in the box: at its end, before a ✕ of its own
+        const y = r.height > 72 ? Math.min(r.bottom, H) - IN9 - 2 : r.top + (r.height - IN9) / 2; if (y < 0 || y + IN9 > H) { d.classList.add('vx-mv'); return; } let x = r.right - IN9 - 2, c = under9(x + 5, y + 5, IN9 - 10, el);
+        if (c) { const q = c.getBoundingClientRect(); if (q.left > r.left + 140 && q.right <= r.right + 2 && q.height <= r.height + 2) { x = q.left - IN9 - 6; c = under9(x + 5, y + 5, IN9 - 10, el); } }
+        if (!c) { const room = Math.round(r.right - x + 2) + 'px'; if (el.style.getPropertyValue('--vx-room') !== room) el.style.setProperty('--vx-room', room); el.classList.add('vx-room'); set(1, `right:auto;bottom:auto;left:${Math.round(x)}px;top:${Math.round(y)}px;`); return; }
+      }
+      noRoom(); const Z = 52, m = 12, sab = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sab')) || 0, y0 = H - m - sab - Z;
+      const up = x => { let y = y0; for (let i = 0; i < 16 && y >= 8; i++) { const c = under9(x, y, Z, null); if (!c) return y; y = Math.min(y - 4, c.getBoundingClientRect().top - Z - 6); } return null; };
+      let x = W - m - Z, y = up(x); if (y == null) { x = m; y = up(x); } if (y == null) { x = W - m - Z; y = y0; }
+      set(0, y === y0 && x > W / 2 ? '' : `${x > W / 2 ? '' : `right:auto;left:${Math.round(x)}px;`}bottom:${Math.round(H - y - Z)}px;`);
+    } finally { d.style.pointerEvents = ''; }
+  }
+  const soonPut = ms => { clearTimeout(putT); putT = setTimeout(putDock, ms); };
+  window.addEventListener('resize', () => { if (dockFor) soonPut(90); }); document.addEventListener('input', e => { if (dockFor && e.target === dockFor) { setTimeout(putDock, 40); soonPut(420); } }); document.addEventListener('click', () => { if (dockFor) soonPut(260); });
+  document.addEventListener('scroll', e => { const d = dockFor && document.getElementById('vxDock'); if (!d || (e.target && e.target === dockFor)) return; if (d.classList.contains('vx-in')) d.classList.add('vx-mv'); soonPut(140); }, { capture: true, passive: true });          // (it goes out while the page slides under it)
   const dock = () => { let d = document.getElementById('vxDock'); if (!d) { d = document.createElement('button'); d.id = 'vxDock'; d.className = 'vx-dock hidden'; d.type = 'button'; d.setAttribute('aria-label', 'Speak instead of typing'); d.innerHTML = ICON('vx-ico');
     d.addEventListener('pointerdown', e => { e.preventDefault(); }); d.addEventListener('click', e => { e.preventDefault(); const el = dockFor; if (el) listen(el); }); document.body.appendChild(d); } return d; };
-  document.addEventListener('focusin', e => { if (!can()) return; clearTimeout(dockT); if (okBox(e.target)) { dockFor = e.target; dock().classList.remove('hidden'); } else if (!(e.target && e.target.id === 'vxDock')) { dockFor = null; const d = document.getElementById('vxDock'); if (d) d.classList.add('hidden'); } });
-  document.addEventListener('focusout', () => { clearTimeout(dockT); dockT = setTimeout(() => { const a = document.activeElement; if (okBox(a) || (a && a.id === 'vxDock')) return; const d = document.getElementById('vxDock'); if (d) d.classList.add('hidden'); if (!P) dockFor = null; }, 250); });
+  document.addEventListener('focusin', e => { if (!can()) return; clearTimeout(dockT); if (okBox(e.target)) { if (dockFor !== e.target) noRoom(); dockFor = e.target; const own = window.__dock180 !== false && ownMic(e.target); dock().classList.toggle('hidden', own); if (!own) { putDock(); soonPut(380); } } else if (!(e.target && e.target.id === 'vxDock')) { dockFor = null; noRoom(); const d = document.getElementById('vxDock'); if (d) d.classList.add('hidden'); } });
+  document.addEventListener('focusout', () => { clearTimeout(dockT); dockT = setTimeout(() => { const a = document.activeElement; if (okBox(a) || (a && a.id === 'vxDock')) return; const d = document.getElementById('vxDock'); if (d) d.classList.add('hidden'); noRoom(); if (!P) dockFor = null; }, 250); });
   const stopAnswer = () => { if (P && P.mode === 'answer') { engineStop(false); close(); } };          // 1.65
   /** 1.79: Send in Do it for me's bar: the last words are waited for, then onText gets them all. False: it isn't listening. */
   const sendAnswer = () => { if (!P || P.mode !== 'answer' || P.state !== 'listen') return false; if (!P.cont) { engineStop(true); return true; } P.after = 'send'; engineStop(true); light(false); P.state = 'work'; clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'work') contDone(); }, 6000); return true; };

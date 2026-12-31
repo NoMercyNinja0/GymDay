@@ -32,7 +32,7 @@
   function cardOf(a) {
     const q = A.quickState();
     const btns = q.paused ? [['resume', 'Resume'], ['finish', 'Finish workout']]
-      : [q.canTick && ['tick', q.tickOn && window.Cardio178 && window.Cardio178.is(S.getEx(q.tickOn.ex)) ? 'Stop ✓' : 'Tick set ✓'], q.canNext && ['next', q.nextLabel], q.allDone && ['finish', 'Finish workout'], ['pause', 'Pause']].filter(Boolean).slice(0, 3);
+      : [q.canTick && ['tick', q.tickOn && window.Cardio178 && window.Cardio178.is(S.getEx(q.tickOn.ex)) ? 'Stop ✓' : 'Tick set ✓'], q.canNext && !q.allDone && ['next', q.nextLabel], q.allDone && ['finish', 'Finish workout'], ['pause', 'Pause']].filter(Boolean).slice(0, 3);
     // 1.63: sub: the line with the next set and its weight, for the line under the timer on the lock screen card (WorkoutNotifier)
     // 1.66: ex, set and aim: the exercise in hand, its next set and what is in its boxes, for the new look's widget and card
     const it = q.tickOn, k = it ? it.sets.findIndex(s => !s.done) : -1, e = it ? S.getEx(it.ex) : null, cd = e && window.Cardio178 && window.Cardio178.is(e), big = k >= 0 && cd ? { ex: e.name, set: it.run ? 'Clock running' : 'Ready', aim: '' } : k >= 0 && e ? { ex: e.name, set: `Set ${k + 1} of ${it.sets.length}`, aim: A.setWords(it.sets[k], e) } : { ex: '', set: '', aim: '' };
@@ -40,15 +40,22 @@
       done: q.done, total: q.total, segs: q.segs, btns };
   }
   // A button on the card or the widget was pressed. Runs even while the app is not on screen.
-  window.noteAction = what => {
+  window.noteAction = (what, here) => {
     const a = D.active, r = A.quick(String(what));
-    if (r === 'saved' && a) {
+    if (r === 'saved' && a && !(here && S.isAndroid)) {          // (1.80: here: GymDay opens on it, so no notification has to say it)
       const sets = a.items.reduce((n, it) => n + (it.skipped ? 0 : it.sets.filter(s => s.done).length), 0);
       const title = (a.dayName || 'Workout') + ' saved', C8 = window.Cardio178, run = C8 && C8.only(a), text = `${A.fmtDur(S.gymMs(a))}${run ? '' : ' in the gym'} · ${C8 ? C8.did(a) : `${sets} set${sets === 1 ? '' : 's'}`}. Tap to see how it went.`, big = has('workoutSavedCard') && window.Out166 ? window.Out166.saved(a, title, text) : null;          // 1.66: with its picture
       if (big) call('workoutSavedCard', JSON.stringify(big)); else if (has('workoutSaved')) call('workoutSaved', title, text);
     } else if (r === 'empty' && has('noteToast')) call('noteToast', 'No set is ticked yet, so there is nothing to save');
     syncAll();
     return r;
+  };
+  /** 1.80: Finish on the lock screen, in the notification or on the widget: the phone is unlocked and GymDay opens, on the finished workout. With no set ticked
+   *  there is nothing to save: then on the workout, where Finish says so. */
+  window.noteFinish = () => {
+    if (!D.active) return '';          // (saved a moment ago: its page is there)
+    const r = window.noteAction('finish', true); if (r === 'saved' || !D.active) return r;
+    A.closeSheet(); A.reset('days'); A.go('session'); setTimeout(() => { if (D.active && A.top().name === 'session') ACT.finish({ dataset: {} }); }, 60); return r;
   };
   // The widget's Start button: open today's day, ready to start (or the running workout, if there is one).
   window.onWidgetStart = id => {
@@ -78,6 +85,11 @@
   }
   // The other app-icon shortcuts: Log body weight, Add food.
   window.onShortcut = to => {
+    // 1.80: a tap on the running workout's card, on "saved", on "Still training?" and on the gym day's reminder leads to what it is about, not to whatever page was open last
+    if (to === 'finish') { window.noteFinish(); return; }
+    if (to === 'workout' || to === 'still') { if (!D.active) return; if (A.top().name !== 'session') { A.closeSheet(); A.reset('days'); A.go('session'); } if (to === 'still') setTimeout(() => { if (D.active && A.top().name === 'session') ACT.finish({ dataset: {} }); }, 60); return; }
+    if (to === 'saved') { if (document.getElementById('finHero')) return; const s = D.sessions.slice(0, 5).sort((a, b) => (b.end || b.start) - (a.end || a.start))[0]; if (!s || Date.now() - (s.end || s.start) > 864e5) return; A.closeSheet(); A.reset('history'); A.go('sessionDetail', { id: s.id }); return; }
+    if (to === 'today') { A.closeSheet(); A.reset('days'); return; }
     A.closeSheet();
     if (to === 'weight') { A.reset('history', 'body'); setTimeout(() => { const i = $('#bodyIn'); if (i) i.focus(); }, 350); }
     else if (to === 'food' && ACT.kcAddHome) { A.reset('days'); ACT.kcAddHome(); }

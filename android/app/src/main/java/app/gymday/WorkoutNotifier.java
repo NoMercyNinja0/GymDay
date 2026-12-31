@@ -45,13 +45,31 @@ final class WorkoutNotifier {
         nm.createNotificationChannel(r);
     }
 
-    private static PendingIntent open(Context c) {
-        Intent i = new Intent(c, Home.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    /**
+     * 1.80: a tap opens GymDay on what the notification is about, not on whatever page was open last: "workout" (the one that runs), "saved" (the one
+     * just finished), "still" (the running one, with Finish asked), "today". Each has a number of its own: Android tells two of these apart by
+     * the number, not by where they lead.
+     */
+    static PendingIntent at(Context c, String to, int req) {
+        Intent i = new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", to).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** What a button on the card or the widget sends: handled by ActionReceiver without opening the app. */
+    /**
+     * What a button on the card or the widget sends: handled by ActionReceiver without opening the app. 1.80: Finish opens it, on the finished
+     * workout; a locked phone asks to be unlocked first.
+     */
     static PendingIntent action(Context c, String what) {
+        if ("finish".equals(what)) {
+            Intent g = new Intent(c, Home.class).setAction(MainActivity.ACTION_GO).putExtra("to", "finish").putExtra("tok", MainActivity.widgetToken(c))
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            return PendingIntent.getActivity(c, 181, g, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        }
+        return press(c, what);
+    }
+
+    /** The same press without opening anything: a watch's buttons (Finish too: the phone may be in a bag). */
+    private static PendingIntent press(Context c, String what) {
         Intent i = new Intent(c, ActionReceiver.class).setAction(ACT + what);
         return PendingIntent.getBroadcast(c, 20, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
@@ -131,7 +149,7 @@ final class WorkoutNotifier {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory("workout")
                 .setColor(Tint.of(colorized ? 0xFF0E1726 : 0xFF3D9BFF))       // tinted: the app's dark navy as the card's background
-                .setContentIntent(open(c));
+                .setContentIntent(at(c, "workout", 182));
         if (colorized) b.setColorized(true);
         // 1.63: the page's line with the next set and its weight ("sub") goes on the sub text, which is the
         // line some phones show under the timer and stock Android shows at the top; the text line then has
@@ -208,7 +226,7 @@ final class WorkoutNotifier {
             b.setCustomBigContentView(v).setStyle(new Notification.DecoratedCustomViewStyle());
             // the card has its own two buttons, so the plain ones under it go; a watch, which can't draw the card, keeps them
             Notification.WearableExtender watch = new Notification.WearableExtender();
-            for (String k : two) if (k != null) watch.addAction(new Notification.Action.Builder(null, WeekWidget.label(k), action(c, k)).build());
+            for (String k : two) if (k != null) watch.addAction(new Notification.Action.Builder(null, WeekWidget.label(k), press(c, k)).build());
             b.setActions().extend(watch);
         } catch (Throwable ignored) {
         }
@@ -253,7 +271,7 @@ final class WorkoutNotifier {
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setColor(Tint.of(0xFF3D9BFF))
                 .setAutoCancel(true)
-                .setContentIntent(open(c))
+                .setContentIntent(at(c, "saved", 183))
                 .build();
         c.getSystemService(NotificationManager.class).notify(ID_SAVED, n);
     }
@@ -272,7 +290,7 @@ final class WorkoutNotifier {
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setColor(Tint.of(0xFF3D9BFF))
                 .setAutoCancel(true)
-                .setContentIntent(open(c));
+                .setContentIntent(at(c, "saved", 183));
         try {
             java.util.List<String[]> l = new java.util.ArrayList<>();
             if (o.optInt("min", 0) > 0) l.add(new String[]{Face.hm(o.optInt("min")), "in the gym"});
@@ -296,7 +314,7 @@ final class WorkoutNotifier {
                 .setContentTitle(name + " today")
                 .setContentText(text)
                 .setAutoCancel(true)
-                .setContentIntent(open(c));
+                .setContentIntent(at(c, "today", 185));
         try {
             Face.Day t = new Face.Day(c, System.currentTimeMillis());
             String[] due = t.due();
@@ -315,14 +333,15 @@ final class WorkoutNotifier {
         c.getSystemService(NotificationManager.class).notify(ID_REMIND, b.build());
     }
 
-    static void remind(Context c, String title, String text) {
+    /** to: where a tap leads ("still": the running workout, with Finish asked). */
+    static void remind(Context c, String title, String text, String to) {
         channels(c);
         Notification n = new Notification.Builder(c, CH_REMIND)
                 .setSmallIcon(R.drawable.ic_stat_gym)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setAutoCancel(true)
-                .setContentIntent(open(c))
+                .setContentIntent(at(c, to, 184))
                 .build();
         c.getSystemService(NotificationManager.class).notify(ID_REMIND, n);
     }

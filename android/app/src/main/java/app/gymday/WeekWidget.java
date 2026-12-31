@@ -196,7 +196,7 @@ public class WeekWidget extends AppWidgetProvider {
         RemoteViews of(int auto, int light, int dark) {
             RemoteViews v = new RemoteViews(c.getPackageName(), WStyle.pick(mode, auto, light, dark));
             v.setInt(R.id.g_root, "setBackgroundResource", back(f.glow, mode));
-            v.setOnClickPendingIntent(R.id.g_root, open(c));
+            v.setOnClickPendingIntent(R.id.g_root, f.kind == Face.LIVE ? WorkoutNotifier.at(c, "workout", 182) : open(c));          // (1.80: during a workout, the workout)
             return Tint.dress(c, v, mode, R.id.g_root);
         }
 

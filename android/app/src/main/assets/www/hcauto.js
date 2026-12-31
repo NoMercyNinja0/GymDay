@@ -115,12 +115,13 @@
   const same = (a, b) => { const x = Object.assign({}, a), y = Object.assign({}, b); delete x.at; delete y.at; delete x.u; delete y.u; return JSON.stringify(Object.keys(x).sort().map(k => [k, x[k]])) === JSON.stringify(Object.keys(y).sort().map(k => [k, y[k]])); };
   function applyDay(t0, r, now) {
     const key = keyOf(t0), t1 = next(t0), list = (D.acts = D.acts || []), i = list.findIndex(a => a.d === key), old = i >= 0 ? list[i] : null;
-    if (old && (!old.hc || old.typed)) return false;                  // typed, or read from screenshots: theirs
+    const st8 = !!(old && old.ts === 1);                              // 1.80: steps somebody typed (own180.js): they stay, the rest comes in beside them
+    if (old && (!old.hc || old.typed) && !(st8 && window.Own180 && window.Own180.stepsOnly(old))) return false;                  // typed, or read from screenshots: theirs
     if (!old && M.hcD && M.hcD[key]) return false;                    // brought in here before, and the person removed it
     const got = dayOf(r, t0, now);
     if (!got.kt && !got.ka && !got.steps) return false;               // nothing a day's record is made of
     const rec = Object.assign({ id: 'act-' + key.replace(/-/g, ''), d: key, hc: 1, app: 'Health Connect' }, got, { at: now });
-    if (!got.kt) delete rec.kt; if (got.kt && got.ka >= got.kt) delete rec.ka;
+    if (!got.kt) delete rec.kt; if (got.kt && got.ka >= got.kt) delete rec.ka; if (st8 && old.steps > 0) { if (rec.steps > 0) rec.s0 = rec.steps; rec.steps = old.steps; rec.ts = 1; }
     // today: counted up to the newest thing the watch sent (see cutOf in calories.js); a finished day is the whole day
     if (now < t1 && (rec.kt || rec.ka)) { if (r.upto > t0 && r.upto <= now) rec.upto = Math.round(r.upto); } else if (now >= t1) rec.whole = 1;
     if (old && same(old, rec)) return false;

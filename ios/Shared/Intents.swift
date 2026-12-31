@@ -103,7 +103,20 @@ struct UndoLogIntent: AppIntent {
     }
 }
 
-/// Tick set, Next exercise, Pause, Resume and Finish on the running workout's card.
+/// 1.80: Finish on the running workout's card and widget. The phone is unlocked, then GymDay opens on the finished workout. (A tester,
+/// 29 Dec 2026: "Tapping Finish > unlock phone > should load the app"; before, the workout was saved and nothing opened.)
+struct FinishWorkoutIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Finish workout"
+    static let isDiscoverable: Bool = false
+    static let openAppWhenRun: Bool = true
+
+    func perform() async throws -> some IntentResult {
+        GymDayIntents.act("finish")
+        return .result()
+    }
+}
+
+/// Tick set, Next exercise, Pause and Resume on the running workout's card.
 struct WorkoutButtonIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Workout button"
     static let isDiscoverable: Bool = false

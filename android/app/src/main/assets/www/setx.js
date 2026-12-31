@@ -231,7 +231,7 @@
     if (cs.keep === false || s.kind === 'w' || st().prLive === false) return '';
     const ex = S.getEx(it.ex); if (!ex || ex.track === 'time') return '';
     const w = A.num(s.w), r = A.num(s.r); if (!(w > 0)) return '';
-    const before = A.recordsFor(ex.id, cs.id, cs !== S.data.active ? cs.start : 0), live = it.pr || (it.pr = {});
+    const before = A.recordsFor(ex.id, cs.id, cs !== S.data.active ? cs.start : 0), live = it.pr || (it.pr = {}); if (window.Own180) window.Own180.into(before, ex, cs !== S.data.active ? cs.end || cs.start : Date.now());
     const wasW = Math.max(before.w ? before.w.v : 0, live.w || 0);
     if (before.w && w > wasW) { live.w = w; return say(`New record on ${ex.name}: ${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})`, { ex: ex.id, kind: s.kind === 'm' ? 'New one-rep max' : 'Heaviest weight', text: `${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})` }); }
     if (!A.repsOn() || !A.okForE(s)) return '';
@@ -277,6 +277,8 @@
   let pad = null, cur = null, buf = '', fresh = true;
   function padAt() { return cur && pad && !pad.classList.contains('hidden') ? { si: cur.dataset.si, ri: cur.dataset.ri, f: cur.dataset.f } : null; }
   const FIELD = { w: 'weight', r: 'reps' };
+  // what is typed: the word beside the box (kg, reps, km or level); its placeholder is only a grey 0 since 1.69
+  const whatOf = i => { if (i.dataset.sec) return 'seconds'; const p = i.placeholder || '', u = i.closest('label') && i.closest('label').querySelector('.ns-u, .rl-u'); return /[a-z]/i.test(p) ? p : (u && u.textContent.trim()) || FIELD[i.dataset.f] || ''; };
   function build() {
     pad = document.createElement('div'); pad.id = 'npad'; pad.className = 'hidden';
     const k = (v, cls, lbl) => `<button class="nk ${cls || ''}" data-k="${v}">${lbl || v}</button>`;
@@ -312,7 +314,7 @@
   function paint() {
     if (!cur) return;
     const row = rowOf(cur), n = row ? [...row.parentNode.querySelectorAll('.set-row')].indexOf(row) + 1 : 0;
-    pad.querySelector('.np-what').textContent = `Set ${n} · ${cur.dataset.sec ? 'seconds' : cur.placeholder || FIELD[cur.dataset.f] || ''}`;
+    pad.querySelector('.np-what').textContent = `Set ${n} · ${whatOf(cur)}`;
     pad.querySelector('.np-val').textContent = buf === '' ? '–' : buf;
     const step = cur.dataset.f === 'w' ? '' : '1';
     pad.querySelector('[data-k="dn"]').textContent = '− ' + step; pad.querySelector('[data-k="up"]').textContent = '+ ' + step;
@@ -392,5 +394,5 @@
   const after1 = A.afterRender;
   A.afterRender = name => { if (after1) after1(name); mark0(); if (cur && !document.body.contains(cur)) hide(); if (name !== 'session' && name !== 'sessionEdit') hide(); };
 
-  window.SetX = { mark, under, ticked, effName, EFF, KINDS, kindOf, hidePad: hide };
+  window.SetX = { mark, under, ticked, effName, EFF, KINDS, kindOf, hidePad: hide, asked: v => { if (v === null) ask = null; return ask ? ask.s : null; } };          // (1.80: asked: the set whose effort is asked about; null: it has been answered)
 })();

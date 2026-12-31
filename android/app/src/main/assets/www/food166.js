@@ -46,7 +46,8 @@
     box.querySelectorAll('.kc-meal').forEach(m => {
       m.classList.remove('card'); const h = m.querySelector('.kc-mh'), k = m.dataset.meal; if (!h) return;
       const nm = take(h.querySelector('b'), true), kc = take(h.querySelector('.grow .xs'), true).replace(/^·\s*/, ''), has = !!m.querySelector('.list-item');
-      h.innerHTML = `<div class="grow"><b class="nf-mn">${esc(nm)}</b><span class="nf-mk">${kc || 'Nothing yet'}</span></div>${sel ? '' : `<button type="button" class="n-ib nf-more" data-act="kcMealMenu" data-meal="${esc(k)}" aria-label="More for ${esc(nm)}">${ic('more', 24)}</button><button type="button" class="n-ib nf-plus" data-act="kcAdd" data-meal="${esc(k)}" aria-label="Add to ${esc(nm.toLowerCase())}">${ic('plus', 24, 2.2)}</button>`}`;
+      const tap = has && !sel && !!window.Own180;          // 1.80: the meal's calories are tapped to type them
+      h.innerHTML = `<${tap ? `button type="button" data-act="owMeal" data-meal="${esc(k)}" aria-label="${esc(nm)}: ${esc(kc)}. Change the meal’s calories"` : 'div'} class="grow${tap ? ' nf-mt' : ''}"><b class="nf-mn">${esc(nm)}</b><span class="nf-mk">${kc || 'Nothing yet'}</span></${tap ? 'button' : 'div'}>${sel ? '' : `<button type="button" class="n-ib nf-more" data-act="kcMealMenu" data-meal="${esc(k)}" aria-label="More for ${esc(nm)}">${ic('more', 24)}</button><button type="button" class="n-ib nf-plus" data-act="kcAdd" data-meal="${esc(k)}" aria-label="Add to ${esc(nm.toLowerCase())}">${ic('plus', 24, 2.2)}</button>`}`;
       m.classList.toggle('nf-none', !has);
       const us = m.querySelector('.kc-usual'), u = us && us.querySelector('.btn');
       if (u) { const l = [...us.querySelectorAll('.grow > div')]; if (l.length === 3) { l[0].remove(); l[2].textContent = 'Your usual · ' + l[2].textContent.trim(); } u.className = 'n-link'; u.textContent = 'Add'; u.setAttribute('aria-label', `Add your usual ${nm.toLowerCase()}`); }
@@ -109,7 +110,7 @@
       const rg = c.querySelector('.kc-ring, .row > svg'), vit = c.querySelector('.kc-vit'); if (rg) rg.remove(); if (vit) vit.remove(); c.classList.add('nf-lim');
       return h + c.outerHTML + `<div class="card n-rowsbox">${window.Supps && ACT.spMicro ? row('spMicro', 'pill', 'Vitamins and minerals', '', { data: ` data-day="${window.Supps.keyOf(t0)}"` }) : ''}${row('kcMe', 'user', 'About me', 'Height, age, how active you are, your goal')}</div>`;
     }
-    if (p === 'burnt') return h + take(q('#kcWork')) + take(q('#acCard'));
+    if (p === 'burnt') return h + take(q('#kcWork')) + (window.Own180 ? window.Own180.stepsRow(t0) : '') + take(q('#acCard'));
     if (p === 'more') {
       const key = window.Supps && window.Supps.keyOf ? window.Supps.keyOf(t0) : '', d = C.dayOf(t0), ac = q('#acCard'), pins = q('#kcPins');
       const rows = [window.Supps && ACT.spOpen ? row('spOpen', 'pill', 'Supplements', 'Multivitamins, omega-3, vitamin D, counted with your food', { data: ` data-day="${key}"` }) : '',

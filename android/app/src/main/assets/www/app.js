@@ -133,6 +133,7 @@
       const ex = S.getEx(it.ex); if (!ex || ex.track === 'time') continue;
       const done = it.sets.filter(S.work); if (!done.length) continue;
       const before = recordsFor(ex.id, s.id, s.start);          // 1.77: what stood before this workout's own day
+      if (window.Own180) window.Own180.into(before, ex, s.end || s.start);          // 1.80: and what was lifted before GymDay, once it was typed
       const topW = ex.assist ? 0 : Math.max(0, ...done.map(x => num(x.w)));          // 1.49 (b): no heaviest from an assisted machine's help
       const heavier = topW > 0 && before.w && topW > before.w.v;
       if (heavier) out.push({ ex: ex.id, kind: 'Heaviest weight', text: `${fmtW(topW)} ${unit()} (was ${fmtW(before.w.v)})` });
@@ -790,7 +791,7 @@
     const tile = (k, label, val, sub, approx) => `<div class="stat tap" data-act="editMax" data-id="${id}" data-k="${k}"><div class="k2">${label}</div>
         <div class="v">${val ? (hold ? holdText(val) : (approx ? '≈ ' : '') + fmtW(val) + ` <span class="muted" style="font-size:15px;font-weight:600">${u}</span>`) : '<span class="dim">—</span>'}</div><div class="k">${sub}</div></div>`;
     const est = ex.track === 'weight' && repsOn() ? recordsFor(id).e : null, estV = est ? Math.round(est.v * 2) / 2 : 0;
-    let h = `<div class="stats mt8">${tile('max', ex.track === 'time' ? 'Best time' : 'Heaviest', xd.max, xd.max ? `updates itself${xd.maxDate ? ' · ' + fmtDate(xd.maxDate) : ''}` : 'tap to enter')}
+    let h = `<div class="stats mt8">${tile('max', ex.track === 'time' ? 'Best time' : 'Heaviest', xd.max, xd.max ? (window.Own180 && window.Own180.isPre(id, xd.max) ? window.Own180.whenTxt(window.Own180.isPre(id, xd.max)).toLowerCase().replace('gymday', 'GymDay') : `updates itself${xd.maxDate ? ' · ' + fmtDate(xd.maxDate) : ''}`) : 'tap to enter')}
         ${ex.track === 'time' ? '' : xd.orm ? tile('orm', 'One-rep max', xd.orm, window.Max179 ? window.Max179.byTxt(xd).replace(/^Typed /, 'typed by you · ').replace(/^Typed$/, 'typed by you').replace(/^Lifted/, 'lifted') : `typed by you${xd.ormDate ? ' · ' + fmtDate(xd.ormDate) : ''}`) : tile('orm', 'One-rep max', estV, estV ? 'estimate · tap to enter yours' : 'tap to enter', !!estV)}</div>
         ${window.Max179 ? window.Max179.onPage(id) : ''}${window.Real172 ? window.Real172.best(ex, xd.max) : ''}${best ? `<p class="xs dim" style="margin:-4px 2px 12px">Best logged set: ${esc(bestText(best, ex))}</p>` : ''}`;
     if (est) h += `<p class="xs dim" style="margin:-8px 2px 12px">Estimated one-rep max: <b class="accent">${fmtW(estV)} ${unit()}</b>, based on ${fmtW(est.w)} × ${est.r} ${whenText(est.date)}.</p>${srcLine('orm')}`;
@@ -1118,7 +1119,7 @@
       if (k >= 0) text = `Next: set ${k + 1} of ${on.sets.length} · ${setWords(on.sets[k], ex)} · ${ex.name}`;
     }
     return { a, cur, next, target, tickOn: v3 ? on : target, text, chip, total, done, segs: live.map(it => it.sets.length), fin, count: live.length,
-      paused: !!a.pauseAt, canTick: v3 ? !!(on && onLeft) : !!(target && left), canNext: !!(cur || next), nextLabel: cur && !next ? 'Finish exercise' : 'Next exercise', allDone: !cur && !next && live.length > 0 };
+      paused: !!a.pauseAt, canTick: v3 ? !!(on && onLeft) : !!(target && left), canNext: !!(cur || next), nextLabel: cur && !next ? 'Finish exercise' : 'Next exercise', allDone: live.length > 0 && (!cur && !next || !live.some(it => it.sets.some(x => !x.done))) };          // (1.80: with every set ticked on the lock screen too, where the last exercise is still running: the card had no Finish then)
   }
   // 1.63: what is in a set's boxes, in a few words: "60 kg × 8", "+10 kg × 6", "12 reps", "20 min"; a weight box left empty says so
   function setWords(s, ex) {
@@ -1497,12 +1498,14 @@
     return `<h3 class="mt16 mb8">Compared with ${sinceText(prev.start)}</h3><div class="cmp">${rows.slice(0, 9).join('')}</div>`;
   }
   const prsHtml = prs => prs.map(p => { const ex = S.getEx(p.ex); return `<div class="pr">🏆 ${esc(ex ? ex.name : 'Exercise')} · ${esc(p.kind.toLowerCase())}: ${esc(p.text)}</div>`; }).join('');
-  function summarySheet(s) {
+  let sum0 = null;          // 1.80: the goals and badges of the page after a workout: found once, shown again when it is drawn again
+  function summarySheet(s, again) {
     if (nw() && window.Anim166 && window.Anim166.finish) {          // 1.66: the muscles light up beside the numbers, then the records, the week's goal and the badges, each once
       const I = window.Insights, C = window.Calories, B = I && I.sessionBody ? I.sessionBody(s) : '', got = I && I.sessionSets ? Object.entries(I.sessionSets(s)).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]) : [];
       const LF = window.Lifted171; if (LF) LF.keep(s);          // 1.71: what today's weight comes to in real life
-      window.Anim166.finish(s, { lift: (LF ? LF.card(s) : '') + (window.Trainer171 ? window.Trainer171.after(s) : '') + (window.Max179 ? window.Max179.after(s) : '') + (window.Small179 ? window.Small179.weeks(s) : '') + (window.Posts171 ? window.Posts171.finishRow(s) : ''), goals: I && I.goalsReached ? I.goalsReached(s) : [], badges: window.Extras && window.Extras.newBadges ? window.Extras.newBadges(s) : [], close: () => rerender(),
-        html: `${I && I.feelHtml ? `<div class="card fe166">${I.feelHtml(s)}</div>` : ''}${B ? `<details class="card mw166"><summary><span class="grow"><b>Muscles worked</b><small>${got.map(([g, n]) => `${esc(g)} ${window.Insights.fmtSets ? window.Insights.fmtSets(n) : n}`).join(', ')}</small></span><span class="chev" aria-hidden="true">›</span></summary>${B}</details>` : ''}${C && C.burnCard ? (LF ? LF.energy(C.burnCard(s), s) : C.burnCard(s)) : ''}${LF ? LF.sofar(true) : ''}<div class="card cp166">${compareHtml(s)}</div>${window.Stretch ? window.Stretch.sheetButton(s) : ''}` });
+      const was = again && sum0 && sum0.id === s.id ? sum0 : null; sum0 = was || { id: s.id, goals: I && I.goalsReached ? I.goalsReached(s) : [], badges: window.Extras && window.Extras.newBadges ? window.Extras.newBadges(s) : [] };
+      window.Anim166.finish(s, { lift: (LF ? LF.card(s) : '') + (window.Trainer171 ? window.Trainer171.after(s) : '') + (window.Max179 ? window.Max179.after(s) : '') + (window.Small179 ? window.Small179.weeks(s) : '') + (window.Posts171 ? window.Posts171.finishRow(s) : ''), goals: sum0.goals, badges: sum0.badges, close: () => rerender(),
+        html: `${I && I.feelHtml ? `<div class="card fe166">${I.feelHtml(s)}</div>` : ''}${B ? `<details class="card mw166"><summary><span class="grow"><b>Muscles worked</b><small>${got.map(([g, n]) => `${esc(g)} ${window.Insights.fmtSets ? window.Insights.fmtSets(n) : n}`).join(', ')}</small></span><span class="chev" aria-hidden="true">›</span></summary>${B}</details>` : ''}${C && C.burnCard ? (LF ? LF.energy(C.burnCard(s), s) : C.burnCard(s)) : ''}${LF ? LF.sofar(true) : ''}<div class="card cp166">${compareHtml(s)}</div>${window.Stretch ? window.Stretch.sheetButton(s) : ''}` }, !!again);
       return;
     }
     const st = sessStat(s), exN = s.items.filter(it => !it.skipped && it.sets.some(x => x.done)).length;
@@ -1706,7 +1709,7 @@
         const ex = S.getEx(it.ex); if (!ex) continue;
         const done = it.sets.filter(x => x.done);
         h += `<div class="list-item" data-act="openEx" data-id="${ex.id}">${thumb(ex)}<div class="grow"><div class="small ellipsis" style="font-weight:600">${esc(ex.name)}</div>
-          <div class="xs ${it.skipped || !done.length ? 'dim' : 'muted'}">${it.skipped ? 'skipped' : (done.length ? esc(setsSummary(done, ex)) : 'no sets logged')}${!it.skipped && it.ms >= 1000 && !(window.Cardio178 && window.Cardio178.isCd(it)) ? (V1651() ? ` · <span class="nw" title="Time on this exercise" aria-label="${fmtSpent(it.ms)} on this exercise">⏱ ${fmtSpent(it.ms)}</span>` : ` · <span class="accent">${fmtShort(it.ms)}</span>`) : ''}</div>${window.Cardio178 && window.Cardio178.isCd(it) ? (m => (m ? `<div class="xs dim">${esc(m)}</div>` : ''))(done.length === 1 ? window.Cardio178.more(done[0], ex) : '') : ''}</div><span class="chev">›</span></div>`;
+          <div class="xs ${it.skipped || !done.length ? 'dim' : 'muted'}">${it.skipped ? 'skipped' : (done.length ? esc(setsSummary(done, ex)) : 'no sets logged')}${!it.skipped && it.ms >= 1000 && !(window.Cardio178 && window.Cardio178.isCd(it)) ? (V1651() ? ` · <span class="nw" title="${it.tm ? 'Your time' : 'Time'} on this exercise" aria-label="${fmtSpent(it.ms)} on this exercise">⏱ ${fmtSpent(it.ms)}</span>` : ` · <span class="accent">${fmtShort(it.ms)}</span>`) : ''}</div>${window.Cardio178 && window.Cardio178.isCd(it) ? (m => (m ? `<div class="xs dim">${esc(m)}</div>` : ''))(done.length === 1 ? window.Cardio178.more(done[0], ex) : '') : ''}</div><span class="chev">›</span></div>`;
       }
       h += `</div>${calm ? hd + dx : ''}<button class="btn block mb8" data-act="shareCard" data-id="${id}">Share as a picture</button><button class="btn ghost block" data-act="deleteSession"${TOKA} data-id="${id}">Delete this workout</button>`;
       return h;
@@ -1936,7 +1939,7 @@
       const timed = ex.track === 'time';
       const title = k === 'orm' ? 'One-rep max' : (timed ? 'Best time' : 'Heaviest');
       const hint = k === 'orm' ? (window.Max179 ? 'The most you can lift for a single rep. It goes up by itself when you tick a heavier set.' : 'The most you can lift for a single rep. It only changes when you type it here.')
-        : (timed ? 'Your longest time. It also updates itself the moment you tick a longer one.' : 'The heaviest weight you have ticked for a working set (warm-ups don\'t count). It also rises by itself the moment you tick a heavier set.');
+        : (timed ? 'Your longest time. It also updates itself the moment you tick a longer one.' : 'The heaviest weight you have ticked for a working set (warm-ups don\'t count). It also rises by itself the moment you tick a heavier set.' + (window.Own180 ? ' Lifted more before GymDay? Type it: it counts as your record.' : ''));
       const est = k === 'orm' && !xd.orm && ex.track === 'weight' && repsOn() ? recordsFor(id).e : null, estV = est ? Math.round(est.v * 2) / 2 : 0;     // 1.36 (8)
       openSheet(`<h2>${title} — ${esc(ex.name)}</h2>
         ${fl({ id: 'maxIn', label: timed ? 'Time' : 'Weight', kind: 'num', value: isHold(ex) ? (xd[k] ? secOf(xd[k]) : '') : xd[k] || estV || '', suffix: isHold(ex) ? 'sec' : timed ? 'min' : unit(), ph: '0' })}
@@ -2118,6 +2121,10 @@
     goBackTo(el) {
       const s = D.active; const i = +el.dataset.i; const it = s && s.items[i]; if (!it || !it.fin) return;
       const ex = S.getEx(it.ex), cur = s.items.find(x => x.run), curEx = cur && S.getEx(cur.ex);
+      if (window.Motion && window.Motion.undoToast && window.__back180 !== false) {          // 1.80: it asked first, for something a tap takes back
+        const was = { finAt: it.finAt, ms: it.ms }, cms = cur ? { run: cur.run, ms: cur.ms } : null; ACT.goBackYes(el);
+        window.Motion.undoToast(`${ex ? ex.name : 'The exercise'} is open again${curEx ? `. ${curEx.name} is paused` : ''}`, () => { if (D.active !== s || !s.items.includes(it) || it.fin) return; delete it.run; it.ms = was.ms; it.fin = true; it.finAt = was.finAt; it.open = false; if (cur && s.items.includes(cur) && !cur.fin && !s.items.some(x => x.run)) { cur.ms = cms.ms; cur.run = cms.run; cur.open = true; } S.save(true); rerender(); }); return;
+      }
       openSheet(`<h2>Go back to ${esc(ex ? ex.name : 'this exercise')}?</h2><p class="muted">It opens again and its timer carries on${it.ms ? ' from ' + fmtShort(it.ms) : ''}.${curEx ? ` ${esc(curEx.name)} is paused and keeps its time.` : ''}</p>
         <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="goBackYes" data-i="${i}">Go back</button></div>`);
     },
@@ -2433,6 +2440,7 @@
     D.sessions.forEach(s => each(s.items)); if (D.active) each(D.active.items);
     for (const id in D.ex) { const xd = D.ex[id]; if (!xd || timedEx(id)) continue; for (const k of ['max', 'orm']) if (num(xd[k]) > 0) { n++; if (k === 'max' && num(xd.max) > top) { top = num(xd.max); ex = [S.getEx(id).name, top]; } } if (xd.goal && num(xd.goal.w) > 0) n++; }
     const body = (D.body || []).filter(b => b && b.kg > 0).sort((a, b) => a.t - b.t); n += body.length; if (num(D.settings.goalKg) > 0) n++;
+    if (window.Own180 && (window.Own180.lifts().length || window.Own180.totals().kg)) n++;
     return { n, ex, bw: body.length ? body[body.length - 1].kg : 0 };
   }
   function convertWeights(toLb) {
@@ -2447,6 +2455,7 @@
     }
     for (const b of D.body || []) if (b && b.kg > 0) b.kg = Math.round((toLb ? b.kg * LB : b.kg / LB) * 100) / 100;
     if (num(D.settings.goalKg) > 0) D.settings.goalKg = f(num(D.settings.goalKg));
+    if (window.Own180) window.Own180.conv(f);          // 1.80: what was lifted before GymDay
   }
   let unitTo = '';
   function unitAsk(to) {
@@ -2585,7 +2594,7 @@
   // 1.66: what the new workout page (work166.js) is made of
   const sxKit = { planLine, sumSets: setsSummary, bestWord, sessStatOf: x => sessStat(x), trackCols, twoCols, exMs, fmtTimer, fmtShort, fmtW, itemMeta, setupLine, prevSets, prevText, fillFrom, tgtWords, setWords, isOpen, nextIdx, leftAfter, exOf: (it, i) => sessionExHtml(it, i), typed: (i, ri) => { lastTyped = { s: curSession(), i, ri }; } };
   window.App = { steps, mailAddr: 'gymday89@gmail.com',          // 1.68: GymDay's address in one place (Feedback, and the report of Check this phone)
-    sxKit, daysAgo, agoDays, tok: TOKA, guardOk, tick162: TICK162, fl, fieldErr, fieldErrs, fieldOk, liftNote, sessStat, trackCols, weekDaysLeft, firstWeekShort, e1rm, okForE, saveSession, addSession, dropped: x => { prsAfter(x.start, exIdsOf(x)); }, quick, quickState, setWords, pauseWorkout, resumeWorkout, fmtTimer, 
+    sxKit, daysAgo, agoDays, tok: TOKA, guardOk, tick162: TICK162, fl, fieldErr, fieldErrs, fieldOk, liftNote, sessStat, trackCols, weekDaysLeft, firstWeekShort, e1rm, okForE, saveSession, addSession, summary: s => summarySheet(s, true), dropped: x => { prsAfter(x.start, exIdsOf(x)); }, quick, quickState, setWords, pauseWorkout, resumeWorkout, fmtTimer, 
     VIEWS, ACT, $, $$, esc, go, back, setRoot, render, rerender, openSheet, closeSheet, later,
     clockOf, fmtDate, fmtClock, fmtDur, setsSummary, fmtW, fmtBig, num, unit, repsOn, thumb, weekStartOf, doneIn, recordsFor, whenText, sinceText, refreshSx, curSession, inEdit,
     MONTHS_LONG, isHold, secOf, minOfSec, holdText, timeText, newRecords, afterRender: null, homeBits: { greeting, todayLong, noDaysCard }, tabRoot: () => tabRoot, daysRoot: () => daysRoot(),

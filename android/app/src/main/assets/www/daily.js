@@ -856,7 +856,7 @@
     }
     if (wOn() && (mv.avg || mv.max)) h += `<div class="xs muted mt8">Heart rate over the day: ${[mv.avg ? `average ${mv.avg}` : '', mv.max ? `highest ${mv.max}` : '', mv.min ? `lowest ${mv.min}` : ''].filter(Boolean).join(' · ')}</div>`;
     if (f.sp.length) h += `<div class="k2 mt12">Activities</div>${f.sp.map(y => `<button class="row di-ex di-arow" data-act="mvOpen" data-id="${esc(y.x.id)}"><span class="grow small" style="font-weight:600">${esc(y.name)}</span><span class="xs muted">${hm(y.mins)}${y.kcal ? ` · ${n0(y.kcal)} kcal` : ''}</span><span class="di-chev" aria-hidden="true">›</span></button>`).join('')}`;
-    return h + (mv.steps ? weekBars(f.t0, laneBy('steps')) : '') + `</div>`;
+    return h + (window.Own180 ? window.Own180.stepsLink(f.t0, mv.steps) : '') + (mv.steps ? weekBars(f.t0, laneBy('steps')) : '') + `</div>`;
   }
   function readyCard(f) {
     const r = f.ready, share = p => Math.round(p.w / r.wsum * 100);

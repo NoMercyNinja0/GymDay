@@ -31,8 +31,10 @@
   function tops(ex, k) {
     const out = []; if (ex.assist || (k === 'r' && (ex.track !== 'bw' || !A.repsOn()))) return out;
     for (const rec of S.sessionsFor(ex.id)) { const s = rec.session; if (s.keep === false) continue; let v = 0, r = 0; for (const x of rec.sets) { const w = num(x.w), n = num(x.r); if (k === 'r') { if (!(w > 0) && n > v) v = n; } else if (w > v || (w === v && w > 0 && n > r)) { v = w; r = n; } } if (v > 0) out.push({ t: s.start, v, r, id: s.id }); }
+    const p0 = window.Own180 ? window.Own180.point(ex, k) : null; if (p0) out.push(p0);          // 1.80: the best from before GymDay is where the ladder begins
     return out.reverse();
   }
+  const dayOf = p => (p.pre ? window.Own180.whenTxt(p) : A.fmtDate(p.t)), openOf = (p, ex) => (p.pre ? `data-act="bfLift" data-id="${esc(ex.id)}"` : `data-act="openSession" data-id="${esc(p.id)}"`);
   const kinds = ex => (!ex || ex.track === 'time' ? [] : ['w', 'r'].filter(k => tops(ex, k).length));
   // the round numbers: the first one above v (0 when v is at the top, 1 tonne), and the highest one that v has reached (0: none yet)
   const nextRung = (v, k) => (k === 'r' ? Math.floor(v / 5 + 1e-9) * 5 + 5 : M8.next(v, lb()));
@@ -60,13 +62,15 @@
     for (const rec of S.sessionsFor(ex.id).reverse()) { const s = rec.session; if (s.keep === false) continue; let v = 0;
       for (const x of rec.sets) { const w = num(x.w), r = num(x.r); if (A.okForE(x)) { const est = A.e1rm(w, r); if (!e || est > e.v + 1e-9) e = { v: est, w, r, t: s.start, id: s.id }; } v += S.volOf(ex, x, s.start); }
       if (v > 0 && (!vol || v > vol.v + 1e-9)) vol = { v, t: s.start, id: s.id }; }
+    const p0 = window.Own180 && !ex.assist ? window.Own180.lift(ex.id) : null; if (p0 && p0.w > 0 && p0.r >= 1 && p0.r <= 12) { const v = A.e1rm(p0.w, p0.r); if (!e || v > e.v + 1e-9) e = { v, w: p0.w, r: p0.r, t: 0, id: '', pre: 1, own: p0.own }; }          // 1.80
     return { e, vol };
   }
-  const weeksTo = (L, v) => (L.k > 0 ? Math.ceil((v - L.best.v) / L.k) : 0);
+  // (1.80: the best from before GymDay is not where the person stands now: then from the best of the last 12 weeks)
+  const nowAt = L => (L.best.pre ? Math.max(0, ...L.T.filter(p => p.t > Date.now() - 12 * WEEK).map(p => p.v)) : L.best.v), weeksTo = (L, v) => (L.k > 0 && nowAt(L) > 0 ? Math.ceil((v - nowAt(L)) / L.k) : 0);
   const paceText = (L, v, first) => { const w = weeksTo(L, v); if (!(w > 0) || w > 52 || (first && w > 26)) return ''; return w <= 12 ? `about ${plural(w, 'week')} at your pace` : `about ${Math.round(w / 4.345)} months at your pace`; };
   // every exercise with a weight logged, and every bodyweight move: the main lifts first (most done in the last 12 weeks), then the others by name
   function list() {
-    const ids = [...new Set(D.sessions.flatMap(s => s.items.filter(it => !it.skipped && it.sets.some(x => x.done)).map(it => it.ex)))];
+    const ids = [...new Set(D.sessions.flatMap(s => s.items.filter(it => !it.skipped && it.sets.some(x => x.done)).map(it => it.ex)).concat(window.Own180 ? window.Own180.lifts().map(x => x.ex.id) : []))];
     const rows = ids.map(id => S.getEx(id)).filter(Boolean).map(ex => ({ ex, k: kinds(ex)[0] })).filter(x => x.k).sort((a, b) => a.ex.name.localeCompare(b.ex.name));
     const main = window.Gym128 && window.Gym128.mainLifts ? window.Gym128.mainLifts().map(e => e.id) : [], m = main.map(id => rows.find(x => x.ex.id === id)).filter(Boolean);
     return { main: m, rest: rows.filter(x => !m.includes(x)), n: rows.length };
@@ -77,7 +81,7 @@
   const r0 = VIEWS.records.html;
   function rowHtml({ ex, k }) {
     const L = ladder(ex, 0, k);
-    return `<button type="button" class="n-row rc7-row" data-act="ldOpen" data-id="${esc(ex.id)}">${A.thumb(ex)}<span class="n-rowt"><span class="n-rown">${esc(ex.name)}</span><span class="n-rows">${esc(A.fmtDate(L.best.t))}</span><span class="rc7-b" aria-hidden="true"><i style="width:${pcOf(L)}%"></i></span><span class="n-rows rc7-nx">${L.next ? `Next ${esc(wv(L.next, k, ex))} · ${esc(away(left(L), k))} to go` : TOP}</span></span><span class="pg-num"><b>${k === 'r' ? '' : pre(ex)}${fw(L.best.v)}</b> ${k === 'r' ? (L.best.v === 1 ? 'rep' : 'reps') : A.unit()}</span></button>`;
+    return `<button type="button" class="n-row rc7-row" data-act="ldOpen" data-id="${esc(ex.id)}">${A.thumb(ex)}<span class="n-rowt"><span class="n-rown">${esc(ex.name)}</span><span class="n-rows">${esc(dayOf(L.best))}</span><span class="rc7-b" aria-hidden="true"><i style="width:${pcOf(L)}%"></i></span><span class="n-rows rc7-nx">${L.next ? `Next ${esc(wv(L.next, k, ex))} · ${esc(away(left(L), k))} to go` : TOP}</span></span><span class="pg-num"><b>${k === 'r' ? '' : pre(ex)}${fw(L.best.v)}</b> ${k === 'r' ? (L.best.v === 1 ? 'rep' : 'reps') : A.unit()}</span></button>`;
   }
   VIEWS.records.html = function (p) {
     const l = list(); if (!l.n) return r0.call(this, p);          // nothing yet: the page as it was
@@ -102,14 +106,14 @@
       h += `<div class="card ld7-nx" id="ld7Next">${A.thumb(ex)}<div class="grow"><small>${nx ? 'Next' : 'The top of the ladder'}</small><b>${nx ? w(nx) : '1 tonne'}</b><span class="lf7-b"><i style="width:${pcOf(L)}%"></i></span><span class="ld7-w">${k === 'r' ? 'Most in one set' : 'Heaviest'} ${w(L.best.v)}${nx ? ` · ${esc(away(left(L), k))} to go${pace ? ` · ${pace}` : ''}` : ''}</span></div></div>`;
       // passed: the newest first
       const P = L.passed.slice().reverse();
-      if (P.length) h += `<div class="sec-h"><span>Passed</span><span class="dim">${P.length}</span></div><div class="card n-rowsbox ld7-list" id="ld7Passed">${P.map((x, i) => { const before = P[i + 1]; return `<button type="button" class="n-row ld7-row ok" data-act="openSession" data-id="${esc(x.p.id)}"><span class="ld7-v">${num1(x.v)}</span><span class="n-rowt"><span class="n-rown">${esc(A.fmtDate(x.p.t))}</span><span class="n-rows">${x.start ? `Where you started: ${esc(setOf(x.p, k, ex))}` : `${esc(setOf(x.p, k, ex))}${before ? ` · ${gap(before.p.t, x.p.t)}` : ''}`}</span></span>${ic('chevR', 18, 2, 'n-chev')}</button>`; }).join('')}</div>`;
+      if (P.length) h += `<div class="sec-h"><span>Passed</span><span class="dim">${P.length}</span></div><div class="card n-rowsbox ld7-list" id="ld7Passed">${P.map((x, i) => { const before = P[i + 1]; return `<button type="button" class="n-row ld7-row ok" ${openOf(x.p, ex)}><span class="ld7-v">${num1(x.v)}</span><span class="n-rowt"><span class="n-rown">${esc(dayOf(x.p))}</span><span class="n-rows">${x.start ? `${x.p.pre ? 'Your best then' : 'Where you started'}: ${esc(setOf(x.p, k, ex))}` : `${esc(setOf(x.p, k, ex))}${before && !before.p.pre && !x.p.pre ? ` · ${gap(before.p.t, x.p.t)}` : ''}`}</span></span>${ic('chevR', 18, 2, 'n-chev')}</button>`; }).join('')}</div>`;
       // still to come: those after the next one
       const comeRow = v => { const pt = paceText(L, v, false); return `<div class="n-row ld7-row"><span class="ld7-v">${num1(v)}</span><span class="n-rowt"><span class="n-rown">${esc(away(Math.round((v - L.best.v) * 100) / 100, k))} to go</span>${pt ? `<span class="n-rows">${pt}</span>` : ''}</span></div>`; };
       // a folded part: "225 to 500 kg · 12 milestones, every 25 kg"; a tap opens it, one at a time
       const fold = f => { const id8 = String(f.from), on = open8 === id8; return f.v.length === 1 ? comeRow(f.from) : `<button type="button" class="n-row ld8-fold${on ? ' on' : ''}" data-act="ldFold" data-g="${id8}" aria-expanded="${on}"><span class="n-rowt"><span class="n-rown">${pre(ex)}${fw(f.from)} to ${fw(f.to)}\u00a0${u}</span><span class="n-rows">${plural(f.v.length, 'milestone')}, every ${f.step} ${u}</span></span>${ic('chevD', 18, 2, 'n-chev')}</button>${on ? f.v.map(comeRow).join('') : ''}`; };
       if (L.come.length > 1) h += `<div class="sec-h"><span>Still to come</span>${k === 'r' ? '' : `<span class="dim">up to ${lb() ? '2,200 lb' : '1,000 kg'}</span>`}</div><div class="card n-rowsbox ld7-list ld7-come" id="ld7Come">${L.come.slice(1).map(comeRow).join('')}${L.folds.map(fold).join('')}</div>${k === 'r' ? '<button type="button" class="btn block mb12" data-act="ldMore">Show 5 more</button>' : ''}`;
       // its records, each with its day
-      const fact = (nm, v, p) => `<button type="button" data-act="openSession" data-id="${esc(p.id)}" class="n-row ld7-f"><span class="n-rowt"><span class="n-rows">${nm}</span><span class="n-rown">${v}</span><span class="n-rows">${esc(A.fmtDate(p.t))}</span></span>${ic('chevR', 18, 2, 'n-chev')}</button>`;
+      const fact = (nm, v, p) => `<button type="button" ${openOf(p, ex)} class="n-row ld7-f"><span class="n-rowt"><span class="n-rows">${nm}</span><span class="n-rown">${v}</span><span class="n-rows">${esc(dayOf(p))}</span></span>${ic('chevR', 18, 2, 'n-chev')}</button>`;
       h += `<div class="sec-h"><span>Your records on it</span></div><div class="card n-rowsbox ld7-facts" id="ld7Facts">${fact(k === 'r' ? 'Most reps in one set' : 'Heaviest', esc(setOf(L.best, k, ex)), L.best)}${k === 'w' && reps && F.e ? fact('Best set', `${pre(ex)}${A.fmtW(F.e.w)}\u00a0${u}\u00a0×\u00a0${A.fmtW(F.e.r)}${ex.track === 'weight' ? ` <span class="ld7-est">(1\u00a0rep ≈ ${A.fmtW(Math.round(F.e.v * 2) / 2)}\u00a0${u})</span>` : ''}`, F.e) : ''}${reps && F.vol ? fact('Most in one workout', `${A.fmtBig(F.vol.v)}\u00a0${u}`, F.vol) : ''}</div>
         <button type="button" class="btn block mb12" data-act="openEx" data-id="${esc(ex.id)}">See the exercise</button>
         <p class="xs dim ld7-note">${k === 'r' ? 'A milestone is every 5 reps in one set without added weight. Each day here is the first time. The pace is a straight line through your best set of each workout in the last 12 weeks.' : `A milestone is a round number: ${M8.say(lb())}. Each day here is the first time. The pace is a straight line through your heaviest set of each workout in the last 12 weeks.`}</p>`;

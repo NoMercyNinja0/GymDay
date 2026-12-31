@@ -139,5 +139,5 @@
     const base = String(s.dayName || 'Workout').slice(0, 76), taken = n => D.days.some(d => d.name.toLowerCase() === n.toLowerCase()); let name = base; for (let k = 2; taken(name) && k < 50; k++) name = `${base} ${k}`;
     const d = S.addDay(name, items); A.go('day', { id: d.id }); toast(`Kept as a day: ${name}`);
   };
-  window.More177 = { itemsOf };
+  window.More177 = { itemsOf, gap };
 })();

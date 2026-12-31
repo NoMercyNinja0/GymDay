@@ -19,7 +19,7 @@
 
   // ---------------------------------------------------------------- what everything had added up to by the end of one workout
   function upTo(sid) {
-    const by = new Map(), gr = new Map(); let n = 0, first = 0, tot = 0;
+    const b8 = window.Own180 ? window.Own180.totals() : { n: 0, kg: 0 }, by = new Map(), gr = new Map(); let n = b8.n, first = 0, tot = b8.kg; if (b8.kg > 0) by.set('·', b8.kg);          // 1.80: from before GymDay
     for (let i = D.sessions.length - 1; i >= 0; i--) {
       const s = D.sessions[i], once = L.sum(s).once; n++; if (!first) first = s.start;
       for (const it of s.items || []) {
@@ -47,11 +47,12 @@
       <p class="small muted lf8-say">${esc(T[p][3](L.wt(W)))}</p>${srcBtn(p)}`;
     if (passed) {
       const s = D.sessions.find(x => { const b = all.by[x.id]; return b && b[0] < W && b[1] >= W; });
+      if (!s && window.Own180 && window.Own180.totals().kg >= W) h += `<p class="small muted lf8-note">You had lifted that before GymDay.</p>${window.Own180.link('Change your totals')}`;          // 1.80
       if (s) {
         const u = upTo(s.id), days = Math.round((s.start - u.first) / DAY), prev = i > 0 ? D.sessions.find(x => { const b = all.by[x.id], w0 = T[PATH[i - 1]][0]; return b && b[0] < w0 && b[1] >= w0; }) : null;
         const since = prev && prev.id !== s.id ? D.sessions.filter(x => x.start > prev.start && x.start <= s.start).length : 0, top = u.ex.slice(0, 5), mx = top.length ? top[0][1] : 1, g = u.gr.slice(0, 3).filter(x => x[1] / u.tot >= 0.08);
-        h += `<button type="button" class="card lf8-when" data-act="openSession" data-id="${esc(s.id)}"><span class="grow"><b>You passed it in your ${nth(u.n)} workout</b><span>${esc(s.dayName || 'Workout')} · ${esc(A.fmtDate(s.start))}${u.n > 1 ? ` · ${days < 1 ? 'the same day as your first' : `${plural(days, 'day')} after your first`}` : ''}</span>${since > 0 && i > 0 ? `<span>${plural(since, 'workout')} after ${esc(T[PATH[i - 1]][1])}</span>` : ''}</span>${ic('chevR', 20, 2)}</button>`;
-        if (top.length) h += `<div class="sec-h lf8-h"><span>What got you there</span><span class="dim">${esc(big(u.tot))}</span></div><div class="card lf8-ex">${top.map(([id, v]) => { const ex = S.getEx(id); return `<div class="lf8-row"><span class="lf8-n">${esc(ex ? ex.name : 'Exercise')}</span><span class="lf8-v">${esc(big(v))}</span><span class="lf8-bar"><i style="width:${Math.max(3, Math.round(v / mx * 100))}%"></i></span></div>`; }).join('')}${u.ex.length > top.length ? `<p class="xs dim lf8-more">and ${plural(u.ex.length - top.length, 'more exercise')}</p>` : ''}</div>
+        h += `<button type="button" class="card lf8-when" data-act="openSession" data-id="${esc(s.id)}"><span class="grow"><b>You passed it in your ${nth(u.n)} workout</b><span>${esc(s.dayName || 'Workout')} · ${esc(A.fmtDate(s.start))}${u.n > 1 && !(window.Own180 && window.Own180.totals().n) ? ` · ${days < 1 ? 'the same day as your first' : `${plural(days, 'day')} after your first`}` : ''}</span>${since > 0 && i > 0 ? `<span>${plural(since, 'workout')} after ${esc(T[PATH[i - 1]][1])}</span>` : ''}</span>${ic('chevR', 20, 2)}</button>`;
+        if (top.length) h += `<div class="sec-h lf8-h"><span>What got you there</span><span class="dim">${esc(big(u.tot))}</span></div><div class="card lf8-ex">${top.map(([id, v]) => { const ex = S.getEx(id); return `<div class="lf8-row"><span class="lf8-n">${esc(id === '·' ? 'Before GymDay' : ex ? ex.name : 'Exercise')}</span><span class="lf8-v">${esc(big(v))}</span><span class="lf8-bar"><i style="width:${Math.max(3, Math.round(v / mx * 100))}%"></i></span></div>`; }).join('')}${u.ex.length > top.length ? `<p class="xs dim lf8-more">and ${plural(u.ex.length - top.length, 'more exercise')}</p>` : ''}</div>
           <p class="small muted lf8-note">Everything you had lifted by the end of that workout${g.length ? `: mostly ${esc(g.map(x => `${String(x[0]).toLowerCase()} (${Math.round(x[1] / u.tot * 100)}%)`).join(', ').replace(/, ([^,]*)$/, ' and $1'))}` : ''}.</p>`;
         const x = kg / W; if (x >= 2) h += `<p class="small muted lf8-note">By now you have lifted its weight ${x >= 10 ? A.fmtBig(Math.floor(x)) : Math.floor(x * 10) / 10} times over.</p>`;
       }

@@ -24,7 +24,7 @@ public class ReminderReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         try {
             if (i != null && ACTION_STILL.equals(i.getAction())) {
-                WorkoutNotifier.remind(c, "Still training?", "Your workout is still running. Tap to finish it or keep going.");
+                WorkoutNotifier.remind(c, "Still training?", "Your workout is still running. Tap to finish it or keep going.", "still");
                 return;
             }
             if (i != null && ACTION.equals(i.getAction())) {

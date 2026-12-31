@@ -99,6 +99,7 @@
     ['🧠', 'What GymDay remembers', 'memory remembers usual foods often jam pack scan picture sizes answers oil sugar forget ai meal read', foodTab(() => ACT.rdMemOpen && ACT.rdMemOpen()), () => calOn() && !!window.Read && window.__calm !== false],
     ['★', 'Favourite foods', 'favorite favorites favourites star starred saved one tap', foodTab(() => ACT.kcFavList && ACT.kcFavList()), () => calOn() && !!ACT.kcFavList && window.__calm !== false],          // 1.47.1 (12)
     ['🏃', 'Add an activity', 'sport walk run swim cycle cricket football badminton yoga steps burnt cardio manual', quick('activity'), calOn],
+    ['👟', 'Steps', 'steps walked today step count type my steps pedometer walking 10000', () => ACT.owSteps && ACT.owSteps(), () => !!window.Own180 && calOn()],          // 1.80
     ['🔥', 'Calories burnt', 'burn everyday resting workouts watch active', foodTab(() => ACT.kcBurntWhy && ACT.kcBurntWhy()), calOn],
     ['🎯', 'Daily target', 'calorie goal gain lose cut bulk maintain keep weight plan protein target', foodTab(() => ACT.kcPlan && ACT.kcPlan()), calOn],
     ['🙂', 'About me', 'height age sex activity level body details', foodTab(() => ACT.kcMe && ACT.kcMe()), calOn],
@@ -111,6 +112,8 @@
     ['💪', 'Muscles', 'sets per muscle body map volume weekly balance my week lagging behind', page('history', 'muscles')],
     ['🏆', 'Records', 'personal best pr max heaviest 1rm milestones milestone ladder round number every exercise all weights', page('history', 'records')],
     ['🐘', 'Your shelf', 'real life things shelf collection every workout car tiger elephant camel what my workouts were', () => { A.setRoot('history'); A.go('shelf'); }, () => !!window.Lifted177 && window.Lifted171.on() && (!window.Use || window.Use.gym())],          // 1.77
+    ['🏅', 'Before GymDay', 'old records past best before the app previous totals workouts done earlier heaviest lift farthest run fastest 5 km 5k import history count it in', page('history', 'before'), () => !!window.Own180 && (!window.Use || window.Use.gym())],          // 1.80
+    ['📱', 'Cards or lists', 'cards list swipe swiping scroll reels feed one thing at a time big numbers large one set on each screen simple view layout how pages look whole page old page back', () => ACT.lkOpen && ACT.lkOpen(), () => !!window.Look181],          // 1.81
     ['📈', 'Strength level', 'beginner intermediate advanced standards how strong', page('history', 'strength')],
     ['⚖️', 'Balance', 'push pull ratio front back upper lower', page('history', 'balance')],
     ['📊', 'Eaten and burnt', 'graph chart calories in and out deficit surplus burned against eaten each day week by week target difference', () => { A.setRoot('calories'); A.go('calories', { part: 'more' }); }, () => !!window.Graph172 && window.Graph172.on() && !!window.Calories && window.Calories.on()],          // 1.72

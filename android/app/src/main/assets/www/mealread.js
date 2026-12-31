@@ -31,6 +31,9 @@
   const grams = it => it.n * it.each;
   const amount = it => (byWeight(it) ? `${g1(grams(it))} ${it.unit}` : `${frac(it.n, it.dec)} ${(UN[it.unit] || UN.serving)[it.n > 1.01 ? 1 : 0]}`);
 
+  // 1.80: "1 katori (130 g)": a katori on a photo is the bowl that was seen, so its weight is said, as for a food added by hand
+  const amountG = it => (byWeight(it) || !(grams(it) > 0) ? amount(it) : `${amount(it)} (${grams(it) >= 10 ? Math.round(grams(it)) : g1(grams(it))} ${wt(it)})`);
+
   // ---------------------------------------------------------------- can this phone ask for a read just now?
   const LS = 'gymday-noread';
   let srvOff = 0; try { srvOff = +localStorage.getItem(LS) || 0; } catch (e) { }
@@ -144,8 +147,27 @@
     else if (grams(it) > 0) { t.unit = wt(it) === 'ml' ? 'ml' : 'g'; t.each = 1; t.n = Math.max(1, Math.round(grams(it))); }
     t.sure = it.sure; return t;
   }
+  // 1.80: a food of the list under the name the AI read takes the list's numbers for 100 g, as when it is picked by hand: one food had two ("Greek yogurt": 97 from a
+  // photo, 67 by hand). ai: the AI's own numbers, kept beside it for "Use the photo's guess". Left as it was read: what the person taught GymDay, a pack's label,
+  // an order, a dish they make with little or much oil (the AI was told; the list has the usual recipe), and everything when it is off in Settings
+  const listOn = () => st().listNum !== 0 && window.__list180 !== false;
+  function toList(it) {
+    const Fd = F(); if (!listOn() || !Fd || !Fd.sameFood || it.id || it.lab || it.mem || it.kt || it.pk || it.wb || it.est || it.uz) return it;
+    let x = null; try { x = Fd.sameFood(it.name, { out: it.src === 'out', per: it.per }); } catch (e) { /* as it was read */ } if (!x) return it;
+    const oil = oilNow(); if ((oil === 'little' || oil === 'lot') && it.src !== 'out' && Fd.oily && Fd.oily(x)) return it;
+    const b = Fd.dbFood(x).base; it.ai = Object.assign({}, it.per); it.id = x.id; it.per = Object.assign({}, it.per, { kcal: b.kcal, p: b.p, c: b.c, f: b.f, fib: b.fib }); return it;
+  }
   const total = () => R.items.reduce((a, it) => { const v = vals(it); for (const k in a) a[k] += v[k] || 0; return a; }, { kcal: 0, p: 0, c: 0, f: 0, fib: 0 });
   const stepOf = it => (byWeight(it) ? (it.n >= 300 ? 50 : it.n >= 60 ? 10 : 5) : /^(piece|slice|scoop|packet|handful)$/.test(it.unit) ? (it.n % 1 || it.n < 1 ? 0.5 : 1) : 0.5);
+
+  // what the opened row says about it, and the way back to the AI's own numbers (remembered for this food, as every change is)
+  const listTxt = it => { const Fd = F(), x = it.ai && it.id && Fd && Fd.rowById ? Fd.rowById(it.id) : null; return x ? `Counted as “${String(x.name).replace(/\s*\([^)]*\)/g, '').trim()}” in the food list: ${n0(it.per.kcal)} kcal in 100 g` : ''; };
+  const aiKcal = it => grams(it) * num(it.ai && it.ai.kcal) / 100, aiTxt = it => (it.ai && Math.abs(aiKcal(it) - vals(it).kcal) >= 5 ? `Use the ${R && R.photo ? 'photo’s' : 'AI’s'} guess: ${n0(aiKcal(it))} kcal` : '');
+  ACT.rdAiNum = el => {
+    const mine = R, it = mine && !mine.busy && mine.items[+el.dataset.i]; if (!it || !it.ai) return; const was = { id: it.id, per: it.per, ai: it.ai, sure: it.sure }, k = fold(it.name), old = mem().foods[k] ? JSON.stringify(mem().foods[k]) : '', d = Math.round(aiKcal(it) - vals(it).kcal);
+    it.per = Object.assign({}, it.ai); it.id = ''; delete it.ai; keepMem(it, 'changed', { how: true }); S.save(true); paint(); const say = `${it.name}: ${d > 0 ? '+' : '−'}${n0(Math.abs(d))} kcal, from now on`, U = window.Motion && window.Motion.undoToast;
+    if (U) U(say, () => { if (old) mem().foods[k] = JSON.parse(old); else delete mem().foods[k]; Object.assign(it, was); S.save(true); if (R === mine) paint(); }); else toast(say);
+  };
 
   // ---------------------------------------------------------------- the meal being checked
   let R = null;        // { pics, text, meal, t0, items, questions, note, busy, err, fixing, editId, photo, say (the Fix box's words), fixes (what was already put right) }
@@ -195,7 +217,7 @@
   const withUs = more => { const me = Object.assign({}, aboutMe() || {}, (more && more.me) || {}); return Object.assign({}, more || {}, { me: Object.keys(me).length ? me : undefined }); };
   // asIs (1.74): an order: names and quantities from a list, not sizes from a photo
   function take(mine, read, asIs) {
-    mine.items = read.items.map(fresh).map(it => (asIs ? it : useMem(it, mine.photo)));
+    mine.items = read.items.map(fresh).map(it => (asIs ? it : toList(useMem(it, mine.photo))));
     const K = !asIs && mine.photo && C() && C().photoK ? C().photoK() : null; mine.pc = null;
     mine.items.forEach(it => { it.g0 = grams(it); if (K && !it.lab && it.sure < 2 && !(it.mem && it.each > 0 && mem().foods[fold(it.name)] && mem().foods[fold(it.name)].each)) { if (byWeight(it)) it.n = Math.round(it.n * K.k); else it.each = r1(it.each * K.k); it.pc = K.k; mine.pc = K; } });
     mine.r0 = asIs ? null : read.items.map((x, i) => { mine.items[i].r8 = i; return { x: fresh(x).name, g: mine.items[i].g0 }; });          // 1.78 (105): what the read said (r8: which of them a line is)
@@ -297,7 +319,7 @@
         if (k === 'kcal' && v > 0 && it.ref) {          // their own calories: the food keeps its make-up, scaled; no longer the list's own numbers
           const r = it.ref.kcal > 0 ? v / it.ref.kcal : 0, q = 100 / (grams(it) || 100);
           it.per = Object.assign({}, it.ref.per); if (r > 0) { for (const m of Object.keys(it.per)) if (it.per[m] != null) it.per[m] = it.per[m] * r; } else it.per.kcal = v * q;
-          it.id = ''; it.kt = 1; delete it.wb;
+          it.id = ''; it.kt = 1; delete it.wb; delete it.ai;
         }
         paintRow(i, t);
       });
@@ -306,7 +328,7 @@
   // numbers only: the row's text and the totals, without redrawing the box being typed in
   function paintRow(i, keep) {
     const it = R.items[i], v = vals(it), set = (id, s) => { const e = $(id); if (e) e.textContent = s; };
-    set('#rdK' + i, n0(v.kcal)); set('#rdN' + i, amount(it)); set('#rdA' + i, amount(it)); set('#rdE' + i, byWeight(it) ? '' : `${g1(it.each)} ${wt(it)} each`);
+    set('#rdK' + i, n0(v.kcal)); set('#rdN' + i, amount(it)); set('#rdA' + i, amountG(it)); set('#rdL' + i, listTxt(it)); { const b = $('#rdG' + i); if (b) { b.textContent = aiTxt(it); b.hidden = !b.textContent; } } set('#rdE' + i, byWeight(it) ? '' : `${g1(it.each)} ${wt(it)} each`);
     if (keep) for (const [k, v] of [['n', r3(it.n)], ['each', r1(it.each)], ['g', it.gw || byWeight(it) ? g1(grams(it)) : '']]) { const b = document.querySelector(`[data-rd="${k}"][data-i="${i}"]`); if (b && b !== keep) { b.value = v; if (k === 'g') b.placeholder = g1(grams(it)); } }
     paintSum();
   }
@@ -356,12 +378,16 @@
   ACT.rdAns = el => {
     const k = +el.dataset.k, j = +el.dataset.j, q = R && R.questions[k], it = q && R.items[q.i]; if (!it) return;
     if (j >= 0) {
-      const o = q.options[j], set = o.set || {}, was = vals(it).kcal;
+      const o = q.options[j], was = vals(it).kcal; let set = o.set || {};
+      const ai = it.ai, k0 = fold(it.name); if (ai && (set.id != null || set.per || (set.name && fold(set.name) !== k0))) {          // 1.80: another food: its own numbers; the same one made another way: the list's, and the difference the answer makes to the AI's
+        delete it.ai; if (!set.id) it.id = ''; const other = set.name && fold(set.name) !== k0;
+        if (other) it.per = Object.assign({}, ai); else if (!set.id && set.per) { const L = it.per, d = {}; for (const f of ['p', 'c', 'f', 'fib', 'kcal']) if (set.per[f] != null) d[f] = Math.max(0, num(L[f]) + num(set.per[f]) - num(ai[f])); if (d.kcal == null) d.kcal = Math.max(0, Math.round(num(L.kcal) + [['p', 4], ['c', 4], ['f', 9], ['fib', 2]].reduce((n, [f, q]) => n + (set.per[f] != null ? q * (num(set.per[f]) - num(ai[f])) : 0), 0))); set = Object.assign({}, set, { per: Object.assign({}, set.per, d) }); }
+      }
       for (const f of ['n', 'each', 'name', 'unit', 'src', 'proc']) if (set[f] != null && set[f] !== '') it[f] = set[f];
       if (set.id != null) it.id = set.id; if (Array.isArray(set.made)) it.made = set.made.slice(0, 5); if (set.add) it.add = { fat: num(set.add.fat), sugar: num(set.add.sugar) };
       if (set.per) { if (set.per.kcal == null) { const p = Object.assign({}, it.per, set.per); set.per.kcal = Math.round(4 * num(p.p) + 4 * num(p.c) + 9 * num(p.f) + 2 * num(p.fib)); } Object.assign(it.per, set.per); }
       if (byWeight(it) && it.each !== 1) { it.n = it.n * it.each; it.each = 1; }
-      it.sure = 2; delete it.kt;
+      it.sure = 2; delete it.kt; if (set.name && fold(set.name) !== k0 && !set.id) toList(it);
       keepMem(it, 'answer', { how: true, size: set.each != null });
       if (/\b(oil|ghee|butter)\b/i.test(q.q)) { const lv = /\b(little|less|light|no )\b/i.test(o.label) ? 'little' : /\b(lot|lots|more|extra|rich|heavy)\b/i.test(o.label) ? 'lot' : /\b(normal|usual|some)\b/i.test(o.label) ? 'normal' : ''; if (lv) mem().oilN[lv] = (mem().oilN[lv] || 0) + 1; }
       S.save(true);
@@ -390,8 +416,8 @@
     if (R !== mine || mine.run !== run) return; mine.busy = false; mine.fixing = false; mine.now = '';
     if (err || !r || !r.read || !Array.isArray(r.read.items) || !r.read.items.length) { mine.say = say; sheet(); toast((err && err.message) || 'That couldn’t be put right just now. Change it with − and +, or tap the food.'); return; }      // the words stay in the box, the button stays Fix, nothing is saved
     mine.items = r.read.items.map(fresh).map(it => {
-      const old = before.find(b => b.k === fold(it.name)); if (!old) return it; if (old.it.r8 != null) it.r8 = old.it.r8;
-      if (old.it.id && !it.id && inList(old.it.id) && Math.abs(num(old.it.per.kcal) - num(it.per.kcal)) < 1.5) { it.id = old.it.id; it.per = Object.assign({}, old.it.per); for (const f of ['uz', 'k5']) if (old.it[f]) it[f] = old.it[f]; }          // 1.75: a food picked from the list keeps its numbers
+      const old = before.find(b => b.k === fold(it.name)); if (!old) return /\b(k?cals?|calories?|kj|protein|carbs?|fat|sugar|oil|ghee|butter|cream|cheese|less|more|light|low|label|pack|made (?:with|of|from))\b/i.test(say) ? it : toList(it); if (old.it.r8 != null) it.r8 = old.it.r8;
+      if (old.it.id && !it.id && inList(old.it.id) && Math.abs(num(old.it.per.kcal) - num(it.per.kcal)) < 1.5) { it.id = old.it.id; it.per = Object.assign({}, old.it.per); for (const f of ['uz', 'k5', 'ai']) if (old.it[f]) it[f] = old.it[f]; }          // 1.75: a food picked from the list keeps its numbers
       const o = old.it, same = Math.abs(grams(o) - grams(it)) < 0.5 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5 && (o.id || '') === (it.id || '');
       if (o.b0) it.b0 = o.b0;          // 1.74: an order's line: its first estimate, and a place's own numbers when the words changed neither them nor the size
       if (o.wb && Math.abs(o.each - it.each) < 0.6 && Math.abs(num(o.per.kcal) - num(it.per.kcal)) < 1.5) { it.wb = o.wb; it.id = o.id; it.per = o.per; it.each = o.each; it.sure = o.sure; return it; }
@@ -518,5 +544,5 @@
     <div class="row" style="padding:6px 0"><div class="grow">What GymDay remembers<div class="xs dim">${US() ? `Your usual foods (${US().count()}), sizes and how your food is made` : `Your usual sizes and how your food is made, from your answers: ${memList().length} food${memList().length === 1 ? '' : 's'}`}</div></div><button class="btn sm" data-act="rdMemOpen">Open</button></div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optRead') { st().kcRead = t.checked; S.save(true); toast(t.checked ? 'The AI reads your meals' : 'Meals are matched to the food list'); } });
 
-  window.Read = { again, asWas: () => { if (R && R.busy && R.keep8) { asWas(R); return true; } return false; }, kit: { cur: () => R, sheet: () => sheet(), take, paint: () => paint(), fresh, tableItem, vals, grams, byWeight, amount, wt, frac, g1, n0, mem, lineOf, itemOf, dot, editHtml, MEALS }, can, onlyNet, bg, openRead, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
+  window.Read = { again, asWas: () => { if (R && R.busy && R.keep8) { asWas(R); return true; } return false; }, kit: { cur: () => R, sheet: () => sheet(), take, paint: () => paint(), fresh, tableItem, toList, listTxt, aiTxt, vals, grams, byWeight, amount, amountG, wt, frac, g1, n0, mem, lineOf, itemOf, dot, editHtml, MEALS }, can, onlyNet, bg, openRead, photo: (pics, o) => start(Object.assign({}, o || {}, { pics })), text: (text, o) => start(Object.assign({}, o || {}, { text })), edit, memSheet, mem, factLines, aboutMe, vals, amount, lineOf, itemOf, draft: () => R, UN };
 })();
