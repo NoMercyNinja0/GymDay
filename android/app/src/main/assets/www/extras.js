@@ -50,7 +50,7 @@
       if (s.start < back || s.keep === false) continue;
       for (const it of s.items) {
         if (it.skipped) continue; const ex = S.getEx(it.ex); if (!ex || ex.track === 'time') continue;
-        let best = 0; for (const x of (it.sets || [])) if (x.done) best = Math.max(best, strength(x));
+        let best = 0; for (const x of (it.sets || [])) if (x.done && x.kind !== 'm') best = Math.max(best, strength(x));
         if (!best) continue;
         const p = per[ex.id] || (per[ex.id] = { ex, recent: 0, rn: 0, prev: 0, pn: 0 });
         if (s.start >= from) { p.rn++; p.recent = Math.max(p.recent, best); } else { p.pn++; p.prev = Math.max(p.prev, best); }

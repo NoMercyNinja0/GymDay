@@ -58,7 +58,7 @@
     function find(o) { if (!o.n) return null; const L = $$(`#view [data-act="${o.n.a}"]`).filter(x => (x.dataset.id || '') === o.n.id && (x.dataset.p || x.dataset.v || '') === o.n.p); const el = L.find(x => x.textContent.trim().slice(0, 60) === o.n.t) || L[0]; return el ? el.closest(ROW) || el : null; }
     // run(change, play): the change of page inside a view transition; play(vt) draws the movement, or nothing moves when it was no change of page
     // 1.78: what moved the two pictures is ended with the move. Left standing (they fill), it lay over the next move, and with a number marked in a box Chrome 158 ended the whole page there: a workout begun
-    // with a tap on its day, a number touched, back. (30 Dec, found by the random walks; the smallest page that shows it is in the build note.) A marking is taken away before a move as well.
+    // with a tap on its day, a number touched, back. A marking is taken away before a move as well.
     let moves = [];
     function run(change, play) {
       const mine = moves = []; let over = false; try { const s = window.getSelection(); if (s && s.type === 'Range') s.removeAllRanges(); } catch (e) { /* nothing marked */ }

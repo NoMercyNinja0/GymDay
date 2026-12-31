@@ -21,7 +21,11 @@
    towards the foods (in a food box) or the exercise names (in a workout box). The sound never leaves the phone. Hindi and
    Tamil, a phone without the model, and "Use the phone's speech service" in Settings keep the phone's speech service.
    1.59.1: while the phone asks for the microphone (the first time), the panel stays open ("asking"): it used to close when the
-   question came up, and the phone then listened with nothing on the screen. */
+   question came up, and the phone then listened with nothing on the screen.
+   1.79: everywhere it listens until Send or
+   Stop: no limit of 3 minutes, no end after a minute of silence, and a set said aloud or an answer to Do it for me is no longer taken
+   at the first pause. The screen stays on while words come (after 2 minutes without one it may go dark as usual), and what was
+   said is kept when GymDay leaves the screen. window.__speak179 = false: as in 1.78. */
 (function () {
   const A = window.App, S = window.Store;
   if (!A || !S) return;
@@ -29,6 +33,11 @@
   const N = S.isAndroid ? window.Android : (window.__native || null);
   const has = f => !!N && typeof N[f] === 'function';
   const ON = () => window.__calm !== false && window.__speech2 !== false;
+  const S179 = () => window.__speak179 !== false && D.settings.spPause !== true;          // (Settings → More features → Stop listening by itself: as in 1.78)
+  if (window.__speak179 !== false && S.hasData && S.hasData() && S.meta.seenVer != null && S.meta.seenVer < 117 && S.meta.sp9 == null) { S.meta.sp9 = 1; S.saveMeta(); }          // said once to whoever knows it the other way
+  // 1.79: the screen stays on while someone speaks to GymDay; after 2 minutes without a word the phone may put it out as usual
+  let lit = 0, litT = 0; const stayOn = on => { try { if (has('keepAwake')) N.keepAwake(!!on); } catch (e) { /* no such switch */ } };
+  function light(on) { clearTimeout(litT); if (!S179()) return; if (on) { if (!lit) { lit = 1; stayOn(true); } litT = setTimeout(() => light(false), window.__dimMs || 120000); return; } if (!lit) return; lit = 0; stayOn(!!(D.settings.keepOn === true && D.active && A.top && A.top().name === 'session')); }
   // 1.59: GymDay's own listener (window.__ears stands in for it in tests)
   const EN = () => window.__ears || (has('earsInfo') ? N : null);
   let einfo = null, einfoT = 0;
@@ -172,12 +181,13 @@
   const ERR = { 9: 'GymDay needs the microphone to hear you. Allow it in the phone’s Settings → Apps → GymDay → Permissions.', 2: 'The speech service needs a connection, or its offline language pack.', 1: 'The speech service needs a connection, or its offline language pack.', 12: 'This phone’s speech service doesn’t have that language. Try English.', 13: 'This phone’s speech service doesn’t have that language yet. Try English.',
     20: 'GymDay’s voice model didn’t start. Try again, or use the phone’s speech service this time.', 21: 'GymDay’s voice model isn’t on this phone any more.',
     22: 'The more accurate voice model couldn’t start on this phone, so GymDay switched to the standard one. If it has to download (142 MB), voice works again when that’s done.' };          // 1.63
+  const sendWord = () => (P.on ? P.on.label : P.mode === 'set' ? 'Log it' : 'Send');
   function html() {
     const langs = `<div class="vx-langs" role="group" aria-label="Language">${LANGS.map(([k, nm]) => `<button class="chip sm ${lang() === k ? 'on' : ''}" data-act="vxLang" data-v="${k}" aria-pressed="${lang() === k}">${nm}</button>`).join('')}</div>`;
-    if (P.state === 'listen') return `<div class="vx-h vx-hl"><div class="vx-k vx-kl">${ICON('vx-ico vx-on')}Listening${P.cont ? `<span class="vx-k2">until you tap Stop or ${P.on ? P.on.label : 'Send'}</span>` : ''}</div>${langs}</div>
+    if (P.state === 'listen') return `<div class="vx-h vx-hl"><div class="vx-k vx-kl">${ICON('vx-ico vx-on')}Listening${P.cont ? `<span class="vx-k2">until you tap Stop or ${sendWord()}</span>` : ''}</div>${langs}</div>
       <div class="vx-wave" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => `<i style="height:${barH(i)}px"></i>`).join('')}</div>
       <div class="vx-live" id="vxLive" aria-live="polite">${liveHtml()}</div>
-      ${P.cont ? `<div class="row vx-btns"><button class="btn vx-x" data-act="vxCancel" aria-label="Cancel">✕</button><button class="btn grow" data-act="vxStop">Stop</button><button class="btn primary grow" data-act="vxSend">${P.on ? P.on.label : 'Send'}</button></div>`
+      ${P.cont && S179() && S.meta.sp9 === 1 ? '<div class="vx-nw" id="vxNew"><span>New: a pause no longer ends it.</span><button type="button" class="n-link" data-act="vxPause">Change</button></div>' : ''}${P.cont ? `<div class="row vx-btns"><button class="btn vx-x" data-act="vxCancel" aria-label="Cancel">✕</button><button class="btn grow" data-act="vxStop">Stop</button><button class="btn primary grow" data-act="vxSend">${sendWord()}</button></div>`
         : `<div class="row vx-btns"><button class="btn" data-act="vxCancel">Cancel</button><button class="btn primary grow" data-act="vxDone">${P.on ? P.on.label : 'Done'}</button></div>`}`;
     if (P.state === 'offer' || P.state === 'dl' || P.state === 'up') return offerHtml();
     if (P.state === 'fix') return `<div class="vx-h"><div class="vx-k">Checking the words with AI…</div></div><div class="vx-live" id="vxFix"><span class="kc-spin"></span> ${esc(P.words.map(x => x.t).join(' '))}</div><div class="row vx-btns"><button class="btn grow" data-act="vxAiSkip">Use as heard</button></div>`;
@@ -195,17 +205,19 @@
         : `<p class="xs muted vx-hint">${unsure ? 'Tap an underlined word to change it.' : P.words.some(x => x.fixed && x.t0 != null) ? 'Words GymDay put right are marked: tap one to see what it heard.' : 'Tap any word to change it.'}</p>`}
       ${P.aiDone ? '<p class="xs muted vx-ai-st" id="vxAiSt">Checked with AI.</p>' : P.aiFail ? '<p class="xs muted vx-ai-st" id="vxAiSt">Couldn’t check with AI just now: these are GymDay’s own words.</p>' : ''}
       ${P.aiAsk && D.settings.vxAi == null && aiCan() ? `<div class="vx-ai" id="vxAiAsk"><div class="small"><b>Check these words with AI?</b></div><p class="xs muted mt4">Some words weren’t clear. GymDay can send the words it heard (never your voice) to GymDay’s server, which asks <b>Claude, an AI made by Anthropic</b>, what food you most likely said. Nothing else about you goes, and nothing is kept. You can change this in Settings → Food.</p><div class="row mt8" style="gap:8px"><button class="btn sm" data-act="vxAiNo">Not now</button><button class="btn sm primary grow" data-act="vxAiYes"${A.tok}>Check with AI</button></div></div>` : ''}
-      <div class="row vx-btns"><button class="btn" data-act="vxAgain">Say it again</button><button class="btn primary grow" data-act="vxUse">${P.on ? P.on.label : 'Use this'}</button></div>`;
+      <div class="row vx-btns"><button class="btn" data-act="vxAgain">Say it again</button><button class="btn primary grow" data-act="vxUse">${P.on ? P.on.label : P.mode === 'set' ? 'Log it' : 'Use this'}</button></div>`;
   }
   // 1.58: a word's choices: what GymDay put it right to (fx), what was heard (t0), what is shown, the other guesses; each once
   const choices = w => { const out = []; for (const o of [w.fx, w.t0, w.t].concat(w.opts || [])) if (o && !out.some(x => fold(x) === fold(o))) out.push(o); return out; };
   const barH = i => { const v = P && P.rms[P.rms.length - 28 + i]; return Math.round(4 + (v == null ? 0 : Math.max(0, Math.min(1, (v + 2) / 12))) * 30); };
   function paint() { if (!P) return; if (P.mode === 'answer') { if (P.onState) P.onState(P.state); return; } const r = root(); if (P.held) { r.classList.add('hidden'); r.innerHTML = ''; return; } r.innerHTML = html(); r.classList.remove('hidden'); r.dataset.state = P.state; if (P.edit) { const i = document.getElementById('vxEditIn'); if (i) { i.focus(); i.select(); i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.vxEditOk(); } }); } } }
-  function close() { const a = P && P.mode === 'answer' ? P : null, h = P && P.held && !P.passed ? P.on : null; clearTimeout(P && P.guard); clearTimeout(P && P.qT); P = null; const r = document.getElementById('vxPanel'); if (r) { r.classList.add('hidden'); r.innerHTML = ''; } if (a && !a.given && a.onState) a.onState('none'); if (h) h.none(); }          // (1.71.2: the box whose own screen shows the wait is told that no words will come)
+  ACT.vxPause = () => { D.settings.spPause = true; S.save(true); S.meta.sp9 = 0; S.saveMeta(); const x = document.getElementById('vxNew'); if (x) x.remove(); toast('From the next time it stops by itself after a pause. Settings → More features'); };
+  function close() { if (S.meta.sp9 === 1 && document.getElementById('vxNew')) { S.meta.sp9 = 0; S.saveMeta(); } light(false); const a = P && P.mode === 'answer' ? P : null, h = P && P.held && !P.passed ? P.on : null; clearTimeout(P && P.guard); clearTimeout(P && P.qT); P = null; const r = document.getElementById('vxPanel'); if (r) { r.classList.add('hidden'); r.innerHTML = ''; } if (a && !a.given && a.onState) a.onState('none'); if (h) h.none(); }          // (1.71.2: the box whose own screen shows the wait is told that no words will come)
   // 1.78 (idea 47): while it keeps listening, a minute without a word ends it: the microphone and the on-device model work hard all that
   // time. What was heard is there to check, as after Stop; with nothing heard the panel closes. Only words count, not noise.
   const QUIET = () => window.__quietMs || 60000;
   function quiet(first) {
+    if (S179()) { if (P && P.state === 'listen') light(true); return; }          // 1.79: only Send or Stop ends it
     if (!P || !P.cont || P.state !== 'listen' || (first && P.qT)) return; clearTimeout(P.qT); const me = P;
     P.qT = setTimeout(() => { if (P !== me || P.state !== 'listen') return; const any = P.segs.length || (P.partial && P.partial.trim()); if (any) ACT.vxStop(); else { engineStop(false); close(); } toast('Stopped listening after a minute of silence'); }, QUIET());
   }
@@ -253,8 +265,8 @@
     if (!offer && !can()) { toast(earsCan() ? 'Voice needs the phone’s speech service, or GymDay’s voice model (Settings → More features)' : "Voice needs the phone's speech service"); return; }
     if (P) engineStop(false);
     P = { el: el || null, ctx: o.ctx || (o.mode === 'set' ? 'gym' : ctxOf(el)), mode: o.mode || 'text', state: 'listen', partial: '', list: [], words: [], sel: null, edit: false, err: '', rms: [], ready: false, segs: [], after: '' };
-    P.cont = P.mode !== 'set' && !ans && contOk(); P.on = P.mode === 'text' ? onTo(el) : null;
-    if (ans) { P.onText = o.onText || null; P.onState = o.onState || null; if (!can()) { const cb = P.onText; close(); if (cb) cb(null); return; } paint(); engineStart(); return; }
+    P.cont = (S179() || (P.mode !== 'set' && !ans)) && contOk(); P.on = P.mode === 'text' ? onTo(el) : null;
+    if (ans) { P.onText = o.onText || null; P.onState = o.onState || null; P.onLive = o.onLive || null; if (!can()) { const cb = P.onText; close(); if (cb) cb(null); return; } paint(); engineStart(); return; }
     if (offer || (lang() === 'en-IN' && !D.settings.vxPhone && (eInfo() || {}).dl && !earsReady())) { offered = true; P.state = (eInfo(true) || {}).dl ? 'dl' : 'offer'; paint(); return; }          // (1.63: a download while a model is ready doesn't stop listening)
     if (upOffer()) { offeredUp = true; P.state = 'up'; paint(); return; }          // 1.63: the more accurate model, offered once to someone with the standard one
     paint(); engineStart();
@@ -298,7 +310,7 @@
   ACT.vxUpNo = () => { D.settings.vxBigNo = Date.now(); S.save(); if (!P) return; P.state = 'listen'; paint(); engineStart(); };
   ACT.vxUpGo = () => { const E = EN(); try { if (E && typeof E.earsUse === 'function') E.earsUse('medium'); } catch (e) { /* nothing */ } einfoT = 0; toast('Getting the more accurate voice model in the background'); if (!P) return; P.state = 'listen'; paint(); engineStart(); };
   ACT.vxLater = () => { D.settings.vxLater = Date.now(); S.save(); if (!P) return; if (!phoneCan()) { close(); return; } P.state = 'listen'; paint(); engineStart(); };
-  ACT.vxPhone = () => { if (!P) return; engineStop(false); P.forcePhone = true; P.state = 'listen'; P.partial = ''; P.segs = []; P.after = ''; P.rms = []; P.ready = false; if (!phoneCan()) { close(); return; } P.cont = P.mode !== 'set' && !!(window.__speech ? window.__speech.cont : has('speechListen')); paint(); engineStart(); };
+  ACT.vxPhone = () => { if (!P) return; engineStop(false); P.forcePhone = true; P.state = 'listen'; P.partial = ''; P.segs = []; P.after = ''; P.rms = []; P.ready = false; if (!phoneCan()) { close(); return; } P.cont = (S179() || P.mode !== 'set') && !!(window.__speech ? window.__speech.cont : has('speechListen')); paint(); engineStart(); };
   ACT.vxDlStop = () => { const E = EN(); if (!P || !P.dlErr) { try { if (E) E.earsCancel(); } catch (e) { /* nothing */ } } close(); };
   const chosenMB = () => { const i = eInfo(true) || {}; return MB(i.big ? (i.totalM || 269306511) : (i.totalS || i.total || 142300974)); };          // 1.63: the chosen model's size
   ACT.vxEarsGet = () => { getModel(); toast(`Downloading GymDay’s voice model (${chosenMB()} MB)…`); A.rerender && A.rerender(); };
@@ -315,7 +327,7 @@
     }
     if (kind === 'done') {
       toast('GymDay’s voice model is ready');
-      if (P && P.state === 'dl') { P.state = 'listen'; P.cont = P.mode !== 'set'; paint(); engineStart(); }
+      if (P && P.state === 'dl') { P.state = 'listen'; P.cont = S179() || P.mode !== 'set'; paint(); engineStart(); }
     } else if (kind === 'error') {
       const m = (arg && arg.msg) || 'The download stopped.';
       if (P && P.state === 'dl') { if (arg && arg.code === 'stopped') close(); else { P.dlErr = m; paint(); } } else if (!(arg && arg.code === 'stopped')) toast(m);
@@ -339,7 +351,7 @@
     const pick = two ? `<div class="chips vx-models" role="radiogroup" aria-label="Which voice model"><button class="chip${big ? '' : ' on'}" role="radio" aria-checked="${!big}" data-act="vxModel" data-m="small">Standard · ${totS} MB</button><button class="chip${big ? ' on' : ''}" role="radio" aria-checked="${big}" data-act="vxModel" data-m="medium">More accurate · ${totM} MB</button></div>
       <div class="xs dim" style="padding:0 0 8px">More accurate gets about 4 more food names in 100 right; it’s a bigger download and slower on older phones. GymDay keeps one on your phone: the other is removed once the chosen one is ready.</div>` : '';
     return `<div class="row" style="padding:6px 0;gap:10px"><div class="grow">GymDay’s voice model<div class="xs dim">Keeps listening until Stop or Send, with no beeps; works offline and what you say stays on your phone. English. ${st}</div></div>${btn}</div>${pick}
-      ${i.have || i.dl ? `<div class="row" style="padding:4px 0 8px"><div class="grow">Use the phone’s speech service instead<div class="xs dim">The older way: it stops after pauses and plays a tone</div></div><input type="checkbox" data-bind="optVxPhone" ${D.settings.vxPhone ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''}`;
+      ${i.have || i.dl ? `<div class="row" style="padding:4px 0 8px"><div class="grow">Use the phone’s speech service instead<div class="xs dim">${window.__speak179 === false ? 'The older way: it stops after pauses and plays a tone' : 'The older way: it plays a tone each time it starts again after a pause'}</div></div><input type="checkbox" data-bind="optVxPhone" ${D.settings.vxPhone ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''}`;
   }
   // 1.63: Standard or More accurate. The chosen one is used at once if it is on the phone; otherwise it downloads (on mobile
   // data, a second tap first) and the one on the phone keeps listening until it is ready.
@@ -357,6 +369,9 @@
   };
   window.SettingsRows = window.SettingsRows || [];
   window.SettingsRows.push(() => (ON() && earsCan() ? `<div id="earsRow">${earsRowInner()}</div>` : ''));
+  // 1.79: whoever wants it to end by itself, as before
+  window.SettingsRows.push(() => (window.__speak179 !== false && ON() && window.Speech && window.Speech.can && window.Speech.can() ? `<div class="row" style="padding:6px 0" id="spPauseRow"><div class="grow">Stop listening by itself<div class="xs dim">After a minute without a word, and after 3 minutes at most. Off: GymDay listens until you tap Send or Stop</div></div><input type="checkbox" data-bind="optSpPause" ${D.settings.spPause === true ? 'checked' : ''} style="width:22px;height:22px" aria-label="Stop listening by itself"></div>` : ''));
+  document.addEventListener('change', e => { const t = e.target; if (!t || !t.dataset || t.dataset.bind !== 'optSpPause') return; if (t.checked) D.settings.spPause = true; else delete D.settings.spPause; S.meta.sp9 = 0; S.saveMeta(); S.save(true); toast(t.checked ? 'It stops listening by itself' : 'It listens until you tap Send or Stop'); });
   // 1.63: the AI check of what was heard in a food box (its own permission)
   window.SettingsRows.push(() => (ON() && V163() && window.Cloud && window.Cloud.configured ? `<div class="row" style="padding:6px 0" id="vxAiRow"><div class="grow">Check what was heard with AI<div class="xs dim">In food boxes, when some words aren’t clear: GymDay sends only the words it heard (never your voice), and Claude, an AI made by Anthropic, works out the food you most likely said. Counts as one AI read.</div></div><input type="checkbox" data-bind="optVxAi"${A.tok} ${D.settings.vxAi ? 'checked' : ''} style="width:22px;height:22px" aria-label="Check what was heard with AI"></div>` : ''));
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.bind === 'optVxAi') { if (t.checked && !(t.closest && t.closest('#vxAiRow') && t.dataset.tok === A.tok.replace(/^ data-tok="|"$/g, ''))) { t.checked = false; return; } S.setPerm('vxAi', t.checked ? Date.now() : 0); S.save(true); } });          //
@@ -367,19 +382,19 @@
   window.onSpeech = (kind, arg) => {
     if (!P) return;
     if (kind === 'asking') { P.asking = true; clearTimeout(P.guard); return; }          // 1.59.1: the phone is asking for the microphone
-    if (kind === 'ready' || kind === 'speech') { P.ready = true; P.asking = false; clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'listen') { if (P.cont) ACT.vxStop(); else engineStop(true); } }, P.cont ? 185000 : P.mode === 'answer' ? 9000 : 25000); quiet(true); return; }
+    if (kind === 'ready' || kind === 'speech') { P.ready = true; P.asking = false; clearTimeout(P.guard); if (!(S179() && P.cont)) P.guard = setTimeout(() => { if (P && P.state === 'listen') { if (P.cont) ACT.vxStop(); else engineStop(true); } }, P.cont ? 185000 : P.mode === 'answer' ? 9000 : 25000); quiet(true); return; }
     if (kind === 'segment') {          // 1.58: one stretch of speech while it keeps listening
       if (!P.cont) return;
       const list = ((arg && arg.list) || []).map(String).map(s => tidy(s.trim())).filter(Boolean);
       if (list.length) { P.segs.push({ list, conf: (arg && arg.conf) || [] }); quiet(); }
-      P.partial = ''; if (P.state === 'listen') { const l = document.getElementById('vxLive'); if (l) l.innerHTML = liveHtml(); }
+      P.partial = ''; if (P.state === 'listen') { const l = document.getElementById('vxLive'); if (l) { l.innerHTML = liveHtml(); l.scrollTop = 1e6; } if (P.onLive) P.onLive(soFar()); }
       return;
     }
     if (kind === 'end') { if (P.cont) { clearTimeout(P.guard); contDone(); } return; }
     if (kind === 'rms') { if (P.state !== 'listen') return; P.rms.push(+arg || 0); if (P.rms.length > 60) P.rms.splice(0, P.rms.length - 60); const bars = document.querySelectorAll('#vxPanel .vx-wave i'); bars.forEach((b, i) => { b.style.height = barH(i) + 'px'; }); return; }
-    if (kind === 'partial') { const t = Array.isArray(arg) ? arg[0] : arg; if (t && P.state === 'listen') { const was = P.partial; P.partial = tidy(String(t)); if (P.partial !== was) quiet(); const l = document.getElementById('vxLive'); if (l) l.innerHTML = liveHtml(); } return; }
+    if (kind === 'partial') { const t = Array.isArray(arg) ? arg[0] : arg; if (t && P.state === 'listen') { const was = P.partial; P.partial = tidy(String(t)); if (P.partial !== was) quiet(); const l = document.getElementById('vxLive'); if (l) { l.innerHTML = liveHtml(); l.scrollTop = 1e6; } if (P.onLive) P.onLive(soFar()); } return; }
     if (kind === 'working') { if (P.state === 'listen') { P.state = 'work'; paint(); } return; }
-    if (kind === 'cancel') { const a = P.mode === 'answer' ? P : null; close(); if (a && a.onText) a.onText(null); return; }
+    if (kind === 'cancel') { if (keepSaid()) return; const a = P.mode === 'answer' ? P : null; close(); if (a && a.onText) a.onText(null); return; }
     if (kind === 'error') { P.asking = false; fail(+arg); return; }
     if (kind === 'final') {
       clearTimeout(P.guard);
@@ -401,12 +416,12 @@
   ACT.vxAlways = () => { D.settings.vxEn = !D.settings.vxEn; S.save(); if (P && P.orig && D.settings.vxEn && P.view !== 'en') toEn(); P.sel = null; P.edit = false; paint(); };
   ACT.vxLang = el => { D.settings.voiceLang = el.dataset.v; S.save(); if (P && (P.state === 'listen' || P.state === 'error')) { engineStop(false); clearTimeout(P.qT); P.qT = 0; P.state = 'listen'; P.partial = ''; P.segs = []; P.after = ''; P.ready = false; paint(); engineStart(); } };
   ACT.vxCancel = () => { engineStop(false); close(); };
-  ACT.vxDone = () => { if (!P) return; engineStop(true); P.state = 'work'; if (P.on) { P.after = 'send'; hold(); } paint(); clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'work') fail(7); }, 8000); };
+  ACT.vxDone = () => { if (!P) return; engineStop(true); light(false); P.state = 'work'; if (P.on) { P.after = 'send'; hold(); } paint(); clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'work') fail(7); }, 8000); };
   // 1.58: Stop shows the words to check; Send puts them in the box straight away (both once the last stretch is in)
   function contStop(after) {
     if (!P) return; if (!P.cont) { ACT.vxDone(); return; }
     if (P.state !== 'listen') return;
-    P.after = after; engineStop(true); P.state = 'work'; if (after === 'send') hold(); paint();
+    P.after = after; engineStop(true); light(false); P.state = 'work'; if (after === 'send') hold(); paint();
     clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'work') contDone(); }, 6000);
   }
   // 1.71.2: straight on: the box's own screen shows the wait at once (with the words so far), and the words follow when the last of them are in
@@ -424,8 +439,9 @@
     const H = window.Heard, segs = P.segs.slice();
     if (P.partial && P.partial.trim()) segs.push({ list: [P.partial.trim()], conf: [] });          // the last words, if their stretch never came back
     if (!H) return segs.length ? words(segs.map(s => s.list[0]), P.ctx) : [];
-    return H.join(segs.map(s => putRight(s.list, s.conf)), P.ctx);
+    return H.join(segs.map(fixed9), P.ctx);
   }
+  const fixed9 = s => (s.w || (s.w = putRight(s.list, s.conf))).map(x => Object.assign({}, x));          // 1.79: each stretch once, so a long talk stays quick
   // one stretch of speech, put right (heard.js); in the Fix box with the words of FIXING left alone
   function putRight(list, conf) {
     const more = P.on && P.on.fixing ? [...FIXING].filter(w => !COMMON.has(w)) : [];
@@ -435,6 +451,8 @@
     if (!P || P.state === 'heard' || P.state === 'fix') return;
     const ws = contWords().map(x => (x.fixed && x.t0 != null ? Object.assign(x, { fx: x.t }) : x)); P.partial = '';
     if (!ws.length) { fail(7); return; }
+    if (P.mode === 'answer') { const a = P, t = said(ws).replace(/\s+/g, ' ').trim(); a.given = true; close(); if (a.onText) a.onText([t]); return; }          // 1.79
+    if (P.mode === 'set' && P.after === 'send') { const V = window.Voice, t = said(ws).replace(/,/g, ' ').replace(/\s+/g, ' ').trim(); close(); if (V && V.done) V.done('set', [t]); return; }
     P.words = ws; P.orig = ws; P.view = 'orig'; P.en = null; P.enFrom = ''; P.sel = null; P.edit = false; P.list = [ws.map(x => x.t).join(' ')];
     if (D.settings.vxEn && window.ToEnglish && window.ToEnglish.can(lang(), P.ctx)) toEn();
     if (!P.on && aiStep()) return;          // 1.63: checked with AI first (then done() as below); 1.71.2: not when the words go to an AI next
@@ -500,7 +518,7 @@
     if (!done && !part) return `<span class="muted">${P.mode === 'set' ? 'Say: 60 kilo 8 reps' : P.ctx === 'food' ? 'Say what you ate: 2 rotis, 1 katori dal' : 'Speak now'}${P.cont ? '. Pauses are fine.' : ''}</span>`;
     return `${esc(done)}${done && part ? ' ' : ''}${part ? `<span class="vx-part">${esc(part)}</span>` : ''}`;
   }
-  function contWordsSoFar() { const H = window.Heard; if (!H) return P.segs.map(s => s.list[0]).join(P.ctx === 'food' ? ', ' : ' '); return H.join(P.segs.map(s => putRight(s.list, s.conf)), P.ctx).map(x => x.t).join(' '); }
+  function contWordsSoFar() { const H = window.Heard; if (!H) return P.segs.map(s => s.list[0]).join(P.ctx === 'food' ? ', ' : ' '); return H.join(P.segs.map(fixed9), P.ctx).map(x => x.t).join(' '); }
   ACT.vxAgain = () => { if (!P) return; engineStop(false); P.state = 'listen'; P.partial = ''; P.segs = []; P.after = ''; P.rms = []; P.ready = false; paint(); engineStart(); };
   ACT.vxWord = el => { if (!P) return; const i = +el.dataset.i; P.sel = P.sel === i ? null : i; P.edit = false; paint(); };
   ACT.vxPick = el => { if (!P || P.sel == null) return; const w = P.words[P.sel]; if (w.t0 == null) w.t0 = w.t; w.t = el.dataset.v; paint(); };
@@ -509,6 +527,7 @@
   ACT.vxDrop = () => { if (!P || P.sel == null) return; P.words.splice(P.sel, 1); P.sel = null; P.edit = false; paint(); };
   ACT.vxUse = () => {
     if (P && P.on) { straight(); return; }          // 1.71.2: the words were looked at (Stop): Fix or Send goes straight on from here too
+    if (P && P.mode === 'set') { const V = window.Voice, t = said(P.words).replace(/,/g, ' ').replace(/\s+/g, ' ').trim(); close(); if (t && V && V.done) V.done('set', [t]); return; }          // 1.79
     if (!P) return; const text = P.words.map(w => w.t).join(' ').replace(/\s+/g, ' ').trim(), el = P.el, ctx = P.ctx; close();
     if (!text) return;
     if (!el || !document.contains(el)) { toast('Heard: ' + text); return; }
@@ -518,7 +537,13 @@
     const mx = +el.getAttribute('maxlength') || 0; if (mx > 0 && el.value.length > mx) el.value = el.value.slice(0, mx);
     el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
   };
-  window.appPause = (f => () => { if (P && P.held) { engineStop(false); contDone(); } else if (P && !P.asking) { engineStop(false); close(); } if (f) f(); })(window.appPause);          // 1.71.2: (a fix that was already sent off goes on with the words there are)
+  /** 1.79: GymDay left the screen, or the phone took the microphone, in the middle of it: the words so far are there to send or go on from. */
+  function keepSaid() {
+    if (!S179() || !P || P.held || P.state !== 'listen' || !P.cont || !(P.segs.length || P.partial.trim())) return false; engineStop(false); light(false);
+    if (P.mode === 'answer') { const a = P, t = soFar(); a.given = true; close(); if (a.onLive) a.onLive(t); if (a.onState) a.onState('kept'); return true; }
+    P.after = 'check'; contDone(); return true;
+  }
+  window.appPause = (f => () => { if (P && P.held) { engineStop(false); contDone(); } else if (P && !P.asking && !keepSaid()) { if (P && P.state === 'listen' || !S179()) { engineStop(false); close(); } } if (f) f(); })(window.appPause);          // 1.71.2: (a fix that was already sent off goes on with the words there are)
            // 1.59.1: the microphone question pauses GymDay too: the panel waits for the answer
 
   // ---------------- a 🎤 for every text box ----------------
@@ -529,6 +554,8 @@
   document.addEventListener('focusin', e => { if (!can()) return; clearTimeout(dockT); if (okBox(e.target)) { dockFor = e.target; dock().classList.remove('hidden'); } else if (!(e.target && e.target.id === 'vxDock')) { dockFor = null; const d = document.getElementById('vxDock'); if (d) d.classList.add('hidden'); } });
   document.addEventListener('focusout', () => { clearTimeout(dockT); dockT = setTimeout(() => { const a = document.activeElement; if (okBox(a) || (a && a.id === 'vxDock')) return; const d = document.getElementById('vxDock'); if (d) d.classList.add('hidden'); if (!P) dockFor = null; }, 250); });
   const stopAnswer = () => { if (P && P.mode === 'answer') { engineStop(false); close(); } };          // 1.65
+  /** 1.79: Send in Do it for me's bar: the last words are waited for, then onText gets them all. False: it isn't listening. */
+  const sendAnswer = () => { if (!P || P.mode !== 'answer' || P.state !== 'listen') return false; if (!P.cont) { engineStop(true); return true; } P.after = 'send'; engineStop(true); light(false); P.state = 'work'; clearTimeout(P.guard); P.guard = setTimeout(() => { if (P && P.state === 'work') contDone(); }, 6000); return true; };
   const drop = () => { if (P && P.held) { engineStop(false); P.passed = true; close(); } };          // 1.71.2: the box's own screen was cancelled while the last words were on their way
-  window.Speech = { can, listen, stopAnswer, drop, words, best, nearest, known, bias, ctxOf, okBox, state: () => (P ? P.state : ''), LANGS, COMMON, ICON, earsCan, earsReady, useEars, earsCtx, engine: () => eng };
+  window.Speech = { can, listen, stopAnswer, sendAnswer, drop, words, best, nearest, known, bias, ctxOf, okBox, state: () => (P ? P.state : ''), LANGS, COMMON, ICON, earsCan, earsReady, useEars, earsCtx, engine: () => eng };
 })();

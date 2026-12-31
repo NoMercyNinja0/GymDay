@@ -120,7 +120,7 @@
 
   // ================================================================ a saved workout: do it again, or keep it as a day
   // its exercises that are still in the library, with the sets that were ticked
-  const itemsOf = s => (s.items || []).filter(it => !it.skipped && S.getEx(it.ex) && (it.sets || []).some(x => x.done)).map(it => { const dn = it.sets.filter(x => x.done && x.kind !== 'w'), ex = S.getEx(it.ex), r = dn.length ? Math.round(num(dn[0].r)) : 0; return { ex: it.ex, sets: Math.max(1, Math.min(20, dn.length || it.sets.filter(x => x.done).length)), reps: ex.track === 'time' || !(r > 0) ? '' : Math.min(100, r) }; });
+  const itemsOf = s => (s.items || []).filter(it => !it.skipped && S.getEx(it.ex) && (it.sets || []).some(x => x.done && x.kind !== 'm' && !x.mx)).map(it => { const dn = it.sets.filter(x => x.done && x.kind !== 'w' && x.kind !== 'm'), ex = S.getEx(it.ex), r = dn.length ? Math.round(num(dn[0].r)) : 0; return { ex: it.ex, sets: Math.max(1, Math.min(20, dn.length || it.sets.filter(x => x.done).length)), reps: ex.track === 'time' || !(r > 0) ? '' : Math.min(100, r) }; });
   if (VIEWS.sessionDetail) { const d0 = VIEWS.sessionDetail.html;
     VIEWS.sessionDetail.html = function (p) {
       const h = d0.call(this, p), s = D.sessions.find(x => x.id === (p && p.id)); if (!on() || !s || !itemsOf(s).length) return h;

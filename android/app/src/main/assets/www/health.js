@@ -47,6 +47,8 @@
   }
   function detailHtml(s) {
     const h = s.hc;
+    // 1.79: calories with no heart rate are a phone's own, made from its step counter (Calories.hcKcal): said, not shown as the workout's
+    if (h && !h.none && h.kcal && !h.avg && !h.max && window.__kc179 !== false) return `<p class="xs dim" id="hcPhone" style="margin:0 2px 10px">Health Connect has no heart rate from a watch for this time, only your phone’s step estimate (${h.kcal} kcal), so it isn’t used: the workout is worked out from its time and how hard it was. <span class="accent" data-act="hcRefresh" data-id="${esc(s.id)}">Look again</span></p>`;
     if (h && !h.none) {
       const tile = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
       return `<div class="hc">${h.avg ? tile('♥ ' + h.avg, 'average heart rate') : ''}${h.max ? tile(h.max, 'highest') : ''}${h.kcal ? tile(h.kcal, h.kind === 'total' ? 'kcal in total' : 'kcal burned') : ''}</div>

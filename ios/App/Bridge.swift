@@ -146,8 +146,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "stillAt": Reminders.shared.still(at: d(0))
         case "tellNow": Reminders.shared.tell(json: s(0))          // 1.78 (118)
         case "waitReads": Reminders.shared.waitReads(json: s(0))
+        #if CLUB_PUSH
         case "pushOn": Push.shared.on(json: s(0))          // 1.78 (18)
         case "pushOff": Push.shared.off()
+        #endif
         case "remindersSet": Reminders.shared.gym(json: s(0))
         case "suppRemindSet": Reminders.shared.supps(json: s(0))
         case "proteinNudgeSet": Reminders.shared.protein(json: s(0))

@@ -130,7 +130,7 @@
     rows.push([String(sets), sets === 1 ? 'set' : 'sets']); if (rows.length < 3) rows.push([String(ls.length), ls.length === 1 ? 'exercise' : 'exercises']);
     const prs = (s.prs || []).filter(p => S.getEx(p.ex)), one = prs.find(p => p.kind === 'Heaviest weight') || prs[0];
     const rec = one ? { ex: S.getEx(one.ex).name, t: String(one.text || '').replace(/\s*\(was.*$/, '') } : null;
-    return { ls, sets, vol, rows, prs, rec, recIds: new Set(prs.map(p => p.ex)), ex: ls.length, lit: window.New166 && window.New166.litOf ? window.New166.litOf(its) : {}, hc: s.hc && (s.hc.avg || s.hc.kcal) ? [s.hc.avg ? `${Math.round(s.hc.avg)} bpm on average` : '', s.hc.kcal ? `${Math.round(s.hc.kcal)} kcal` : ''].filter(Boolean) : [] };
+    return { ls, sets, vol, rows, prs, rec, recIds: new Set(prs.map(p => p.ex)), ex: ls.length, lit: window.New166 && window.New166.litOf ? window.New166.litOf(its) : {}, hc: s.hc && (s.hc.avg || (window.Calories && window.Calories.hcKcal ? window.Calories.hcKcal(s) : s.hc.kcal)) ? [s.hc.avg ? `${Math.round(s.hc.avg)} bpm on average` : '', (window.Calories && window.Calories.hcKcal ? window.Calories.hcKcal(s) : s.hc.kcal) ? `${Math.round(s.hc.kcal)} kcal` : ''].filter(Boolean) : [] };
   }
   const dateOf = t => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '');
   // "Barbell Flat Bench Press" -> "Bench Press": the words that say which kind go first, two always stay

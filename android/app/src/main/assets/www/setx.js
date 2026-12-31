@@ -13,7 +13,7 @@
   const sw = (bind, on, title, sub) => `<div class="row" style="padding:6px 0"><div class="grow">${title}<div class="xs dim">${sub}</div></div><input type="checkbox" data-bind="${bind}" ${on ? 'checked' : ''} style="width:22px;height:22px"></div>`;
 
   // ---------------- 72 labels ----------------
-  const KINDS = [['', 'Normal set', ''], ['w', 'Warm-up', 'W'], ['d', 'Drop set', 'D'], ['f', 'To failure', 'F']];
+  const KINDS = [['', 'Normal set', ''], ['w', 'Warm-up', 'W'], ['d', 'Drop set', 'D'], ['f', 'To failure', 'F'], ['m', 'Max attempt', 'M']];
   const kindOf = k => KINDS.find(x => x[0] === (k || '')) || KINDS[0];
   // what stands where the set's number is: its number among the working sets, or the letter of its label
   // 1.35.2: given the exercise's sets, a normal set's number counts normal sets only (after two warm-ups the first real set is 1, not 3)
@@ -214,7 +214,7 @@
   let ask = null;                                    // the set just ticked, waiting for its answer: { s }
   const effOn = () => st().effort !== false;
   function under(it, s, i, r, edit) {
-    if (!s.done || !effOn() || s.kind === 'w') return '';
+    if (!s.done || !effOn() || s.kind === 'w' || s.kind === 'm') return '';
     if (!ask || ask.s !== s) return '';
     return `<div class="eff"><span class="xs muted">${window.__calm === false ? 'How hard?' : 'How hard was it?'}</span>${EFF.map(e => `<button class="chip ${s.eff === e[0] ? 'on' : ''}" data-act="effSet" data-si="${i}" data-ri="${r}" data-v="${e[0]}">${e[1]}</button>`).join('')}</div>`;
   }
@@ -233,7 +233,7 @@
     const w = A.num(s.w), r = A.num(s.r); if (!(w > 0)) return '';
     const before = A.recordsFor(ex.id, cs.id, cs !== S.data.active ? cs.start : 0), live = it.pr || (it.pr = {});
     const wasW = Math.max(before.w ? before.w.v : 0, live.w || 0);
-    if (before.w && w > wasW) { live.w = w; return say(`New record on ${ex.name}: ${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})`, { ex: ex.id, kind: 'Heaviest weight', text: `${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})` }); }
+    if (before.w && w > wasW) { live.w = w; return say(`New record on ${ex.name}: ${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})`, { ex: ex.id, kind: s.kind === 'm' ? 'New one-rep max' : 'Heaviest weight', text: `${A.fmtW(w)} ${A.unit()} (was ${A.fmtW(before.w.v)})` }); }
     if (!A.repsOn() || !A.okForE(s)) return '';
     const e = A.e1rm(w, r), wasE = Math.max(before.e ? before.e.v : 0, live.e || 0);
     if (before.e && e > wasE + 0.01) { live.e = e; return say(`Strongest set yet on ${ex.name}: ${A.fmtW(w)} × ${r}`, { ex: ex.id, kind: 'Strongest set', text: `${A.fmtW(w)} × ${r}` }); }
@@ -253,7 +253,7 @@
     // 1.35.2: asked once per exercise, under its last set (it was under every set)
     // 1.69: with Trainer mode on it is asked under every working set again: the line "Next set" is worked out from the answer, and without the question it could only ever say "the same again"
     const last = it.sets.every(x => x.done) || window.__calm === false || !!(window.Slim169 && window.Trainer && window.Trainer.on && window.Trainer.on());
-    ask = effOn() && s.kind !== 'w' && s.eff == null && last ? { s } : (ask && ask.s === s ? ask : null);
+    ask = effOn() && s.kind !== 'w' && s.kind !== 'm' && s.eff == null && last ? { s } : (ask && ask.s === s ? ask : null);
     return recordNow(cs, it, s);
   }
   const after0 = A.afterRender; let lastView = '';
@@ -298,8 +298,10 @@
     cur = el; buf = el.value || ''; fresh = true;
     el.setAttribute('inputmode', 'none');
     pad.classList.remove('hidden'); document.body.classList.add('npad-open'); paint();
-    setTimeout(() => { if (cur === el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30);
+    const at = performance.now(); setTimeout(() => { if (cur === el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30);
+    setTimeout(() => { if (cur !== el || movedAt > at || !document.body.contains(el)) return; const r = el.getBoundingClientRect(), p = pad.getBoundingClientRect(), side = r.right <= p.left || r.left >= p.right; if (r.top < 8 || r.bottom > (side ? innerHeight : p.top) - 8) el.scrollIntoView({ block: 'center', behavior: 'auto' }); }, 520);          // (1.79: Safari's engine can end the smooth one half way)
   }
+  let movedAt = 0; for (const t of ['touchmove', 'wheel']) document.addEventListener(t, () => { movedAt = performance.now(); }, { passive: true, capture: true });
   // 1.78 (88): the weight read with the camera: its picture in place of the keys, the numbers in it to tap
   let found = null; const camCan = () => !!(cur && cur.dataset.f === 'w' && !cur.dataset.sec && window.Read178 && window.Read178.can()), camOff = () => { if (window.Read178 && window.Read178.busy()) window.Read178.stop(); };
   function cam() {
@@ -351,13 +353,13 @@
       if (stb) { ACT.wStep(stb); buf = cur.value; } else { const v = Math.max(0, (parseFloat(buf) || 0) + d); buf = String(v); cur.value = buf; cur.dispatchEvent(new Event('input', { bubbles: true })); }
       fresh = true; paint();
     }
-    else if (k === 'next') { const all = $$('.sx.open .set-row input.num'), i = all.indexOf(cur); if (all[i + 1]) all[i + 1].focus(); else { cur.blur(); hide(); } }
+    else if (k === 'next') { const rw = rowOf(cur), all = rw && rw.classList.contains('rl-p') ? [...rw.querySelectorAll('input.num')] : $$('.sx.open .set-row input.num'), i = all.indexOf(cur);          /* 1.79: as cards, the numbers of the set in view */ if (all[i + 1]) all[i + 1].focus(); else { cur.blur(); hide(); } }
     else if (k === 'tick') {
       const row = rowOf(cur), sv = saveOf(row); if (sv) { sv.click(); return hide(); }
       const ok = row && row.querySelector('.ok'), si = cur.dataset.si, ri = +cur.dataset.ri; if (!ok) return;
       const was = row.classList.contains('done');
       ok.click();                                                  // the block is redrawn: find the next set's first box in the new one
-      const nxt = was ? null : $(`.set-row input.num[data-si="${si}"][data-ri="${ri + 1}"]`);
+      const nxt = was || $('#rlX') ? null : $(`.set-row input.num[data-si="${si}"][data-ri="${ri + 1}"]`);          // (as cards the next set slides in, without the keys)
       if (nxt) nxt.focus(); else hide();
     }
     else if (k === 'close') { cur.blur(); hide(); }

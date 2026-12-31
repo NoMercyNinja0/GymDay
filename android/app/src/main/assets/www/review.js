@@ -123,7 +123,7 @@
     const sofar = partial ? ' so far' : '', week = span > 1;
     // calories
     if (tg) {
-      const r = eat.kcal / tg.kcal, gain = tg.goal === 'gain', lose = tg.goal === 'lose';
+      const r = eat.kcal / tg.kcal, gain = tg.goal === 'gain' || tg.goal === 'bulk', lose = tg.goal === 'lose';
       if (r > (gain ? 1.15 : 1.1)) over.push({ k: 'kcal', h: 'Calories over your target', t: `${n0(eat.kcal)} of ${n0(tg.kcal)} kcal${week ? ' a day' : ''}: ${n0(eat.kcal - tg.kcal)} over.` });
       else if (!partial && Math.abs(r - 1) <= 0.1) good.push({ h: 'Calories on target', t: `${n0(eat.kcal)} of ${n0(tg.kcal)} kcal${week ? ' a day, on average' : ''}.` });
       else if (!partial && r < (lose ? 0.75 : 0.85)) {

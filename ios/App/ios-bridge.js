@@ -71,8 +71,6 @@
     stillAt: function (ms) { post('stillAt', [String(ms)]); },
     tellNow: function (json) { post('tellNow', [json]); },          // 1.78 (118)
     waitReads: function (json) { post('waitReads', [json]); },
-    pushOn: function (json) { post('pushOn', [json]); },          // 1.78 (18): notifications from clubs; the address goes to window.__push
-    pushOff: function () { post('pushOff'); },
     remindersSet: function (json) { post('remindersSet', [String(json)]); },
     suppRemindSet: function (json) { post('suppRemindSet', [String(json)]); },
     proteinNudgeSet: function (json) { post('proteinNudgeSet', [String(json)]); },

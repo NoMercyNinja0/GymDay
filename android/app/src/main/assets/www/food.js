@@ -104,7 +104,9 @@
     const plain = new Set(), first = new Map();
     for (const x of list) { if (x.src === 8) { const w = x.key.trim().split(' ')[0]; first.set(w, (first.get(w) || 0) + 1); } else if (x.src !== 7) { const nm = String(x.name); plain.add(fold(nm.split(/[,(]/)[0])); const pa = /\(([^)]+)\)/.exec(nm); if (pa) plain.add(fold(pa[1])); } if (++n % 120 === 0) yield; }      // "Curd (dahi) …": dahi too
     for (const x of list) { if (++n % 400 === 0) yield; if (x.src !== 8) continue; const k = x.key.trim(); if (plain.has(k) || (!k.includes(' ') && (first.get(k) || 0) > 10)) x.vague = true; }
-    raw.f = null;          // 1.78 (33): the list as it was read is not needed any more: 3 to 4 MB of the phone's memory back
+    // 1.79 (43): what was taken out of the list (a label typed for one portion, a recipe whose oil was counted whole) stays known to the log, but no search and no scan finds it
+    for (const r of raw.old || []) byId.set(r[0], { id: r[0], name: r[1], cu: r[2], kcal: r[3], p: r[4], c: r[5], f: r[6], fib: r[7], ps: r[8], src: r[9], gr: r[10], pop: false, note: r[12] || '', cr: r[13] || 0, key: ' ' + fold(r[1]), old: true });
+    raw.f = null; raw.old = null;          // 1.78 (33): the list as it was read is not needed any more: 3 to 4 MB of the phone's memory back
     return { list, byId, cu: raw.cu || [], gr: raw.gr || [], srcs: raw.src || [], bc: raw.bc || {}, out: raw.out || null };
   }
   const prep = raw => { const g = prepSteps(raw); let r; do r = g.next(); while (!r.done); return r.value; };
@@ -1503,7 +1505,8 @@
   // =====================================================================================================
   // Daily targets: from a goal and the everyday-burn estimate, with safe limits, or typed
   // =====================================================================================================
-  const GOALS = [['lose', 'Lose a little'], ['keep', 'Keep my weight'], ['gain', 'Gain muscle']];
+  // 1.79: a fourth goal, Gain weight
+  const GOALS = [['lose', 'Lose a little'], ['keep', 'Keep my weight'], ['gain', 'Gain muscle'], ['bulk', 'Gain weight']];
   const plan = () => st().kcPlan || null;
   const ageNow = () => (C.ageNow ? C.ageNow() : 0);
   // what a day like the last two weeks uses: everyday burn plus the average a day that workouts and activities added
@@ -1526,20 +1529,36 @@
   const kcalMin = t => Math.round(kcalFloor(t) / 10) * 10;
   // the least protein a body needs in a day (ICMR-NIN's RDA for the age and sex, see protRda), for the weight logged; 0 with no weight
   function protMin(t) { const kg = C.weightKg ? C.weightKg(t || Date.now()) || 0 : 0; return kg > 0 ? Math.round(protRda() * kg) : 0; }
+  // 1.79 (the Indian Academy of Pediatrics: hold the weight while growing): under 18, eating less to lose weight is only for
+  // someone whose weight is above the healthy range for their age, that is above the World Health Organization's line for overweight, BMI for age +1 SD (growth reference 5 to 19 years, 2007).
+  // For everyone else who is still growing GymDay offers no such goal and takes nothing off, and says why. TOP: that line at 10, 11 … 18 years. window.__grow9 = false: as before.
+  const TOP = { m: [18.5, 19.2, 19.9, 20.8, 21.8, 22.7, 23.5, 24.3, 24.9], f: [19.0, 19.9, 20.8, 21.8, 22.7, 23.5, 24.1, 24.5, 24.8] };
+  const growing = () => ageNow() > 0 && ageNow() < 18, bmiNow = t => { const h = num((st().me || {}).h) / 100, kg = C.weightKg ? C.weightKg(t || Date.now()) || 0 : 0; return h > 0 && kg > 0 ? kg / (h * h) : 0; };
+  const bmiTop = () => { const i = Math.max(0, Math.min(7, Math.floor(ageNow()) - 10)), x = (st().me || {}).sex, at = s => (TOP[s][i] + TOP[s][i + 1]) / 2; return x === 'm' || x === 'f' ? at(x) : (at('m') + at('f')) / 2; };          // (the middle of that year of life)
+  const mayLose = t => window.__grow9 === false || !growing() || bmiNow(t) > bmiTop();
+  const goalOf = pl => (pl && pl.goal === 'lose' && !mayLose() ? 'keep' : (pl && pl.goal) || 'keep'), goalsNow = () => (mayLose() ? GOALS : GOALS.filter(g => g[0] !== 'lose'));
   function auto(goal, t) {
-    const m0 = upkeep(t); if (m0 == null) return null;
+    const m0 = upkeep(t); if (m0 == null) return null; const grow = goal === 'lose' && !mayLose(t); if (grow) goal = 'keep';
     const pl0 = plan(), adj = smartOn() && pl0 && pl0.auto && num(pl0.adj) ? num(pl0.adj) : 0, m = m0 + adj;          // v1.20: the smart target's change
     const kg = (C.weightKg && C.weightKg(t || Date.now())) || 70, young = ageNow() > 0 && ageNow() < 18;
     let kcal = m, note = '';
+    // 1.79 (the calorie check): each step against its source. Losing: a cut of about 500 kcal a day is the usual advice for adults
+    // (AHA/ACC/TOS 2013: 500 to 750 kcal under, or 1,200-1,500 kcal a day for women and 1,500-1,800 for men), so 15%, at most 500, is
+    // on its gentle side, and the floor sits inside those ranges; under 18 the first aim is to hold the weight while growing (Indian
+    // Academy of Pediatrics 2023), so the cut stays at 10% and 250 kcal at most. An adult whose BMI is under 18.5 (underweight) gets
+    // no cut at all. Gaining muscle: 10% over, at most 300 kcal (reviews of trained adults: 10 to 20% over; a bigger surplus mostly
+    // adds fat). Gaining weight: about 15% over, between 300 and 500 kcal (NHS: adults could add about 300 to 500 kcal a day).
+    const hM = num((st().me || {}).h) / 100, kgNow = C.weightKg ? C.weightKg(t || Date.now()) || 0 : 0, thin = window.__kc179 !== false && ageNow() >= 19 && hM > 0 && kgNow > 0 && kgNow / (hM * hM) < 18.5;
     if (goal === 'lose') {
       const cut = young ? Math.min(0.10 * m, 250) : Math.min(0.15 * m, 500);
       const floor = kcalFloor(t);
-      kcal = Math.max(m - cut, Math.min(m, floor));
-      note = young ? 'A small, gentle cut, because you are still growing. A doctor or dietitian can help with a plan that suits you.' : 'About 15% under what you use, never more than 500 kcal, and never below a safe minimum.';
+      kcal = thin ? m : Math.max(m - cut, Math.min(m, floor));
+      note = thin ? 'Your weight is low for your height (a BMI under 18.5), so GymDay sets no cut: this is what you use. A doctor can say what is right for you.' : young ? 'A small, gentle cut, because you are still growing. A doctor or dietitian can help with a plan that suits you.' : 'About 15% under what you use, never more than 500 kcal, and never below a safe minimum.';
     } else if (goal === 'gain') { kcal = m + Math.min(0.10 * m, 300); note = 'About 10% over what you use (at most 300 kcal), for slow, lean gains.'; }
-    else note = 'What a day like your last two weeks uses.';
+    else if (goal === 'bulk') { kcal = m + Math.min(500, Math.max(300, 0.15 * m)); note = 'About 15% over what you use, between 300 and 500 kcal, to put on weight steadily.' + (young ? ' If you are underweight, a doctor can say what is right while you are growing.' : ''); }
+    else note = grow ? (bmiNow(t) > 0 ? 'While you are growing, GymDay takes calories off only when your weight is above the healthy range for your age. Yours isn’t, so this is what a day like your last two weeks uses. A doctor can say what is right for you.' : 'While you are growing, GymDay takes calories off only when your weight is above the healthy range for your age. Add your height and weight in About me and it can tell. Until then this is what you use.') : 'What a day like your last two weeks uses.';
     kcal = Math.round(kcal / 10) * 10;
-    return Object.assign(split(kcal, kg, goal === 'lose'), { kcal, goal, auto: true, note: adj ? note + ` It includes your smart change of ${adj > 0 ? '+' : '−'}${n0(Math.abs(adj))} kcal, from your weight trend.` : note, upkeep: m, kg, guessKg: !(C.weightKg && C.weightKg(Date.now())), adj, formula: m0 });
+    return Object.assign(split(kcal, kg, goal === 'lose'), { kcal, goal, auto: true, note: adj ? note + ` It includes your smart change of ${adj > 0 ? '+' : '−'}${n0(Math.abs(adj))} kcal, from your weight trend.` : note, upkeep: m, kg, guessKg: !(C.weightKg && C.weightKg(Date.now())), adj, formula: m0, grow: grow ? 1 : 0 });
   }
 
   // =====================================================================================================
@@ -1547,7 +1566,7 @@
   // change stands for: over the last three weeks, the average of the days with food logged (at least 800 kcal and two foods, so
   // half-logged days don't count), minus the weight trend (a straight line through the weigh-ins) × 7,700 kcal a kg. When that is
   // 100 kcal or more away from GymDay's estimate, the Food tab suggests moving the target by the difference, at most 250 kcal at a
-  // time and 500 in all (under 18: at most 200 down), rounded to 50. Nothing changes until the person taps to use it. It needs 4
+  // time and 500 in all (under 18: at most 200 down, and only above the healthy range for the age), rounded to 50. Nothing changes until the person taps to use it. It needs 4
   // weigh-ins over 10 days and 10 logged days; after a change it waits two weeks, after "Not now" one week.
   // =====================================================================================================
   function smartOn() { return st().kcSmart !== false; }
@@ -1569,7 +1588,7 @@
     const ate = days.reduce((a, x) => a + x, 0) / days.length, used = ate - slope * 7700, est = upkeep(end);
     if (est == null) return null;
     const young = ageNow() > 0 && ageNow() < 18, old = num(pl.adj);
-    let want = Math.round((used - est) / 50) * 50; want = Math.max(young ? -200 : -500, Math.min(500, want));
+    let want = Math.round((used - est) / 50) * 50; want = Math.max(young ? (mayLose() ? -200 : 0) : -500, Math.min(500, want));          // 1.79 (39): someone growing, in the healthy range: never lowered (a weight that goes up is growing)
     let step = want - old; step = Math.max(-250, Math.min(250, step)); step = Math.round(step / 50) * 50;
     return { ready: true, part, slope, ate: Math.round(ate), used: Math.round(used), est, old, step, adj: old + step, weighs: ws.length, days: days.length, kgChange: slope * ((ws[ws.length - 1].t - ws[0].t) / DAY), span: Math.round((ws[ws.length - 1].t - ws[0].t) / DAY) };
   }
@@ -1636,8 +1655,8 @@
   }
   ACT.kcLvlUse = el => {
     const b = Math.round(num(el.dataset.v)), was = st().kcAct; if (!C.ACTS || !C.ACTS[b]) return;
-    st().kcAct = C.ACTS[b][0]; st().kcLvlSkip = Date.now(); S.save(true); redraw();
-    undoToast(`About me: ${C.ACTS[b][1]}`, () => { st().kcAct = was; delete st().kcLvlSkip; S.save(true); redraw(); });
+    const K = window.Kcal179, k0 = K && K.on() ? K.look() : null; st().kcAct = C.ACTS[b][0]; st().kcLvlSkip = Date.now(); S.save(true); redraw();
+    undoToast(k0 ? K.say(k0, `About me: ${C.ACTS[b][1]}`) : `About me: ${C.ACTS[b][1]}`, () => { st().kcAct = was; delete st().kcLvlSkip; S.save(true); if (K) K.told(); redraw(); });
   };
   ACT.kcLvlNo = () => { st().kcLvlSkip = Date.now(); S.save(true); redraw(); toast('OK. It will look again in a month'); };
   // 1.46 Part-logged days (Calories.partOf): said on the day itself, with a way to count it anyway
@@ -1666,13 +1685,13 @@
     return `<div class="card kc-smart" id="kcSmart"><div class="k2">🎯 Smart target</div>
       <p class="small mt4">${Math.abs(r.kgChange) < 0.15 ? `Your weight stayed about the same over ${r.span} days` : `Your weight went ${up ? 'up' : 'down'} about ${C.wText && window.__v1651 !== false ? C.wText(Math.abs(r.kgChange)) : g1(Math.abs(r.kgChange)) + ' kg'} in ${r.span} days`} while you logged about ${n0(r.ate)} kcal a day, so your body uses about <b>${n0(r.used)} kcal</b> a day: ${n0(Math.abs(r.used - r.est))} ${r.used > r.est ? 'more' : 'less'} than GymDay worked out.</p>
       <p class="small mt8">Suggested target: <b>${n0(next)} kcal</b> a day (${r.step > 0 ? '+' : '−'}${n0(Math.abs(r.step))}).</p>
-      <p class="xs dim mt4">It's only as right as your log: it assumes you log everything you eat and weigh yourself the same way each time.${r.part ? ` ${r.part} part-logged day${r.part === 1 ? ' was' : 's were'} left out.` : ''}${ageNow() > 0 && ageNow() < 18 ? ' You are still growing, so it never lowers your target much.' : ''}</p>
+      <p class="xs dim mt4">It's only as right as your log: it assumes you log everything you eat and weigh yourself the same way each time.${r.part ? ` ${r.part} part-logged day${r.part === 1 ? ' was' : 's were'} left out.` : ''}${ageNow() > 0 && ageNow() < 18 ? mayLose() ? ' You are still growing, so it never lowers your target much.' : ' You are still growing, so it never lowers your target.' : ''}</p>
       <div class="row mt12" style="gap:8px"><button class="btn grow" data-act="kcSmartNo">Not now</button><button class="btn primary grow" data-act="kcSmartUse" data-v="${r.adj}">Use ${n0(next)} kcal</button></div></div>`;
   }
   ACT.kcSmartUse = el => {
     const pl = plan(); if (!pl || !pl.auto) return; const was = { adj: pl.adj, adjAt: pl.adjAt };
-    pl.adj = Math.round(num(el.dataset.v)); pl.adjAt = Date.now(); if (!pl.adj) delete pl.adj; S.save(true); redraw();
-    undoToast(`Daily target changed to ${n0((targets() || {}).kcal)} kcal`, () => { if (was.adj) pl.adj = was.adj; else delete pl.adj; if (was.adjAt) pl.adjAt = was.adjAt; else delete pl.adjAt; S.save(true); redraw(); });
+    const k0 = (targets() || {}).kcal; pl.adj = Math.round(num(el.dataset.v)); pl.adjAt = Date.now(); if (!pl.adj) delete pl.adj; S.save(true); if (window.Kcal179) window.Kcal179.told(); redraw();
+    undoToast(k0 && window.__kc179 !== false ? `Your target: ${n0(k0)} → ${n0((targets() || {}).kcal)} kcal a day` : `Daily target changed to ${n0((targets() || {}).kcal)} kcal`, () => { if (was.adj) pl.adj = was.adj; else delete pl.adj; if (was.adjAt) pl.adjAt = was.adjAt; else delete pl.adjAt; S.save(true); redraw(); });
   };
   ACT.kcSmartCr = el => { const pl = plan(); if (!pl) return; pl.crSaid = num(el.dataset.v); S.save(true); redraw(); };
   ACT.kcSmartNo = () => { const pl = plan(); if (!pl) return; pl.smartSkip = Date.now(); S.save(true); redraw(); toast("OK. It will look again in a week"); };
@@ -1687,8 +1706,8 @@
   window.SettingsRows.push(() => (C.on && C.on() ? `<div class="row" style="padding:6px 0"><div class="grow">Smart calorie target<div class="xs dim">Suggests a new daily target from your weight trend and what you log; nothing changes until you tap to use it. Off: no suggestions, and the target goes back to GymDay's formula</div></div><input type="checkbox" data-bind="optSmartKcal" ${smartOn() ? 'checked' : ''} style="width:22px;height:22px"></div>` : ''));
   document.addEventListener('change', e => {
     const t = e.target; if (!t || !t.dataset || t.dataset.bind !== 'optSmartKcal') return;
-    st().kcSmart = t.checked; const pl = plan(); if (!t.checked && pl) { delete pl.adj; delete pl.adjAt; delete pl.smartSkip; }
-    S.save(true); toast(t.checked ? 'Smart calorie target is on' : 'Smart calorie target is off: the target is back to the formula');
+    const K = window.Kcal179, k0 = K && K.on() ? K.look() : null; st().kcSmart = t.checked; const pl = plan(); if (!t.checked && pl) { delete pl.adj; delete pl.adjAt; delete pl.smartSkip; }
+    S.save(true); const said = t.checked ? 'Smart calorie target is on' : 'Smart calorie target is off: the target is back to the formula'; toast(k0 ? K.say(k0, said) : said);
   });
   // v1.18: protein, fat, carbs and fibre for a day of `kcal`, checked against ICMR-NIN 2020 (Nutrient Requirements for Indians):
   // protein 1.6 g a kg (1.8 when cutting) for someone who trains (sports nutrition: 1.4-2.0 g a kg; 1.6 is where gains level off),
@@ -1824,7 +1843,7 @@
   ACT.kcSetupOpen = () => A.openSheet(`<h2>Your daily limits</h2>${setupForm(true)}`);
   // 1.47.1 (3, 5): in the sheet the title is the sheet's own (it was there twice), and what you eat is asked here too
   function setupForm(inSheet) {
-    const m = st().me || {}, w = C.weightU && window.__v1651 !== false ? C.weightU(Date.now()) : C.weightKg ? C.weightKg(Date.now()) : null, age = ageNow(), sex = m.sex || '', act = String(st().kcAct || '1.2'), goal = (plan() || {}).goal || 'keep';
+    const m = st().me || {}, w = C.weightU && window.__v1651 !== false ? C.weightU(Date.now()) : C.weightKg ? C.weightKg(Date.now()) : null, age = ageNow(), sex = m.sex || '', act = String(st().kcAct || '1.2'), goal = goalOf(plan());
     const chips = (k, list, cur, lab) => `<div class="row ks-chips fl-group" id="ks_${k}" data-k="${k}" data-v="${esc(cur)}" role="group" aria-label="${esc(lab || k)}">${list.map(([v, nm]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="ksPick" data-v="${v}">${nm}</button>`).join('')}</div>`;
     const dietQ = inSheet && window.__calm !== false && window.Review && window.Review.DIETS ? `<label class="lbl mt8">I eat</label>${chips('diet', window.Review.DIETS, st().diet || '', 'I eat')}<p class="xs dim">So the foods GymDay suggests fit you.</p>` : '';
     return `<div class="card" id="kcTarget">${inSheet ? '' : '<div class="k2">Your daily limits</div>'}<p class="small muted">Fill this in once: GymDay works out the calories, protein, carbs, fat and fibre your body needs, and the bars below fill up as you eat.</p>
@@ -1834,7 +1853,7 @@
       <label class="lbl mt8">Body</label>${chips('sex', [['m', 'Male'], ['f', 'Female']], sex, 'Body')}
       <label class="lbl mt8">Outside the gym I am</label>${chips('act', (C.ACTS || [['1.2', 'Mostly sitting'], ['1.4', 'On my feet a lot'], ['1.6', 'Very active']]).map((a, i) => [a[0], a[1] + (C.ACT_SUB ? `<span class="sub">${C.ACT_SUB[i]}</span>` : '')]), act, 'Outside the gym I am')}
       <p class="xs dim">Your workouts are added on top, so leave them out here.</p>
-      <label class="lbl mt8">My goal</label>${chips('goal', GOALS, goal, 'My goal')}${dietQ}
+      <label class="lbl mt8">My goal</label>${chips('goal', goalsNow(), goal, 'My goal')}${dietQ}
       <p class="xs dim mt12">If you are pregnant, ill or on medicine, ask a doctor or a dietitian first.</p><button class="btn primary block mt12" data-act="kcSetup">Show my limits</button>${srcLine('kcal', 'macro')}</div>`;
   }
   ACT.ksPick = el => { const row = el.parentNode; row.dataset.v = el.dataset.v; A.fieldOk(row); row.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); };
@@ -1860,8 +1879,8 @@
   };
   function targetCard(d) {
     const tg = targets(d.t0), tot = totals(d.food);
-    if (!tg) return setupCard();
-    return (smartCard(d.t0) || watchCard(d.t0) || levelCard(d.t0)) + partCard(d.t0) + targetCard0(d, tg, tot);          // 1.46: one of these at a time
+    if (!tg) return (window.Kcal179 ? window.Kcal179.card(d.t0) : '') + setupCard();
+    return ((window.Kcal179 ? window.Kcal179.card(d.t0) : '') || smartCard(d.t0) || watchCard(d.t0) || levelCard(d.t0)) + partCard(d.t0) + targetCard0(d, tg, tot);          // 1.46: one of these at a time (1.79: the calorie check's card first, once)
   }
   function targetCard0(d, tg, tot) {
     const bar = ([k, nm]) => { const R = rangeOf(k, tg); return R ? rangeBar(k, nm, tot[k], R) : macBar(k, nm, tot[k], tg[k], k === 'p' || k === 'fib' ? 'goal' : 'range'); };
@@ -1880,7 +1899,7 @@
   // smart change if one was taken) plus or minus the goal's part: the same on rest days, on purpose. A line on the card, and a sheet.
   function tgWhyBtn(tg) {
     const pl = plan(), typed = typedK('kcal', pl) || (!pl && st().kcGoal > 0);
-    const txt = typed || !tg.upkeep ? 'the number you typed' : tg.goal === 'gain' ? `usual day ${n0(tg.upkeep)} + ${n0(tg.kcal - tg.upkeep)} to gain` : tg.goal === 'lose' ? `usual day ${n0(tg.upkeep)} − ${n0(tg.upkeep - tg.kcal)} to lose` : `your usual day, ${n0(tg.upkeep)}`;
+    const txt = typed || !tg.upkeep ? 'the number you typed' : tg.goal === 'gain' || tg.goal === 'bulk' ? `usual day ${n0(tg.upkeep)} + ${n0(tg.kcal - tg.upkeep)} to gain` : tg.goal === 'lose' && tg.upkeep - tg.kcal > 0 ? `usual day ${n0(tg.upkeep)} − ${n0(tg.upkeep - tg.kcal)} to lose` : `your usual day, ${n0(tg.upkeep)}`;
     return `<button class="kc-tgwhy" data-act="kcTargetWhy">${txt} <span aria-hidden="true">›</span></button>`;
   }
   ACT.kcTargetWhy = () => {
@@ -1896,12 +1915,13 @@
         + (u ? row('Your workouts and activities', `the 14 days before today: ${u.wsN} workout${u.wsN === 1 ? '' : 's'}${u.spN ? ` and ${u.spN} activit${u.spN === 1 ? 'y' : 'ies'}` : ''} added ${n0(u.wsAdd + u.spAdd)} kcal, about ${n0(ex)} a day`, `+ ${n0(ex)}`) : '')
         + (adj ? row('Smart change', 'from your weight trend, which you took', `${adj > 0 ? '+' : '−'} ${n0(Math.abs(adj))}`) : '')
         + row('Your usual day', 'rounded to 10 kcal', `≈ ${n0(tg.upkeep)}`, 'kc-tw-sum')
-        + (tg.goal === 'gain' ? row('To gain muscle', 'about 10% more, at most 300 kcal, for slow, lean gains', `+ ${n0(gp)}`) : tg.goal === 'lose' ? row('To lose fat', 'a little under what you use', `− ${n0(-gp)}`) : '')
+        + (tg.goal === 'gain' ? row('To gain muscle', 'about 10% more, at most 300 kcal, for slow, lean gains', `+ ${n0(gp)}`) : tg.goal === 'bulk' ? row('To gain weight', 'about 15% more, between 300 and 500 kcal', `+ ${n0(gp)}`)
+          : tg.goal === 'lose' ? (gp < 0 ? row('To lose fat', ageNow() > 0 && ageNow() < 18 ? 'a small cut while you are growing: 10%, at most 250 kcal' : 'about 15% under what you use, at most 500 kcal', `− ${n0(-gp)}`) : row('To lose fat', 'no cut: you are at the safe minimum, or your weight is low for your height', '− 0')) : '')
         + row('Your daily target', '', `${n0(tg.kcal)} kcal`, 'kc-tw-sum')
-        + `<p class="xs muted mt8"><b>It stays the same on rest days, on purpose.</b> Muscle is built over weeks, and a lot of it on rest days, so eating about the same every day suits ${tg.goal === 'gain' ? 'gaining' : 'your goal'}. Your Burnt changes with each day instead: on a rest day it is lower, so that day's "eaten − burnt" shows a bigger surplus, and the days even out over the week. The target moves when your weight, your activity level or your last two weeks change.</p>`;
+        + `<p class="xs muted mt8"><b>It stays the same on rest days, on purpose.</b> Muscle is built over weeks, and a lot of it on rest days, so eating about the same every day suits ${tg.goal === 'gain' || tg.goal === 'bulk' ? 'gaining' : 'your goal'}. Your Burnt changes with each day instead: on a rest day it is lower, so that day's "eaten − burnt" shows a bigger surplus, and the days even out over the week. The target moves when your weight, your activity level or your last two weeks change.</p>`;
     }
     A.openSheet(`<h2>Your daily target</h2>${body}
-      <p class="xs dim mt8">An estimate from general guidelines (ICMR-NIN 2020), not medical advice. If you have a health condition, ask a doctor or dietitian what is right for you.</p>${srcRows('kcal')}
+      <p class="xs dim mt8">An estimate from general guidelines (the sources below), not medical advice: for one person it can be a few hundred kcal off, and your weight over a few weeks is the real check. If you have a health condition, ask a doctor or dietitian what is right for you.</p>${srcRows('kcal')}
       <div class="row mt16" style="gap:8px"><button class="btn grow" data-act="kcPlan">Change</button><button class="btn grow" data-act="closeSheet">Close</button></div>`);
   };
 
@@ -1962,7 +1982,7 @@
       if (tK('kcal')) return `Your ${K} kcal a day is the number you typed in <b>Change</b>.`;
       if (legacy) return `Your ${K} kcal a day is the goal you typed.`;
       const up = tg.upkeep ? n0(tg.upkeep) : '';
-      return `Your ${K} kcal a day ${goal === 'gain' ? `is what a day like your last two weeks uses (${up} kcal) plus about 10%, at most 300 kcal, to gain muscle slowly` : goal === 'lose' ? `is what a day like your last two weeks uses (${up} kcal) less a small, safe cut` : `is what a day like your last two weeks uses`}.${tg.adj ? ` That includes your smart change of ${tg.adj > 0 ? '+' : '−'}${n0(Math.abs(tg.adj))} kcal from your weight trend (GymDay's formula alone says ${n0(tg.formula)}).` : ''}`;
+      return `Your ${K} kcal a day ${goal === 'gain' ? `is what a day like your last two weeks uses (${up} kcal) plus about 10%, at most 300 kcal, to gain muscle slowly` : goal === 'bulk' ? `is what a day like your last two weeks uses (${up} kcal) plus about 15%, between 300 and 500 kcal, to gain weight steadily` : goal === 'lose' ? `is what a day like your last two weeks uses (${up} kcal) less a small, safe cut` : `is what a day like your last two weeks uses`}.${tg.adj ? ` That includes your smart change of ${tg.adj > 0 ? '+' : '−'}${n0(Math.abs(tg.adj))} kcal from your weight trend (GymDay's formula alone says ${n0(tg.formula)}).` : ''}`;
     };
     if (k === 'p') {
       if (tK('p')) P.push(own(`${n0(tg.p)} g`, m => `${n0(m.p)} g`));
@@ -2334,7 +2354,7 @@
   function history(days) {
     const from = Date.now() - days * DAY, seen = new Map();
     for (const e of D.food.slice().sort((a, b) => b.t - a.t)) {
-      if (e.t < from) break;
+      if (e.t < from) break; if (e.src === 'left') continue;          // what was left on the plate is no food to add again (it stood in Recent with its minus)
       const k = e.fid || 't:' + fold(e.name); const s = seen.get(k); if (s) { s.n++; continue; }
       seen.set(k, { e, n: 1 });
     }
@@ -2562,13 +2582,14 @@
   // (a tap opens the amount sheet for today, at the meal for this time of day)
   function findRows(q, n) {
     shown = []; add = null;
+    const aq = amtTyped(String(q || '').trim()); if (aq) q = aq.q;          // 1.79: "2 roti" is 2 of roti here too
     const fq = fold(q); if (!fq) return [];
     if (C.toToday) C.toToday();
-    const push = f => { shown.push(f); return rowHtml(f, shown.length - 1); };
+    const push = f => { if (aq) f.want = wantFor(f, aq); shown.push(f); return rowHtml(f, shown.length - 1); };
     const hit = name => { const k = ' ' + fold(name); return fq.split(' ').every(t => altsOf(t).some(a => k.includes(' ' + a))); };
     const rows = D.myFoods.filter(m => hit(m.name)).map(myFood).concat(D.recipes.filter(r => hit(r.name)).map(recipeFood)).map(push);
     hiQ = q;
-    if (DB) { const all = search(q, -1); all.forEach(x => { delete x.near; }); for (const x of all) { if (rows.length >= n) break; rows.push(push(dbFood(x))); } }
+    if (DB) { let all = search(q, -1); if (aq) all = all.filter(x => !x.near); all.forEach(x => { delete x.near; }); for (const x of all) { if (rows.length >= n) break; rows.push(push(dbFood(x))); } }
     hiQ = '';
     return rows.slice(0, n);
   }
@@ -2593,6 +2614,13 @@
     if (!u && n > 30) return null;                   // "chicken 65": part of the name, not how many
     if (!(n <= 5000)) return null;
     return { n: Math.round(n * 1000) / 1000, u, q: rest, w };
+  }
+  // the amount in what was typed, unless the number belongs to a food's name
+  function amtTyped(q0) {
+    const aq = NW() && q0 ? amtOf(q0) : null; if (!aq || aq.u) return aq;
+    const ph = ' ' + fold(aq.w + ' ' + aq.q.split(' ')[0]);
+    if (/^(fry|fried|boil|boiled|roast|roasted|bake|baked|grill|grilled|done|cooked|raw)$/.test(aq.q)) return null;          // "half fry", "half boil"
+    return !/^an?$/.test(aq.w) && DB && search0(q0, -1).filter(x => !x.near).slice(0, 3).some(x => x.key.startsWith(ph) || ((x.src === 7 || x.src === 8) && (x.key + ' ').includes(ph + ' '))) ? null : aq;      // "5 star", "24 mantra"
   }
   const UNIT_RE = { cup: /^1 cups?\b/i, katori: /\bkatoris?\b/i, bowl: /\bbowls?\b/i, glass: /\b(glass(es)?|tumblers?)\b/i, plate: /\bplates?\b/i, piece: /\b(pieces?|pcs?)\b/i, slice: /\bslices?\b/i,
     tbsp: /\b(tbsp|tablespoons?)\b/i, tsp: /\b(tsp|teaspoons?)\b/i, scoop: /\bscoops?\b/i, serving: /\bservings?\b/i, handful: /\bhandfuls?\b/i };
@@ -2650,13 +2678,7 @@
     const push = f => { shown.push(f); return rowHtml(f, shown.length - 1); };
     const q0 = (add.q || '').trim(), LM = lastMap();
     // 1.35.2 (59): "2 roti" looks for roti and counts each food for 2 of it (not when the number is in a food's name: "5 star", "chicken 65")
-    let aq = NW() && q0 ? amtOf(q0) : null;
-    if (aq && !aq.u) {
-      const ph = ' ' + fold(aq.w + ' ' + aq.q.split(' ')[0]);
-      if (/^(fry|fried|boil|boiled|roast|roasted|bake|baked|grill|grilled|done|cooked|raw)$/.test(aq.q)) aq = null;          // "half fry", "half boil"
-      else if (!/^an?$/.test(aq.w) && DB && search0(q0, -1).filter(x => !x.near).slice(0, 3).some(x => x.key.startsWith(ph) || ((x.src === 7 || x.src === 8) && (x.key + ' ').includes(ph + ' ')))) aq = null;      // "5 star", "24 mantra"
-    }
-    const q = aq ? aq.q : q0, fq = fold(q), wantOf = f => { if (aq) f.want = wantFor(f, aq); return f; };
+    const aq = amtTyped(q0), q = aq ? aq.q : q0, fq = fold(q), wantOf = f => { if (aq) f.want = wantFor(f, aq); return f; };
     const pushD = x => { const f = ownNow(dbFood(x)), l = LM.get(f.fid); if (l) f.last = l; return push(wantOf(f)); };
     let h = '';
     if (!DB) h += `<p class="small muted mt12"><span class="kc-spin"></span> Opening the food list…</p>`;
@@ -2724,6 +2746,7 @@
     more: '<circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
     less: '<path d="M6 14.5l6-6 6 6"/>',
     quick: '<path d="M4.5 19.5h4L19 9a2.1 2.1 0 0 0-3-3L5.5 16.5z"/><path d="M14.4 7.6l2.9 2.9"/>',
+    cmp: '<path d="M4 9l4-4 4 4M8 5v11"/><path d="M20 15l-4 4-4-4M16 19V8"/>',
     thali: '<circle cx="12" cy="12" r="8.4"/><circle cx="9.2" cy="10" r="1.9"/><circle cx="14.7" cy="9.7" r="1.9"/><circle cx="12.4" cy="14.8" r="2.1"/>',
     recipe: '<path d="M4.5 10.5h15v5a3.5 3.5 0 0 1-3.5 3.5H8a3.5 3.5 0 0 1-3.5-3.5z"/><path d="M2.5 10.5h19"/><path d="M9.5 7.2c0-1.1 1.2-1.1 1.2-2.4M13.5 7.2c0-1.1 1.2-1.1 1.2-2.4"/>',
     clock: '<circle cx="12" cy="12" r="8.4"/><path d="M12 7.6V12l2.9 1.9"/>',
@@ -2750,11 +2773,11 @@
     A.openSheet(`<div class="kc-add kc-ta kc-ta2"><div class="kc-ta-head"><h2>Add food</h2><button class="btn sm" id="kcAddDone" data-act="kcAddDone">Done</button></div>${addedHtml()}
       <button class="kc-ta-when" type="button" data-act="kcTaPick" aria-expanded="${pick}" aria-controls="kcTaPick">${ico('clock')}<span class="kc-ta-wt">${taSumHtml()}</span><span class="kc-ta-wc"><span>${pick ? 'Hide' : 'Change'}</span>${ico('down')}</span></button>
       <div class="kc-ta-pick" id="kcTaPick"${pick ? '' : ' hidden'}><div class="kc-meals" role="group" aria-label="Meal">${MEALS.map(([k, nm]) => `<button class="chip ${add.meal === k ? 'on' : ''}" data-act="kcMealPick" data-v="${k}">${nm}</button>`).join('')}</div>${C.whenRow ? C.whenRow(add.meal) : ''}</div>
-      <div class="kc-tbox"><label class="kc-tl" for="kcTypeIn">Type what you ate</label><div class="row kc-tr"><textarea class="input grow" id="kcTypeIn" rows="2" maxlength="600" placeholder="2 rotis, 1 katori dal, curd" autocapitalize="off" enterkeyhint="done">${esc(add.text || '')}</textarea>${V ? V.micFor('kcTypeIn') : ''}</div></div>
+      <div class="kc-tbox"><label class="kc-tl" for="kcTypeIn">Type what you ate</label><div class="row kc-tr"><textarea class="input grow" id="kcTypeIn" rows="2" maxlength="2000" placeholder="2 rotis, 1 katori dal, curd" autocapitalize="off" enterkeyhint="done">${esc(add.text || '')}</textarea>${V ? V.micFor('kcTypeIn') : ''}</div></div>
       <p class="xs dim kc-tai" id="kcTypeAi">${ai ? 'Say it your way, with amounts: 2 rotis, 150 g rice, with ghee. What you type goes to the AI service set up for your account, only to be read.' : 'Amounts help: 2 rotis, 1 katori, 150 g. Commas, “and” or “with” split the foods.'}</p>
       <button class="btn primary block kc-tgo" id="kcTypeGo" data-act="kcTypeGo">Find these foods</button>
-      <div class="kc-ways kc-ways2"><button class="kc-way" data-act="kcPhoto">${ico('cam')}Photo</button><button class="kc-way" data-act="kcScan">${ico('bar')}Barcode</button><button class="kc-way kc-way-more" data-act="${add.ways ? 'kcWaysLess' : 'kcWaysAll'}" aria-label="${add.ways ? 'Fewer ways to add' : 'More ways to add: quick add, thali, recipe'}" aria-expanded="${!!add.ways}">${ico(add.ways ? 'less' : 'more')}</button></div>
-      ${add.ways ? `<div class="kc-ways kc-ways3"><button class="kc-way" data-act="kcOwn">${ico('quick')}Quick add</button><button class="kc-way" data-act="kcThali" data-meal="${esc(add.meal)}">${ico('thali')}Thali</button><button class="kc-way" data-act="kcRecipeNew">${ico('recipe')}Recipe</button></div>` : ''}
+      <div class="kc-ways kc-ways2"><button class="kc-way" data-act="kcPhoto">${ico('cam')}Photo</button><button class="kc-way" data-act="kcScan">${ico('bar')}Barcode</button><button class="kc-way kc-way-more" data-act="${add.ways ? 'kcWaysLess' : 'kcWaysAll'}" aria-label="${add.ways ? 'Fewer ways to add' : `More ways to add: quick add, thali, recipe${window.Packs179 ? ', which pack is better' : ''}`}" aria-expanded="${!!add.ways}">${ico(add.ways ? 'less' : 'more')}</button></div>
+      ${add.ways ? `<div class="kc-ways kc-ways3"><button class="kc-way" data-act="kcOwn">${ico('quick')}Quick add</button><button class="kc-way" data-act="kcThali" data-meal="${esc(add.meal)}">${ico('thali')}Thali</button><button class="kc-way" data-act="kcRecipeNew">${ico('recipe')}Recipe</button>${window.Packs179 ? `<button class="kc-way" data-act="packCmp">${ico('cmp')}Which pack is better?</button>` : ''}</div>` : ''}
       <div id="kcCus" hidden></div><div id="kcList" class="kc-list">${listHtml()}</div></div>`,
       s => {
         s.querySelector('.panel').classList.add('kc-tall');
@@ -2790,7 +2813,7 @@
     const rec = add.recipe; add.focus = false;
     A.openSheet(`<div class="kc-add"><div class="row"><h2 class="grow" style="margin:0">${rec ? 'Add an ingredient' : 'Add to ' + esc(mealOn(add.meal, day0()))}</h2>${rec ? `<button class="btn sm" data-act="kcRecipeBack">Back to recipe</button>` : `<button class="btn sm primary" id="kcAddDone" data-act="kcAddDone" ${add.added && add.added.length ? '' : 'hidden'}>Done</button>`}</div>${rec ? '' : addedHtml()}
       ${rec ? '' : `<div class="kc-meals" role="group" aria-label="Meal">${MEALS.map(([k, nm]) => `<button class="chip ${add.meal === k ? 'on' : ''}" data-act="kcMealPick" data-v="${k}">${nm}</button>`).join('')}</div>`}
-      ${NW() ? `<div class="kc-qw"><input class="input" id="kcQ" placeholder="Search foods" aria-label="Search foods" autocomplete="off" enterkeyhint="search" value="${esc(add.q || '')}"></div>` : `<input class="input" id="kcQ" placeholder="Search 30,000 foods: dosa, ragi roti, Maggi…" autocomplete="off" enterkeyhint="search" value="${esc(add.q || '')}">`}
+      ${NW() ? `<div class="kc-qw"><input class="input" id="kcQ" placeholder="Search foods" aria-label="Search foods" autocomplete="off" enterkeyhint="search" value="${esc(add.q || '')}"></div>` : `<input class="input" id="kcQ" placeholder="Search 32,000 foods: dosa, ragi roti, Maggi…" autocomplete="off" enterkeyhint="search" value="${esc(add.q || '')}">`}
       ${rec ? '' : NW() && add.ways ? `<div class="kc-ways kc-waysx"><button class="kc-way" data-act="kcPhoto"><span>📷</span>Photo</button><button class="kc-way" data-act="kcScan"><span>▥</span>Barcode</button><button class="kc-way" data-act="kcType" data-meal="${esc(add.meal)}"><span>✍</span>Type it</button><button class="kc-way" data-act="kcOwn"><span>✎</span>Quick add</button><button class="kc-way" data-act="kcRecipeNew"><span>🍲</span>Recipe</button><button class="kc-way" data-act="kcThali" data-meal="${esc(add.meal)}"><span>🍛</span>Thali</button><button class="kc-way" data-act="kcCuShow" aria-label="Browse foods by cuisine"><span>🌏</span>Cuisines</button><button class="kc-way" data-act="kcWaysLess" aria-label="Fewer ways to add"><span>⌃</span>Less</button></div>`
         : window.__calm === false ? `<div class="kc-ways"><button class="kc-way" data-act="kcPhoto"><span>📷</span>Photo</button><button class="kc-way" data-act="kcScan"><span>▥</span>Barcode</button><button class="kc-way" data-act="kcOwn"><span>✎</span>Quick add</button><button class="kc-way" data-act="kcRecipeNew"><span>🍲</span>Recipe</button><button class="kc-way" data-act="kcType" data-meal="${esc(add.meal)}"><span>✍</span>Type it</button><button class="kc-way" data-act="kcThali" data-meal="${esc(add.meal)}"><span>🍛</span>Thali</button>${window.Orders ? `<button class="kc-way" data-act="ordShot" data-meal="${esc(add.meal)}"><span>🧾</span>Order</button><button class="kc-way" data-act="packCmp"><span>⚖</span>Compare</button>` : ''}</div>`
         : `<div class="kc-ways kc-ways4"><button class="kc-way" data-act="kcPhoto"><span>📷</span>Photo</button><button class="kc-way" data-act="kcScan"><span>▥</span>Barcode</button><button class="kc-way" data-act="kcType" data-meal="${esc(add.meal)}"><span>✍</span>Type it</button><button class="kc-way" data-act="kcWaysAll" aria-label="More ways to add: quick add, recipe, thali, cuisines"><span>⋯</span>More</button></div>`}
@@ -2910,7 +2933,7 @@
       if (!h) h += `<p class="small muted mt12">No restaurant dish called “${esc(out.q)}” in the app. Look it up on the web, take a photo of it, or look in the whole food list.</p>`;
       h += `<div class="list-item tap" data-act="kcMenu" data-q="${esc(out.q)}"><span class="sp-ic">🌐</span><div class="grow"><div class="small" style="font-weight:600">Is “${esc(out.q)}” a restaurant? Get its menu</div><div class="xs muted">The menu it serves now, from the web, then each item with its sizes and choices</div></div><div class="accent">›</div></div>`;
       h += `<div class="list-item tap" data-act="kcOutWeb" data-q="${esc(out.q)}"><span class="sp-ic">🔎</span><div class="grow"><div class="small" style="font-weight:600">Look up “${esc(out.q)}” on the web</div><div class="xs muted">The calories and macros, from the restaurant's own numbers where they're online</div></div><div class="accent">›</div></div>`;
-      return h + `<div class="list-item tap" data-act="kcOutAll"><div class="grow"><div class="small" style="font-weight:600">Search the whole food list for “${esc(out.q)}”</div><div class="xs muted">30,000 foods and packs</div></div><div class="accent">›</div></div>`;
+      return h + `<div class="list-item tap" data-act="kcOutAll"><div class="grow"><div class="small" style="font-weight:600">Search the whole food list for “${esc(out.q)}”</div><div class="xs muted">32,000 foods and packs</div></div><div class="accent">›</div></div>`;
     }
     if (out.view === 'cat') {
       const c = outCats()[out.i]; if (!c) { out.view = ''; return outListHtml(); }
@@ -3562,7 +3585,7 @@
       <div class="row mt12"><label class="lbl grow" style="margin:0">Measured in</label>${f.units.some(x => x.gram) ? `<button class="chip ${st().gramsFirst ? 'on' : ''}" data-act="kcGramsFirst" aria-pressed="${st().gramsFirst ? 'true' : 'false'}" title="New foods start in grams, for weighing on a kitchen scale">⚖ Weigh in grams</button>` : ''}</div>
       <div class="kc-units" id="kcUnits">${unitsShown(f).map(i => { const x = f.units[i]; return `<button class="chip ${i === pk.ui ? 'on' : ''}" data-act="kcUnit" data-i="${i}">${esc(NW() ? unitText(x).replace(/\s*\((?:about\s+)?[\d.,]+\s*g\)$/i, '') : unitText(x))}${x.g > 0 && !x.gram && !x.ml && !x.raw && x.label !== 'oz' && !/\(\d+(\.\d+)? ?ml\)$/.test(x.label) ? ` <span class="dim">${x.mlPer > 0 && V165() ? g1(x.mlPer) + ' ml' : g1(x.g) + ' g'}</span>` : ''}</button>`; }).join('')}</div>${mineLine(f)}`}
       ${pk.back === 'recipe' ? '' : `<label class="lbl mt12">Meal</label><div class="kc-meals">${MEALS.map(([k, nm]) => `<button class="chip ${pk.meal === k ? 'on' : ''}" data-act="kcPkMeal" data-v="${k}">${nm}</button>`).join('')}</div>`}
-      ${per}${f.kind === 'off' && f.off && f.off.code && window.__calm !== false ? `<p class="xs dim mt8 kc-offnote">${f.off.doubt ? '⚠️ These numbers don’t add up: check them against the label. ' : f.off.kj ? 'Its calories were typed in kJ and are turned into kcal here. ' : f.off.worked ? 'No calories given: worked out from protein, carbs and fat. ' : f.off.src === 'shared' ? 'Read from the label by someone who uses GymDay. ' : f.off.src === 'usda' ? 'From USDA’s food data, as the maker gave it in the US. ' : f.off.src === 'web' ? 'Found on the web by the AI: check it against your packet. ' : 'From Open Food Facts, filled in by people. '}<button class="linkish" data-act="kcCodeLabel" data-cam="1" data-code="${esc(f.off.code)}">Read the label instead</button>${f.off.src === 'shared' && window.Cloud && window.Cloud.signedIn && window.Cloud.signedIn() ? ` · <button class="linkish" data-act="kcBcReport" data-code="${esc(f.off.code)}">Wrong numbers? Report</button>` : ''}</p>` : ''}${f.kind === 'my' && f.code && offNew === f.code ? `<p class="xs dim mt8 kc-offnote">Open Food Facts, the free food list anyone can add to, doesn’t have this packet’s numbers yet. <button class="linkish" data-act="kcOffAdd">Add them there</button></p>` : ''}${f.kind === 'my' && f.doubt && window.__calm !== false ? `<p class="xs dim mt8 kc-offnote kc-labdoubt">⚠️ The numbers read from this label don’t add up: check them against the pack, and change them in My foods if they are wrong.</p>` : ''}
+      ${window.Packs179 && window.Packs179.can(f) && pk.back !== 'recipe' ? `<button type="button" class="n-link pk9-go" data-act="pk9From">Is another pack better? Compare them</button>` : ''}${per}${f.kind === 'off' && f.off && f.off.code && window.__calm !== false ? `<p class="xs dim mt8 kc-offnote">${f.off.doubt ? '⚠️ These numbers don’t add up: check them against the label. ' : f.off.part === -1 ? '⚠️ These look like the numbers of one portion, not of 100 g: check them, or photograph the label. ' : f.off.part > 0 ? `The shared label gave one portion (${g1(f.off.part)} g): GymDay turned it into 100 g. Check it against the pack. ` : f.off.kj ? 'Its calories were typed in kJ and are turned into kcal here. ' : f.off.worked ? 'No calories given: worked out from protein, carbs and fat. ' : f.off.src === 'shared' ? 'Read from the label by someone who uses GymDay. ' : f.off.src === 'usda' ? 'From USDA’s food data, as the maker gave it in the US. ' : f.off.src === 'web' ? 'Found on the web by the AI: check it against your packet. ' : 'From Open Food Facts, filled in by people. '}<button class="linkish" data-act="kcCodeLabel" data-cam="1" data-code="${esc(f.off.code)}">Read the label instead</button>${f.off.src === 'shared' && window.Cloud && window.Cloud.signedIn && window.Cloud.signedIn() ? ` · <button class="linkish" data-act="kcBcReport" data-code="${esc(f.off.code)}">Wrong numbers? Report</button>` : ''}</p>` : ''}${f.kind === 'my' && f.code && offNew === f.code ? `<p class="xs dim mt8 kc-offnote">Open Food Facts, the free food list anyone can add to, doesn’t have this packet’s numbers yet. <button class="linkish" data-act="kcOffAdd">Add them there</button></p>` : ''}${f.kind === 'my' && f.doubt && window.__calm !== false ? `<p class="xs dim mt8 kc-offnote kc-labdoubt">⚠️ The numbers read from this label don’t add up: check them against the pack, and change them in My foods if they are wrong.</p>` : ''}
       <div class="row mt16">${pk.editId ? `<button class="btn danger" data-act="kcDel">Remove</button>` : `<button class="btn" data-act="kcPkBack">Back</button>`}<button class="btn primary grow" data-act="kcPickAdd">${pk.editId ? 'Save' : pk.back === 'recipe' ? 'Add to recipe' : 'Add'}</button></div>`,
       s => {
         const qi = s.querySelector('#kcQty');
@@ -4309,12 +4332,12 @@
   // =====================================================================================================
   const KP_OWN = { kpKcal: 'kcal', kpP: 'p', kpC: 'c', kpF: 'f', kpFib: 'fib' };
   ACT.kcPlan = () => {
-    const pl = plan() || {}, goal = pl.goal || 'keep', a = auto(goal), cur = targets() || a || {}, young = ageNow() > 0 && ageNow() < 18;
+    const pl = plan() || {}, goal = goalOf(pl), a = auto(goal), cur = targets() || a || {}, young = ageNow() > 0 && ageNow() < 18;
     const fld = (id, label, v) => `<div class="grow"><label class="lbl">${label}</label><input class="input kp" id="${id}" type="number" inputmode="numeric" value="${v > 0 ? Math.round(v) : ''}" placeholder="–"></div>`;
     A.openSheet(`<h2>Daily target</h2>
-      <label class="lbl">My goal</label><div class="row" style="gap:8px;flex-wrap:wrap" id="kpGoal">${GOALS.map(([k, nm]) => `<button class="chip ${goal === k ? 'on' : ''}" data-act="kcPlanGoal" data-v="${k}">${nm}</button>`).join('')}</div>
+      <label class="lbl">My goal</label><div class="row" style="gap:8px;flex-wrap:wrap" id="kpGoal">${goalsNow().map(([k, nm]) => `<button class="chip ${goal === k ? 'on' : ''}" data-act="kcPlanGoal" data-v="${k}">${nm}</button>`).join('')}</div>
       <p class="xs muted mt8" id="kpNote">${a ? esc(a.note) + (a.guessKg ? ' Log your body weight for a closer number; 70 kg is assumed.' : '') : 'To work these out for you, add your height and age in About me. Or type your own numbers below.'}</p>
-      ${young ? `<p class="xs mt8 kc-young">You're under 18 and still growing, so GymDay keeps any cut small and never sets a low target. Eating enough protein and energy matters more than the number on the scale.</p>` : ''}
+      ${young ? `<p class="xs mt8 kc-young">You're under 18 and still growing, so GymDay ${mayLose() ? 'keeps any cut small and never sets a low target' : 'doesn’t offer eating less: that is only for a weight above the healthy range for your age'}. Eating enough protein and energy matters more than the number on the scale.</p>` : ''}
       <div class="row mt12" style="gap:10px">${fld('kpKcal', 'Calories (kcal)', cur.kcal)}${fld('kpP', 'Protein (g)', cur.p)}</div>
       <div class="row mt8" style="gap:10px">${fld('kpC', 'Carbs (g)', cur.c)}${fld('kpF', 'Fat (g)', cur.f)}${fld('kpFib', 'Fibre (g)', cur.fib)}</div>
       <p class="xs dim mt8">${window.__v1651 === false ? (pl.auto === false ? 'These are your own numbers.' : 'Change any number to use your own; protein is about 1.6 g for each kg you weigh.') : pl.auto === false && !Array.isArray(pl.own) ? 'These are your own numbers.' : pl.auto === false ? 'The numbers you typed stay as they are; the others follow your weight.' : 'Change any number to use your own; the others keep following your weight. Protein is about 1.6 g for each kg you weigh.'}</p>${srcLine('kcal', 'macro')}
@@ -4331,16 +4354,20 @@
   ACT.kcPlanAuto = () => { const s = $('#sheet'), el = s.querySelector(`[data-act="kcPlanGoal"][data-v="${s.dataset.goal}"]`); if (el) ACT.kcPlanGoal(el); };
   ACT.kcPlanSave = () => {
     const s = $('#sheet'), goal = s.dataset.goal || 'keep', v = id => Math.round(num(($('#' + id) || {}).value)), a = auto(goal);
-    if (!s.dataset.typed && a) { const old = plan() || {}; st().kcPlan = Object.assign({ goal, auto: true }, old.auto && old.adj ? { adj: old.adj, adjAt: old.adjAt } : {}); st().kcGoal = 0; S.save(true); A.closeSheet(); toast('Target set'); redraw(); return; }
+    // 1.79: from what to what, when there was one before
+    const K9 = window.Kcal179 && window.Kcal179.on() ? window.Kcal179 : null, b9 = K9 ? K9.look() : null, told9 = said => (K9 ? (b9.tg ? K9.say(b9, said) : (K9.told(), said)) : said);
+    if (!s.dataset.typed && a) { const old = plan() || {}; st().kcPlan = Object.assign({ goal, auto: true }, old.auto && old.adj ? { adj: old.adj, adjAt: old.adjAt } : {}); st().kcGoal = 0; S.save(true); A.closeSheet(); toast(told9('Target set')); redraw(); return; }
     const t = { goal, auto: false, kcal: v('kpKcal'), p: v('kpP'), c: v('kpC'), f: v('kpF'), fib: v('kpFib') };
     if (window.__v1651 !== false) t.own = String(s.dataset.own || 'kcal,p,c,f,fib').split(',').filter(k => ['kcal', 'p', 'c', 'f', 'fib'].includes(k));          // 1.65.1: only these stay fixed
-    if (!(t.kcal >= 800 && t.kcal <= 10000)) { toast('A daily target is between 800 and 10,000 kcal'); return; }
+    // 1.79: the least a typed target can be is 1,200 kcal (the lowest daily amount the adult guideline gives; it was 800, which is only for diets under a doctor)
+    const least = window.__kc179 === false ? 800 : 1200;
+    if (!(t.kcal >= least && t.kcal <= 10000)) { toast(`A daily target is between ${n0(least)} and 10,000 kcal`); return; }
     const young = ageNow() > 0 && ageNow() < 18, up = upkeep();
-    if (young && up && t.kcal < up - 300) { toast(`While you're still growing, keep it within 300 kcal of what you use (about ${n0(up)})`); return; }
+    if (young && up && t.kcal < up - (mayLose() ? 300 : 100)) { toast(mayLose() ? `While you're still growing, keep it within 300 kcal of what you use (about ${n0(up)})` : `While you're still growing, eat what you use, about ${n0(up)} kcal, or more`); return; }          // (1.79: 100, for a rounded number)
     for (const k of ['p', 'c', 'f', 'fib']) if (t[k] < 0 || t[k] > 1500) { toast("A number doesn't look right"); return; }
-    st().kcPlan = t; st().kcGoal = t.kcal; S.save(true); A.closeSheet(); toast('Target saved'); redraw();
+    st().kcPlan = t; st().kcGoal = t.kcal; S.save(true); A.closeSheet(); toast(told9('Target saved')); redraw();
   };
-  ACT.kcPlanOff = () => { delete st().kcPlan; st().kcGoal = 0; S.save(true); A.closeSheet(); toast('No daily target'); redraw(); };
+  ACT.kcPlanOff = () => { delete st().kcPlan; st().kcGoal = 0; S.save(true); if (window.Kcal179) window.Kcal179.told(); A.closeSheet(); toast('No daily target'); redraw(); };
 
   // =====================================================================================================
   // Barcodes and Open Food Facts
@@ -4380,6 +4407,16 @@
   // 1.44: Open Food Facts is filled in by people, so its numbers are checked before they are used
   const atw = o => 4 * o.p + 4 * o.c + 9 * o.f;                                                  // what protein, carbs and fat give
   const hasMac = o => !!o && (o.p > 0 || o.c > 0 || o.f > 0);
+  // 1.79 (47): a dry food has little water in it, so its protein, carbs, fat and fibre come to 75 g or more in 100 g. Far less than that: the label was typed for one portion
+  // ("Lay's chips, 100 kcal"). Of the 8,838 Indian packs in the list 184 were like that. With the portion's weight they are turned into 100 g; without it the person is told.
+  const DRYF = /\b(biscuits?|cookies?|crackers?|rusks?|chips|crisps|namkeen|bhujia|sev|mixture|nachos|chakli|murukku|chivda|gathiya|khakhra|makhana|popcorn|chocolates?|toffees?|cand(?:y|ies)|chikki|noodles?|ramen|pasta|pazzta|macaroni|spaghetti|vermicelli|penne|atta|flour|maida|besan|rava|sooji|suji|oats|muesli|granola|corn ?flakes|almonds?|cashews?|walnuts?|pista(?:chio)?s?|peanuts?|whey|protein powder|snackbar|wafers?|papad|(?:turmeric|chilli|coriander) powder|peanutbutter|sugar|jaggery)\b/i;
+  const WETF = /\b(milks?|shakes?|milkshake|lassi|juice|drinks?|beverage|smoothie|soda|water|ice ?creams?|gelato|kulfi|sundae|cones?|frozen|cakes?|breads?|buns?|sauce|soup|cooked|ready to eat|curry|gravy|paste|batter|dips?|shirataki|konjac|udon|fresh|spread|salad|kheer|halwa|pudding|yogh?urts?|curd|latte|coffee|tea|muffins?|brownies?|parathas?|rotis?|naan|pickles?|chutney|in oil|in brine|cup|rtd|ml|liquid|creamer|syrup|truffles?|mousse|cassata|dessert|sandwich|momos?|pizza|unsweetened|sugar ?free|zero sugar|no added sugar|less sugar|butter|cheese|dough|parotta|pav|gnocchi|kimchi|tempayy|tofu|paneer|dressing|smoodh|magnum|amul|baskin|kwality|havmor|arun|naturals|bites|coated|dates?|shrikhand|sticks?|bars?|ice|nic|minus ?30|get[- ]?a[- ]?way|dinshaws?|brooklyn|dumont|hocco|milky ?mist)\b/i;
+  const OILF = /\b(ghee|(?:olive|mustard|sunflower|groundnut|coconut|sesame|gingelly|rice bran|soya?bean|pomace) oil)\b/i;
+  const dryPart = (name, v) => { const n = String(name || '').replace(/peanut butter/gi, 'peanutbutter').replace(/(protein|energy|nutrition|granola|cereal|fruit|muesli|snack) (bars?|wafers?)/gi, 'snackbar'); if (!v || !(v.kcal >= 0)) return false; if (OILF.test(n) && !/\b(in|roasted|mayo\w*|sauce|dressing|biscuits?|cookies?|rice|dosa|upma|chips|capsules?|khakhra|lad+oo?s?|mysore|besan|masala|roast|jaggery|pongal|makhana|sweets?|atta|rava|halwa)\b/i.test(n)) return v.f < 60; const t = v.p + v.c + v.f; const all = t + (t + (v.fib || 0) <= 100 ? v.fib || 0 : 0); return DRYF.test(n) && !WETF.test(n) && v.kcal > 0 && v.kcal < 400 && all < (/\b(noodles?|pasta|pazzta|ramen|maggi)\b/i.test(n) ? 78 : 66); };
+  function portionCheck(o) {
+    if (!o.per100 || o.worked || !dryPart(o.name, o.per100)) return; const w = o.servG, k = 100 / w, x = o.per100, y = { kcal: x.kcal * k, p: x.p * k, c: x.c * k, f: x.f * k, fib: (x.fib || 0) * k, cr: (x.cr || 0) * k }, t = y.p + y.c + y.f;
+    if (w >= 4 && w < 90 && t >= 76 && t <= 103 && y.kcal <= 905 && !dryPart(o.name, y)) { o.per100 = y; o.part = w; if (Array.isArray(o.hx)) o.hx = o.hx.map(h => (h == null ? h : h * k)); } else o.part = -1;
+  }
   function offCheck(o, n, per) {
     const macs100 = ['proteins_100g', 'carbohydrates_100g', 'fat_100g'].some(k => n[k] != null);
     if (!o.per100 && n['energy-kj_100g'] != null && macs100) { o.per100 = per('_100g'); o.per100.kcal = num(n['energy-kj_100g']) / 4.184; }
@@ -4392,7 +4429,7 @@
     // impossible numbers, or calories far from what protein, carbs and fat give: to be checked against the label
     const odd = (x, hundred) => !!x && ((hundred && (x.p > 100 || x.c > 100 || x.f > 100 || x.p + x.c + x.f > 105 || x.kcal > 900)) ||
       (hasMac(x) && x.kcal > 0 && Math.abs(x.kcal - atw(x)) > Math.max(60, 0.35 * Math.max(x.kcal, atw(x)))));
-    o.doubt = odd(o.per100, true) || (!o.per100 && odd(o.perServ, false));
+    o.doubt = odd(o.per100, true) || (!o.per100 && odd(o.perServ, false)); if (!o.doubt) portionCheck(o);
   }
   async function offProduct(code) {
     const NWb = window.__calm !== false, forms = NWb ? codeForms(code).slice(0, V160() ? 5 : 3) : [code];
@@ -4419,7 +4456,7 @@
       if (!list || !list.length) list = ((await getJson(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${FIELDS}`, 15000)) || {}).products || [];
     }
     const india = p => (Array.isArray(p.countries_tags) ? p.countries_tags : []).includes('en:india');
-    const have = c => !!(DB && c && (DB.byId.has('p' + c) || DB.bc[c]));
+    const have = c => !!(DB && c && ((DB.byId.has('p' + c) && !DB.byId.get('p' + c).old) || DB.bc[c]));
     return list.slice().sort((a, b) => india(b) - india(a)).map(parseOff)
       .filter(p => p && !have(p.code) && (p.per100 && p.per100.kcal != null || p.perServ && p.perServ.kcal != null)).slice(0, 20);
   }
@@ -4469,7 +4506,7 @@
   async function packOf(code) {
     try { await loadDb(); } catch (e) { return null; }
     const c = String(code || '').replace(/\D/g, ''); if (!c) return null;
-    for (const t of [c, c.replace(/^0+/, ''), '0' + c]) { const x = DB.byId.get('p' + t) || (DB.bc[t] ? DB.byId.get(DB.bc[t]) : null); if (x) return x; }
+    for (const t of [c, c.replace(/^0+/, ''), '0' + c]) { const x = DB.byId.get('p' + t) || (DB.bc[t] ? DB.byId.get(DB.bc[t]) : null); if (x && !x.old) return x; }
     return null;
   }
   // a pack from the list, in the shape a product from Open Food Facts has (for a protein tub pinned from its barcode)
@@ -5108,7 +5145,7 @@
   function askOne(a, i) {
     const x = a.qs[i], s = a.ans[i];
     return `<div class="kc-q" data-qi="${i}"><div class="kc-q-t">${a.qs.length > 1 ? `<span class="kc-q-n">${i + 1}</span>` : ''}<span>${esc(x.q)}${x.multi ? ' <span class="xs dim">(pick any)</span>' : ''}</span></div>
-      <div class="kc-q-o">${x.options.map((o, j) => `<button class="chip${s.on.includes(j) ? ' on' : ''}" data-act="kcQPick" data-qi="${i}" data-oi="${j}" aria-pressed="${s.on.includes(j)}">${esc(o)}</button>`).join('')}${x.options.length ? `<button class="chip${s.typing ? ' on' : ''}" data-act="kcQOther" data-qi="${i}" aria-pressed="${s.typing}">Other…</button>` : ''}</div>
+      <div class="kc-q-o">${x.options.map((o, j) => `<button class="chip${s.on.includes(j) ? ' on' : ''}" data-act="kcQPick" data-qi="${i}" data-oi="${j}" aria-pressed="${s.on.includes(j)}">${esc(o)}${j === 0 && x.options.length > 1 && window.__do179 !== false ? '<i class="rec9">Most likely</i>' : ''}</button>`).join('')}${x.options.length ? `<button class="chip${s.typing ? ' on' : ''}" data-act="kcQOther" data-qi="${i}" aria-pressed="${s.typing}">Other…</button>` : ''}</div>
       <input class="input mt8${s.typing ? '' : ' hidden'}" data-kq="${i}" maxlength="80" placeholder="Type your answer" value="${esc(s.other)}" enterkeyhint="done" autocomplete="off"></div>`;
   }
   // o: { qs, img, title, intro, done(answers), skip(), cancel() }
@@ -5640,5 +5677,5 @@
     if (f.pic) setTimeout(() => { if (!D.food.some(x => x.pic === f.pic)) S.deletePhoto(f.pic); }, 8000);
   };
   const swipeCopy = id => { const e = D.food.find(x => x.id === id); if (e && e.src !== 'left') daysSheet([e], mealOf(e), 'swipe'); };
-  window.Food = { pickPhoto, GOALS, usualMeal: usualOf, history, scanPack, codeOk, copyAt: (e, meal, t) => { const o = copyOf(e, dayStartOf(t), meal); o.t = t; delete o.ok; return o; }, drinkKind, mlOf: x => (x ? mlPerG(x, portionsOf(x.ps).map(u => ({ label: u.label, g: u.g }))) : 1), plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
+  window.Food = { mayLose, bmiTop, goalOf, goalsNow, dryPart, packOf, scanCode, picked: () => (pk ? pk.food : null), pickPhoto, GOALS, split, usualMeal: usualOf, history, scanPack, codeOk, copyAt: (e, meal, t) => { const o = copyOf(e, dayStartOf(t), meal); o.t = t; delete o.ok; return o; }, drinkKind, mlOf: x => (x ? mlPerG(x, portionsOf(x.ps).map(u => ({ label: u.label, g: u.g }))) : 1), plainOf, picking: () => !!sel, swipeDel, swipeCopy, vocab: () => (DB ? vocabOf() : []), timeKnown, timeText, occasions, timesCard, TON, watchRead, stepsLevel, creatineStart, labelDoubt, typedParts, chainOf, sansChain, isChain, giveOrTake, roughOf, drinkParts, drinkShare, drinkRow, injectDrinks, rawYield, mealTimes, mealReminders, hhmm, scaleEntry, mealOn, rangeOf, dym: (q, n) => didYouMean(q, n || 0), fuelState, fuelCard, menuFit, usual, picsFrom, proteinMeals, proteinFix, orderCalc, selOf, menuFresh: at => fresh(at), searchFresh: () => { sKept.clear(); sLast = null; }, openPick: (f, o) => openPick(f, o), packInfo, qtyG, offFood, smartRead, cafPer100, entryCaf, cafLimit, dayCaf, pickPhotos, photoStrip, tableFor, nameFor, matchLine, fixEntry, recount, RC, isAmt, lineFood, valuesAt, altsFor, searchList, findRows, usualOf, usualNow, whatNow, oilParts, oilLevel, setOil, MINE, mineUnit, portionsOf, rowById: id => (DB ? DB.byId.get(id) || null : null), dbReady: () => !!DB, dbRaw: () => DB, chainsOf: () => (DB ? chainsOf() : []), oilDelta, limitsFor, stampMeal, byName: n => (DB ? DB.list.find(x => x.name === n) || null : null), placeKeep, mealFor: () => (add && add.meal) || mealNow(), loadDb, search: (q, cu) => search(q, cu == null ? -1 : cu), dbFood, targets, auto, kcalMin, protMin, targetCard, pinsHtml, mealsHtml, mealAt, mealOf, MEALS, entryOf, amountText, fmtQ, offProduct, parseOff, totals, unitsOf: x => dbFood(x).units, myFood, recipeFood, suppFood, ASK, ask, askList };
 })();

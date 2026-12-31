@@ -27,8 +27,8 @@
   function usual(cs, it, s) {
     const ex = S.getEx(it.ex), L = S.sessionsFor(it.ex).filter(x => x.session !== cs && x.session.keep !== false).slice(0, 12), W = [], R = [], tops = []; let e = 0;
     const eat = y => { const w = val(ex, y), r = num(y.r); if (w > 0) W.push(w); if (r > 0) R.push(r); e = Math.max(e, est(w, r)); return w; };
-    for (const x of L) { const top = Math.max(0, ...x.sets.map(eat)); if (top > 0) tops.push(top); }
-    for (const y of it.sets) if (y !== s && y.done && y.kind !== 'w') eat(y);
+    for (const x of L) { const top = Math.max(0, ...x.sets.filter(y => y.kind !== 'm').map(eat)); if (top > 0) tops.push(top); }
+    for (const y of it.sets) if (y !== s && y.done && y.kind !== 'w' && y.kind !== 'm') eat(y);
     let jump = 0; for (let i = tops.length - 1; i > 0; i--) jump = Math.max(jump, tops[i - 1] - tops[i]);          // (tops: the newest first)
     const rng = l => (l.length ? [Math.min(...l), Math.max(...l)] : null), mid = R.slice().sort((a, b) => a - b)[Math.floor(R.length / 2)] || 0;
     return { n: L.length, w: rng(W), r: rng(R), last: tops[0] || (W.length ? Math.max(...W) : 0), jump, e, mid };
@@ -54,6 +54,7 @@
   function oddSet(cs, it, s) {
     const ex = S.getEx(it.ex); if (!ex || s.kind === 'w') return '';
     const w = num(s.w), r = num(s.r), u = A.unit();
+    if (s.kind === 'm') { const m = num((D.ex[ex.id] || {}).orm) || num((D.ex[ex.id] || {}).max); return m > 0 && w > Math.max(m * 1.3, m + (lb() ? 25 : 10)) ? `${A.fmtW(w)} ${u} is a big jump for a max: yours is ${A.fmtW(m)} ${u}` : r > 5 ? `${A.fmtW(r)} reps is not a max attempt` : ''; }          // 1.79
     if (A.isHold && A.isHold(ex)) return w > 20 ? `${A.holdText(w)} is a very long hold` : '';
     if (ex.track === 'time') return w > 180 ? `${A.fmtW(w)} minutes is a very long hold` : '';
     if (A.repsOn() && r > (ex.track === 'bw' ? 300 : 60)) return `${A.fmtW(r)} reps in one set`;
@@ -75,7 +76,7 @@
   ACT.setDone = el => {
     const cs = A.curSession(), it = cs && cs.items[+el.dataset.si], s = it && it.sets[+el.dataset.ri];
     if (s && !s.done && !okSets.has(s)) {
-      const ex8 = S.getEx(it.ex), U8 = V8() && ex8 && s.kind !== 'w' ? usual(cs, it, s) : null, fix = U8 ? slip(ex8, s, U8) : null;
+      const ex8 = S.getEx(it.ex), U8 = V8() && ex8 && s.kind !== 'w' && s.kind !== 'm' ? usual(cs, it, s) : null, fix = U8 ? slip(ex8, s, U8) : null;
       if (fix) { ask8(el, ex8, s, U8, fix); return; }
       const why = oddSet(cs, it, s);
       if (why) {

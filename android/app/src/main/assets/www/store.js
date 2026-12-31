@@ -161,7 +161,7 @@
   // ---------- change stamps (for syncing between devices) ----------
   // Every record carries u = when it last changed, and a deleted record leaves a note in data.gone.
   // Both are worked out here at save time by comparing with the last saved copy, so no screen has to remember to.
-  const exEmpty = d => !d || (!d.max && !d.orm && !String(d.notes || '').trim() && !(d.photos || []).length && !d.video && !d.fav && !d.hide && !d.goal);
+  const exEmpty = d => !d || (!d.max && !d.orm && !String(d.notes || '').trim() && !(d.photos || []).length && !d.video && !d.fav && !d.hide && !d.goal && !d.ormNo);
   function records() {
     const out = [];
     for (const d of data.days) out.push(['d:' + d.id, d]);
@@ -526,7 +526,15 @@
     return out.sort((a, b) => b.session.start - a.session.start);
   }
   // the starting point for next time: the latest workout whose numbers the owner chose to keep
-  function lastFor(exId) { return sessionsFor(exId).find(r => r.session.keep !== false) || null; }
+  // 1.79: an attempt at a one-rep max (kind 'm') and the warm-ups to it (mx) are not how someone trains: next time starts from the other sets
+  const daily = x => x.kind !== 'm' && !x.mx;
+  function lastFor(exId) {
+    for (const r of sessionsFor(exId)) {
+      if (r.session.keep === false) continue; if (r.all.every(daily)) return r;
+      const all = r.all.filter(daily), sets = r.sets.filter(daily); if (all.length) return Object.assign({}, r, { sets: sets.length ? sets : all, all });
+    }
+    return null;
+  }
   function bestFor(exId) {
     let best = null; const as = !!(getEx(exId) || {}).assist;          // 1.49 (b): an assisted machine's best set is the least help
     for (const r of sessionsFor(exId)) for (const s of r.sets) {
@@ -639,7 +647,9 @@
   const liveMs = (a, now) => Math.max(0, (a.pauseAt || now || Date.now()) - a.start - (a.paused || 0));
   // a ticked set that counts as work (a warm-up set does not)
   const work = x => !!x.done && x.kind !== 'w';
-  window.Store = { rev, volOf, loadOf, isPair, bodyAt, BW_SHARE, DB_PAIR, CALM, CALM_HIDE, data, save, saveRun, uid, isAndroid, gymMs, liveMs, work, GROUPS, EQUIP, allExercises, getEx, exData, addDay, getDay, deleteDay,
+  // 1.79: work as it is usually done: not an attempt at a one-rep max
+  const usual = x => work(x) && x.kind !== 'm';
+  window.Store = { rev, volOf, loadOf, isPair, bodyAt, BW_SHARE, DB_PAIR, CALM, CALM_HIDE, data, save, saveRun, uid, isAndroid, gymMs, liveMs, work, usual, GROUPS, EQUIP, allExercises, getEx, exData, addDay, getDay, deleteDay,
     sessionsFor, lastFor, bestFor, dayStats, savePhoto, loadPhoto, deletePhoto, dropFull, showPhoto, memPhoto, cachePhoto, exportJSON, importJSON, resetAll,
-    meta, saveMeta, exEmpty, stable, hash, syncDoc, moment, patch, era: () => era, mergeDocs, applyDoc, wipeLocal, hasData, bin, setPerm, PERMS, log: () => ({ on: canLog, gen: GEN, len: logLen, lines, base: needBase }), whole: () => { stamp(); return writeBase(); } };
+    meta, saveMeta, exEmpty, preOf: k => ({ days: 'd:', sessions: 's:', customEx: 'c:' }[k] || (LISTS.find(x => x[0] === k) || [])[1] || ''), pics: () => picsOf(data), stable, hash, syncDoc, moment, patch, era: () => era, mergeDocs, applyDoc, wipeLocal, hasData, bin, setPerm, PERMS, log: () => ({ on: canLog, gen: GEN, len: logLen, lines, base: needBase }), whole: () => { stamp(); return writeBase(); } };
 })();

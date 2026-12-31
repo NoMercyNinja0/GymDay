@@ -288,7 +288,26 @@
   // =====================================================================================================
   // 80 Strength level
   // =====================================================================================================
-  // One-rep max as a multiple of body weight where each level starts. A rough guide many lifters use; it knows
+  // 1.79: where each level starts had no source (STD, below, is that older table) and was the same at every age.
+  // Now it comes from the lifters who compete without equipment and are tested for drugs, 809,986 entries, by sex and age: van den Hoek and others, Journal of Science and Medicine
+  // in Sport 2024;27:734-742, tables 3 and 4 (open access, CC BY 4.0). NORM: what the 10th, 20th … 90th in a hundred lift for one rep, as a multiple of body weight.
+  // Advanced starts at the middle one (the 50th), Elite at the 90th. Beginner, Novice and Intermediate start at a third, a half and three quarters of the middle one: GymDay's own
+  // steps, close to where the older table had them. The overhead press and the row have no such numbers, so they get no level any more. window.__lv179 = false: as before.
+  const NORM = {
+    squat: { m: [[1.32, 1.52, 1.67, 1.80, 1.92, 2.04, 2.16, 2.30, 2.50], [1.75, 1.93, 2.06, 2.17, 2.28, 2.38, 2.50, 2.63, 2.83], [1.48, 1.67, 1.81, 1.92, 2.03, 2.13, 2.24, 2.38, 2.58], [1.04, 1.23, 1.38, 1.50, 1.62, 1.74, 1.85, 1.98, 2.16], [0.52, 0.79, 0.89, 0.99, 1.11, 1.22, 1.37, 1.52, 1.72]],
+      f: [[1.01, 1.15, 1.26, 1.36, 1.45, 1.55, 1.65, 1.77, 1.95], [1.23, 1.40, 1.52, 1.62, 1.72, 1.82, 1.93, 2.07, 2.26], [1.01, 1.17, 1.30, 1.41, 1.51, 1.61, 1.73, 1.85, 2.05], [0.72, 0.87, 0.99, 1.08, 1.17, 1.26, 1.36, 1.48, 1.65], [0.29, 0.32, 0.49, 0.55, 0.67, 0.78, 0.90, 0.96, 1.01]] },
+    bench: { m: [[0.85, 0.99, 1.09, 1.17, 1.24, 1.32, 1.40, 1.49, 1.63], [1.19, 1.31, 1.40, 1.48, 1.56, 1.63, 1.71, 1.81, 1.96], [1.13, 1.26, 1.36, 1.44, 1.51, 1.59, 1.67, 1.77, 1.92], [0.88, 1.00, 1.09, 1.16, 1.23, 1.30, 1.38, 1.47, 1.60], [0.61, 0.73, 0.80, 0.86, 0.93, 1.00, 1.10, 1.21, 1.31]],
+      f: [[0.56, 0.63, 0.70, 0.75, 0.81, 0.87, 0.94, 1.02, 1.14], [0.67, 0.77, 0.84, 0.90, 0.96, 1.03, 1.10, 1.20, 1.35], [0.62, 0.70, 0.77, 0.84, 0.90, 0.97, 1.04, 1.14, 1.28], [0.49, 0.56, 0.62, 0.67, 0.72, 0.77, 0.85, 0.93, 1.04], [0.41, 0.43, 0.46, 0.49, 0.55, 0.59, 0.67, 0.74, 0.92]] },
+    deadlift: { m: [[1.61, 1.85, 2.01, 2.15, 2.28, 2.41, 2.53, 2.69, 2.90], [2.03, 2.24, 2.40, 2.51, 2.63, 2.75, 2.87, 3.03, 3.25], [1.75, 1.95, 2.09, 2.22, 2.34, 2.46, 2.59, 2.75, 2.98], [1.42, 1.61, 1.75, 1.89, 2.02, 2.14, 2.27, 2.44, 2.64], [0.96, 1.12, 1.24, 1.40, 1.50, 1.63, 1.81, 2.07, 2.30]],
+      f: [[1.26, 1.43, 1.55, 1.66, 1.76, 1.87, 1.98, 2.11, 2.30], [1.49, 1.68, 1.82, 1.94, 2.06, 2.17, 2.30, 2.45, 2.66], [1.32, 1.50, 1.64, 1.76, 1.88, 2.00, 2.13, 2.28, 2.51], [1.11, 1.27, 1.39, 1.49, 1.60, 1.71, 1.85, 1.98, 2.19], [0.61, 0.70, 0.84, 0.97, 1.16, 1.28, 1.47, 1.61, 1.68]] },
+  };
+  const AGES = [[12, 17, '12 to 17'], [18, 35, '18 to 35'], [36, 59, '36 to 59'], [60, 79, '60 to 79'], [80, 999, '80 and over']], n9 = () => window.__lv179 !== false;
+  const ageIs = () => { const C = window.Calories; return C && C.ageNow ? Math.round(C.ageNow() || 0) : 0; }, ageRow = a => (a > 0 ? (a < 12 ? -1 : AGES.findIndex(x => a <= x[1])) : 1);          // no age yet: 18 to 35; under 12 there are no numbers
+  /** Where the five levels start for this person: { t: [5], p: [9] }, or null when there are no numbers (the lift, or under 12). */
+  const startsOf = (k, w, a) => { const i = ageRow(a), p = NORM[k] && i >= 0 ? NORM[k][w][i] : null; return p ? { p, i, t: [p[4] / 3, p[4] / 2, p[4] * 0.75, p[4], p[8]] } : null; };
+  /** Of a hundred lifters of the same sex and age who compete, how many lift less for their weight: 0 under the 10th, 90 from the 90th. */
+  const ofHundred = (p, r) => { if (r < p[0]) return 0; for (let i = 1; i < 9; i++) if (r < p[i]) return Math.round((i + (r - p[i - 1]) / (p[i] - p[i - 1])) * 10); return 90; };
+  // (before 1.79) One-rep max as a multiple of body weight where each level started. A rough guide many lifters use; it knew
   // nothing about age, height or how long someone has trained.
   const LEVELS = ['Beginner', 'Novice', 'Intermediate', 'Advanced', 'Elite'];
   const STD = {
@@ -303,12 +322,24 @@
   const who = () => { const v = st().stdFor || (st().me || {}).sex; return v === 'f' ? 'f' : v === 'm' ? 'm' : ''; };      // 1.35.2: About me's answer until Men / Women is tapped
   // the best the person has shown on it: the estimated one-rep max of the strongest set (or the heaviest weight when reps are off)
   function bestOf(ex) { const r = A.recordsFor(ex.id, 'none'); return r.e ? { v: r.e.v, text: `${A.fmtW(r.e.w)} × ${r.e.r}`, r: r.e.r } : r.w ? { v: r.w.v, text: `${A.fmtW(r.w.v)} ${A.unit()}`, r: 0 } : null; }
-  function levelOf(ex) {
+  function levelOf(ex, old) {
     const k = stdOf(ex), bw = bodyNow(), b = bestOf(ex), w = who(); if (!k || !bw || !b || !w) return null;
-    const t = STD[k][w], ratio = b.v / bw; let i = -1; t.forEach((x, n) => { if (ratio >= x) i = n; });
+    const N9 = n9() && !old ? startsOf(k, w, ageIs()) : null; if (n9() && !old && !N9) return { key: k, i: -1, none: 1, name: '', ratio: b.v / bw, best: b, bw, next: null, nextName: '', prog: 0 };          // 1.79: no numbers for it: no level
+    const t = N9 ? N9.t : STD[k][w], ratio = b.v / bw; let i = -1; t.forEach((x, n) => { if (ratio >= x) i = n; });
     const next = i < t.length - 1 ? t[i + 1] * bw : null, from = i >= 0 ? t[i] * bw : 0;
-    return { key: k, i, name: i < 0 ? 'Getting started' : LEVELS[i], ratio, best: b, bw, next, nextName: i < t.length - 1 ? LEVELS[i + 1] : '', prog: next ? Math.max(0, Math.min(1, (b.v - from) / (next - from))) : 1 };
+    return { key: k, i, name: i < 0 ? 'Getting started' : LEVELS[i], ratio, best: b, bw, next, nextName: i < t.length - 1 ? LEVELS[i + 1] : '', prog: next ? Math.max(0, Math.min(1, (b.v - from) / (next - from))) : 1, n9: N9, hun: N9 ? ofHundred(N9.p, ratio) : 0 };
   }
+  // 1.79: a level that is another one than before is said, from what to what, until it is confirmed (once for the account: settings.lvOk9)
+  if (n9() && S.meta.lv9 == null && S.hasData && S.hasData() && S.meta.seenVer != null && S.meta.seenVer < 117) { S.meta.lv9 = 1; S.saveMeta(); }
+  function moved9() {
+    if (!n9() || !S.meta.lv9 || st().lvOk9 || st().strength === false || !who()) return [];
+    const r = []; for (const k of Object.keys(STD)) { const l = STD[k].ids.map(S.getEx).filter(Boolean).map(ex => ({ a: levelOf(ex, 1), b: levelOf(ex) })).filter(x => x.a && x.b).sort((x, y) => y.b.best.v - x.b.best.v)[0]; if (l && (l.b.none ? l.a.i >= 0 : l.a.name !== l.b.name)) r.push([STD[k].name, l.a.name, l.b.none ? 'no level' : l.b.name]); }
+    return r;
+  }
+  const ageLine = () => { const a = ageIs(), i = ageRow(a); return i < 0 ? 'Levels start at 12 years: nobody has published good numbers for younger lifters.' : a > 0 ? `Compared with ages ${AGES[i][2]}.` : 'Compared with ages 18 to 35. Add your age in About me: the numbers differ by age.'; };
+  const hunLine = l => (l.n9 && l.hun >= 10 ? `Stronger for your weight than about ${l.hun >= 90 ? '90' : l.hun} in 100 lifters of ${ageIs() > 0 ? 'your age' : 'that age'} who compete.` : l.n9 ? `Of the lifters who compete, the middle one does ${fmt1(l.n9.p[4])}×: ${round(l.n9.p[4] * l.bw)} ${A.unit()} at your weight.` : '');
+  const told9 = () => { const r = moved9(); return r.length ? `<div class="card" id="lv9Card"><h3>Your levels were worked out again</h3>${r.map(x => `<div class="row small mt8" style="flex-wrap:wrap;gap:2px 10px"><span style="flex:1 0 auto">${esc(x[0])}</span><span style="margin-left:auto">${esc(x[1])} → <b>${esc(x[2])}</b></span></div>`).join('')}<p class="small muted mt8">They come from 809,986 competition lifts now, and fit your age. Before, they were a rough guide with no source, the same for everyone. Overhead press and row: no good numbers exist, so no level.</p><button class="btn sm mt12" data-act="lv9Ok">OK</button></div>` : ''; };
+  ACT.lv9Ok = () => { st().lvOk9 = 1; delete S.meta.lv9; S.saveMeta(); S.save(true); A.rerender(); };
   const round = v => A.fmtW(Math.round(v * 2) / 2);
   // 1.37 (7): the list showed "68.5 kg" as if lifted: it is worked out from a set of more reps (60 × 5)
   const bestWords = b => (b.r === 1 ? `${round(b.v)} ${A.unit()} for one rep` : b.r > 1 ? `about ${round(b.v)} ${A.unit()} for one rep (from ${b.text})` : `${round(b.v)} ${A.unit()}, your heaviest`);
@@ -318,27 +349,31 @@
     const need = !bodyNow() ? `<p class="small muted">Add your body weight (Progress, Body) and this shows where your ${esc(STD[stdOf(ex)].name.toLowerCase())} stands.</p><button class="btn sm mt8" data-act="openBody">Add body weight</button>`
       : !bestOf(ex) ? `<p class="small muted">Log a set and this shows where it stands for your body weight.</p>` : !who() ? whoPick() : '';
     if (need) return `<div class="card" id="lvlCard"><h3>Strength level</h3>${need}</div>`;
-    const l = levelOf(ex);
+    const l = levelOf(ex), mine = l.best.r === 1 ? `Your best is <b>${round(l.best.v)} ${A.unit()}</b> for one rep` : l.best.r > 1 ? `Your best is about <b>${round(l.best.v)} ${A.unit()}</b> for one rep, worked out from ${l.best.text}` : `Your heaviest is <b>${round(l.best.v)} ${A.unit()}</b>`;
+    if (l.none) return `<div class="card" id="lvlCard"><h3>For your body weight</h3><p class="small mt8">${mine}, <b>${fmt1(Math.round(l.ratio * 100) / 100)}×</b> your body weight.</p><p class="xs dim mt8">${ageRow(ageIs()) < 0 ? ageLine() : 'No level for this lift: nobody has published good numbers for it.'}</p></div>`;          // 1.79
+    const was9 = moved9().find(x => x[0] === STD[l.key].name);
     return `<div class="card" id="lvlCard"><div class="row"><h3 class="grow" style="margin:0">Strength level</h3><span class="pill accent" style="margin:0">${l.name}</span></div>
       <div class="bar mt12"><div style="width:${Math.round(l.prog * 100)}%"></div></div>
-      <p class="small mt8">${l.best.r === 1 ? `Your best is <b>${round(l.best.v)} ${A.unit()}</b> for one rep` : l.best.r > 1 ? `Your best is about <b>${round(l.best.v)} ${A.unit()}</b> for one rep, worked out from ${l.best.text}` : `Your heaviest is <b>${round(l.best.v)} ${A.unit()}</b>`}, <b>${fmt1(Math.round(l.ratio * 100) / 100)}×</b> your body weight.${l.next ? ` <span class="muted">${l.nextName} starts at ${round(l.next)} ${A.unit()}.</span>` : ''}</p>
-      <div class="mt8">${whoPick()}</div><p class="xs dim mt8">A rough guide lifters use. It does not know your age, height or how long you have trained.</p></div>`;
+      <p class="small mt8">${mine}, <b>${fmt1(Math.round(l.ratio * 100) / 100)}×</b> your body weight.${l.next ? ` <span class="muted">${l.nextName} starts at ${round(l.next)} ${A.unit()}.</span>` : ''}</p>
+      ${l.n9 ? `<p class="small muted mt4">${hunLine(l)}</p>` : ''}${was9 ? `<p class="small mt8" id="lv9Was">${esc(was9[1])} before: the numbers fit your age now. <button class="kc-lk" data-act="openStrength">See what changed</button></p>` : ''}
+      <div class="mt8">${whoPick()}</div><p class="xs dim mt8">${l.n9 ? `${ageLine()} It does not know your height or how long you have trained.` : 'A rough guide lifters use. It does not know your age, height or how long you have trained.'}</p>${l.n9 && window.srcLine ? window.srcLine('lvl') : ''}</div>`;
   }
   ACT.stdFor = el => { st().stdFor = el.dataset.v; S.save(); A.rerender(); };
   VIEWS.strength = {
     html() {
       let h = top('Strength levels', 'From your best lift and your body weight');
       if (!bodyNow()) return h + `<div class="empty"><p>Add your body weight first.</p><div class="mt12"><button class="btn primary" data-act="openBody">Add body weight</button></div></div>`;
-      h += `<div class="card">${whoPick()}${who() ? '' : '<p class="small muted mt8">Pick one to see where each of your lifts stands.</p>'}</div>`; if (!who()) return h;
+      if (who()) h += told9();
+      h += `<div class="card">${whoPick()}${who() ? (n9() ? `<p class="xs muted mt8">${ageLine()}${ageIs() > 0 ? '' : ' <button class="kc-lk" data-act="kcMe">Add your age</button>'}</p>` : '') : '<p class="small muted mt8">Pick one to see where each of your lifts stands.</p>'}</div>`; if (!who()) return h;
       const rows = [];
       for (const k of Object.keys(STD)) {
         const exs = STD[k].ids.map(S.getEx).filter(Boolean).map(ex => ({ ex, l: levelOf(ex) })).filter(x => x.l).sort((a, b) => b.l.best.v - a.l.best.v);
         rows.push(exs.length ? { k, ex: exs[0].ex, l: exs[0].l } : { k });
       }
-      h += `<div class="card">${rows.map(r => r.l ? `<div class="list-item" data-act="openEx" data-id="${esc(r.ex.id)}"><div class="grow"><div class="row"><span style="font-weight:600" class="grow">${STD[r.k].name}</span><span class="pill ${r.l.i >= 2 ? 'accent' : ''}" style="margin:0">${r.l.name}</span></div>
-          <div class="bar mt8"><div style="width:${Math.round(r.l.prog * 100)}%"></div></div><div class="xs muted mt4">${bestWords(r.l.best)} · ${fmt1(Math.round(r.l.ratio * 100) / 100)}× body weight${r.l.next ? ` · ${r.l.nextName} at ${round(r.l.next)}` : ''}</div></div><span class="chev">›</span></div>`
+      h += `<div class="card">${rows.map(r => r.l && r.l.none ? `<div class="list-item" data-act="openEx" data-id="${esc(r.ex.id)}"><div class="grow"><span style="font-weight:600">${STD[r.k].name}</span><div class="xs muted mt4">${bestWords(r.l.best)} · ${fmt1(Math.round(r.l.ratio * 100) / 100)}× body weight. No level: there are no good numbers for it</div></div><span class="chev">›</span></div>` : r.l ? `<div class="list-item" data-act="openEx" data-id="${esc(r.ex.id)}"><div class="grow"><div class="row"><span style="font-weight:600" class="grow">${STD[r.k].name}</span><span class="pill ${r.l.i >= 2 ? 'accent' : ''}" style="margin:0">${r.l.name}</span></div>
+          <div class="bar mt8"><div style="width:${Math.round(r.l.prog * 100)}%"></div></div><div class="xs muted mt4">${bestWords(r.l.best)} · ${fmt1(Math.round(r.l.ratio * 100) / 100)}× body weight${r.l.next ? ` · ${r.l.nextName} at ${round(r.l.next)}` : ''}</div>${r.l.n9 && r.l.hun >= 10 ? `<div class="xs muted mt4">${hunLine(r.l)}</div>` : ''}</div><span class="chev">›</span></div>`
         : `<div class="list-item"><div class="grow"><span class="muted">${STD[r.k].name}</span><div class="xs dim">Not logged yet</div></div></div>`).join('')}</div>
-        <p class="xs dim" style="margin:0 2px">Body weight used: ${A.fmtW(bodyNow())} ${A.unit()} (your latest entry). Levels are a rough guide from the weight you could lift for one rep compared with body weight: from a set of more reps it is estimated (Epley: weight × (1 + reps ÷ 30)). They do not know your age, height or how long you have trained.</p>${srcLine('orm')}`;
+        <p class="xs dim" style="margin:0 2px">Body weight used: ${A.fmtW(bodyNow())} ${A.unit()} (your latest entry). ${n9() ? 'Levels go by the weight you could lift for one rep compared with your body weight, next to the lifters of your sex and age who compete without equipment and are tested for drugs. Advanced starts at the middle one of them, Elite at the top tenth. The first three are steps on the way there, set by GymDay: a third, a half and three quarters of the middle one. A light lifter usually gets further for their weight than a heavy one.' : 'Levels are a rough guide from the weight you could lift for one rep compared with body weight.'} From a set of more reps, one rep is estimated (Epley: weight × (1 + reps ÷ 30)). They do not know your ${n9() ? '' : 'age, '}height or how long you have trained.</p>${n9() ? srcLine('lvl', 'orm') : srcLine('orm')}`;
       return h;
     }
   };
@@ -666,7 +701,7 @@
   function saveSleep(min) {
     const c = checkFor(Date.now()); c.sleep = Math.round(min); c.sby = 'you'; delete c.sscore; delete c.deep; delete c.rem; delete c.sapp; c.at = Date.now(); S.save(true);
   }
-  window.Progress = { saveSleep, recovery, factors, sleepOf, sleepNeed, enoughSleep, SLEEP_SLACK, nightOf, otherNums, groupRecovery, dayRest, balance, classOf, levelOf, stdOf, hardRun, easyNow, makeEasy, SITES, STD,
+  window.Progress = { saveSleep, recovery, factors, sleepOf, sleepNeed, enoughSleep, SLEEP_SLACK, nightOf, otherNums, groupRecovery, dayRest, balance, classOf, levelOf, moved9, startsOf, NORM, stdOf, hardRun, easyNow, makeEasy, SITES, STD,
     // 1.31 (daily.js): the stages bar, the time in bed and a night's usual heart numbers, as Recovery draws and counts them
     stageBar, inBed, usualOf: (k, t) => usual(k === 'hrv' ? hrvOn : restOn, t),
     checkOf, checkFor, keyOf, day0 };      // 1.35: for the soreness tracker (sore.js)

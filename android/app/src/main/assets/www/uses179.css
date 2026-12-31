@@ -1,0 +1,17 @@
+/* GymDay 1.79 · things never used, and everything GymDay can do (uses179.js) */
+.u9-p { display: block; width: 116px; height: auto; } .u9-p.big { width: 168px; margin: 0 auto; } .u9-s { opacity: 0; } .u9-s, .u9-f, .u9-rip, .u9-mv { transform-box: view-box; transform-origin: 0 0; } .u9-rip { transform-origin: 0 0; } .u9-p text { font-family: inherit; }
+html.n166 .u9-ph { flex: none; padding: 0; border: 0; background: none; border-radius: 22px; min-width: 0; min-height: 0; box-shadow: none; }
+html.n166 .card.u9 { display: flex; align-items: center; gap: 14px; padding: 14px; } .u9-c { flex: 1 1 0; min-width: 0; }
+.u9-k { font-size: calc(13px * var(--fs)); font-weight: 600; color: var(--n-live); } html.n166 .card.u9 h3 { margin: 4px 0 6px; font-size: calc(18px * var(--fs)); line-height: 1.22; font-weight: 700; } .u9-c p { margin: 0; font-size: calc(14.5px * var(--fs)); line-height: 1.4; color: var(--n-second); }
+.u9-b { margin-top: 12px; display: flex; flex-direction: column; gap: 2px; } html.n166 .u9-b .btn { min-height: 46px; width: 100%; padding: 0 12px; } html.n166 .u9-no { min-height: 44px; justify-content: center; color: var(--n-second); }
+@media (max-width: 335px) { .u9-p:not(.big) { width: 98px; } html.n166 .card.u9 { gap: 10px; padding: 12px; } }
+html[data-fs="big"] .card.u9 { align-items: flex-start; }
+/* the real button, lit */
+.u9-glow { position: fixed; z-index: 9990; pointer-events: none; border: 2.5px solid var(--n-live); box-shadow: 0 0 0 4px rgba(34, 211, 255, .18), 0 0 26px 6px rgba(34, 211, 255, .4); animation: u9g 1.25s ease-in-out infinite alternate; transition: opacity .25s; } .u9-glow.gone { opacity: 0; }
+@keyframes u9g { from { box-shadow: 0 0 0 2px rgba(34, 211, 255, .12), 0 0 12px 2px rgba(34, 211, 255, .25); } to { box-shadow: 0 0 0 7px rgba(34, 211, 255, .2), 0 0 32px 10px rgba(34, 211, 255, .45); } } @media (prefers-reduced-motion: reduce) { .u9-glow { animation: none; } }
+/* the page */
+html.n166 .card.u9-sum { padding: 14px 16px; } .u9-sum .grow { display: flex; align-items: baseline; gap: 8px; } .u9-sum b { font-size: calc(22px * var(--fs)); font-weight: 700; } .u9-sum span { color: var(--n-second); font-size: calc(14px * var(--fs)); } .u9-bar { height: 8px; border-radius: 4px; background: var(--n-track); margin-top: 10px; overflow: hidden; } .u9-bar i { display: block; height: 100%; border-radius: 4px; background: var(--n-live); }
+.u9-seg { display: flex; gap: 4px; padding: 4px; min-height: 52px; background: var(--n-card); border: 1px solid var(--n-line); border-radius: 17px; margin-bottom: 10px; }
+.u9-gs { flex-wrap: nowrap; } .u9-ok { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--n-livebg); color: var(--n-live); } .u9-r.ok .n-rowic { color: var(--n-second); } .u9-note { text-align: center; margin: 14px 0 4px; }
+.u9-sh { text-align: center; } .u9-sh h2 { margin: 14px 0 6px; } .u9-sh p { margin: 0; color: var(--n-second); font-size: calc(15px * var(--fs)); line-height: 1.42; } html.n166 .u9-sh .u9-ph { margin: 2px auto 0; display: block; border-radius: 28px; }
+.u9-w { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; margin: 12px 0 0 !important; font-weight: 600; color: var(--n-text) !important; } .u9-w svg { color: var(--n-second); } .u9-sb { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }

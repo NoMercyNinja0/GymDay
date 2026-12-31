@@ -114,6 +114,7 @@
     save(null, hide);
   });
   window.SettingsRows = window.SettingsRows || [];
+  window.SettingsRows.push(() => (window.Uses179 ? `<div class="row" style="padding:6px 0"><div class="grow">Show me what I’ve never used<div class="xs dim">Each time you open GymDay, one thing on Today, with the way to it</div></div><input type="checkbox" data-act="u9Switch" aria-label="Show me what I’ve never used" ${window.Uses179.off() ? '' : 'checked'} style="width:22px;height:22px"></div>` : ''));          // 1.79 (1)
   window.SettingsRows.push(() => `<div class="row" style="padding:6px 0"><div class="grow">Arrange the Today page<div class="xs dim">Which cards show on Today, and in what order</div></div><button class="btn sm" data-act="homeArrange">Arrange</button></div>`);
   window.Home = { CARDS, KEYS, home, ordered, keyOf };
 })();

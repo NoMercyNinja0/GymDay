@@ -259,6 +259,7 @@
     return `${whoLine(p.who, rxTotal(p), 'cfWho', `data-k="rx" data-i="${i}"`, 'Reacted')}${counts}${p.me ? '' : `<button class="rxb ${p.mine ? 'on' : ''}" data-act="cfReact" data-i="${i}">${p.mine ? 'Change' : '＋ React'}</button>`}<button class="rxb" data-act="cfComments" data-i="${i}">💬${+p.comments ? ' ' + (+p.comments) : ' Comment'}</button>${p.me ? '' : `<button class="rxb cf-ate" data-act="cfAte" data-src="post" data-i="${i}">I ate this too</button>`}`;
   }
   function postHtml(p, i) {
+    if (window.Safety && window.Safety.away && window.Safety.away(p.id)) return '';          // 1.79: reported
     const pic = +p.photo_at ? picGet(p.id, +p.photo_at) : '', meal = String(p.meal || 'Meal');
     return `<div class="card cf-post" data-post="${esc(p.id)}">
       <div class="row">${face(p.owner_id, p.name, p.avatar_at)}<div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(p.name)}</b>${p.me ? ' <span class="dim">(you)</span>' : ''} · ${esc(meal)}${esc(postDay(p))}</div><div class="xs muted">${postWhen(p)}</div></div>
@@ -324,7 +325,7 @@
     const pend = cmt.pend || [];                                                  // 1.62: sent, not confirmed yet: shown at the end, dimmed
     if (!cmt.list && !pend.length) return A.skel ? A.skel(2) : `<p class="small muted">Loading…</p>`;
     if (!(cmt.list || []).length && !pend.length) return `<p class="small muted">No comments yet.</p>`;
-    const sf = window.Safety, shown = (cmt.list || []).concat(pend).filter(c => !(sf && sf.isBlocked(c.user_id)) && !cmGone.has(c.id));
+    const sf = window.Safety, shown = (cmt.list || []).concat(pend).filter(c => !(sf && (sf.isBlocked(c.user_id) || (sf.away && sf.away(c.id)))) && !cmGone.has(c.id));
     if (!shown.length) return `<p class="small muted">No comments yet.</p>`;
     return shown.map(c => { const t = new Date(c.at).getTime();
       return `<div class="cm${c.pending ? ' pending' : ''}">${face(c.user_id, c.name, c.avatar_at)}<div class="grow" style="min-width:0"><div class="xs muted"><b>${esc(c.name)}</b>${c.me ? ' (you)' : ''} · ${c.pending ? 'sending…' : `${A.fmtDate(t)}, ${A.fmtClock(t)}`}</div><div class="small cm-b">${esc(clean(c.body))}</div></div>${!c.me && sf ? `<button class="btn icon ghost" data-act="ugcReport" data-k="comment" data-m="${esc(c.id)}" data-u="${esc(c.user_id)}" data-n="${esc(c.name)}" data-b="${esc(String(c.body || '').slice(0, 300))}" aria-label="Report this comment">⚑</button>` : ''}${c.can_delete ? `<button class="btn icon ghost" data-act="cfCmDel" data-c="${esc(c.id)}" aria-label="Delete this comment">✕</button>` : ''}</div>`; }).join('');
@@ -648,6 +649,7 @@
     const small = await shrinkTo(got[0].big, 135000);
     if (sh !== mine) return;
     if (!small) { toast("That picture couldn't be made small enough. Try another."); return; }
+    const K9 = window.Photo179; if (K9 && !(await K9.fine(small))) { if (sh === mine) showErr(K9.WORDS); return; } if (sh !== mine) return;          // 1.79 (28): looked at on the phone first
     sh.photo = small; shSheet();
   };
   ACT.cfShPicNo = () => { if (!sh) return; shKeep(); sh.photo = ''; shSheet(); };

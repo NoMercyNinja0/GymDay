@@ -20,7 +20,7 @@
     return it.fin ? -1 : it.sets.findIndex(s => !s.done);
   }
   const manIdx = it => (man && man.it === it ? it.sets.indexOf(man.s) : -1);          // 1.69: only the set opened by a tap (a saved workout has none in hand by itself)
-  const KIND = { w: 'Warm-up', d: 'Drop set', f: 'To failure' }, EFF = { 3: 'easy', 2: '2 more in you', 1: '1 more in you', 0: 'all out' };
+  const KIND = { w: 'Warm-up', d: 'Drop set', f: 'To failure', m: 'Max attempt' }, EFF = { 3: 'easy', 2: '2 more in you', 1: '1 more in you', 0: 'all out' };
   const titleOf = (s, r, sets) => (s.kind ? KIND[s.kind] || 'Set ' + (r + 1) : `Set ${window.SetX ? window.SetX.mark(s, r, sets) : r + 1}`);
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
   const valOf = (s, ex) => cap(K.setWords(Object.assign({}, s, { kind: '' }), ex));
@@ -75,12 +75,14 @@
       else if (!running && !at && !a.pauseAt) h += `<div class="nx-line"><span class="grow">${t ? 'Paused at ' + K.fmtShort(t) : 'Not started'}</span><button type="button" class="btn sm primary" data-act="sxStart" data-i="${i}">${t ? 'Carry on' : 'Start'}</button></div>`;
       if (!fin && it.tgt) h += `<div class="tgt ntgt" data-act="tgtUse" data-i="${i}">${ic('target', 20, 2)}<div class="grow"><b>Try ${K.fmtW(it.tgt.w)} ${A.unit()} × ${K.fmtW(it.tgt.r)}</b> <span class="muted">${esc(K.tgtWords(it.tgt).replace(/^· /, ''))}</span></div><span class="use">Use</span></div>`;
       if (window.Plus) h += window.Plus.itemLines(it, i, ex, fin);
+      if (window.Max179) h += window.Max179.card(it, i, ex, fin);          // 1.79: its one-rep max: asked once, and when to try a new one
       const ci = curIdx(it), start = at && !running && !fin && !a.pauseAt && !doneN, o = { start, quiet: !running && !at || !!a.pauseAt };
       h += '<div class="sets ns">';
       it.sets.forEach((s, r) => {
         h += r === ci ? panel(s, i, r, it, ex, o) : s.done ? doneRow(s, i, r, it, ex) : laterRow(s, i, r, it, ex);
         if (window.SetX) h += window.SetX.under(it, s, i, r, false);
         if (window.NextSet) h += window.NextSet.under(it, s, i, r, false);
+        if (window.Max179) h += window.Max179.under(it, s, i, r);
       });
       const fa = K.fillFrom(it, i), two = K.twoCols(ex.track), ft = fa ? `${has(fa.w) ? K.fmtW(+fa.w) + (ex.track === 'time' ? ' min' : ' ' + A.unit()) : ''}${two && has(fa.r) ? ' × ' + K.fmtW(+fa.r) : ''}`.trim() : '';
       h += `</div><div class="actions nact"><button type="button" class="btn sm" data-act="addSet" data-i="${i}">${ic('plus', 20, 2.2)}<span>Add set</span></button>${window.Typed175 ? window.Typed175.btn(i) : ''}${fa ? `<button type="button" class="btn sm" data-act="setsAll" data-i="${i}" data-ri="${fa.ri}">${ic('copy', 20, 2)}<span>Copy ${esc(ft)} to the rest</span></button>` : ''}</div>`;
@@ -155,7 +157,7 @@
     const { it, s } = setAt(el); if (!s) return; if (A.inEdit() && !window.Slim169) return k0(el);
     const d = ` data-si="${el.dataset.si}" data-ri="${el.dataset.ri}"`, r = +el.dataset.ri, n = it.sets.length, now = s.kind || '';
     const pick = (k, name, sub) => N.row('setKindPick', '', name, sub, { data: `${d} data-k="${k}" role="radio" aria-checked="${now === k}"`, end: `<span class="n-pick${now === k ? ' on' : ''}">${now === k ? ic('check', 18, 3) : ''}</span>` });
-    A.openSheet(`<h2>${titleOf(s, r, it.sets)}</h2><div class="n-rowsbox nmenu" role="radiogroup" aria-label="What kind of set it is">${pick('', 'Normal set', '')}${pick('w', 'Warm-up', 'Logged, but left out of records, targets and the sets counted for each muscle')}${pick('d', 'Drop set', 'Straight after another set, with less weight')}${pick('f', 'To failure', 'Not one more rep in you')}</div>
+    A.openSheet(`<h2>${titleOf(s, r, it.sets)}</h2><div class="n-rowsbox nmenu" role="radiogroup" aria-label="What kind of set it is">${pick('', 'Normal set', '')}${pick('w', 'Warm-up', 'Logged, but left out of records, targets and the sets counted for each muscle')}${pick('d', 'Drop set', 'Straight after another set, with less weight')}${pick('f', 'To failure', 'Not one more rep in you')}${window.Max179 && window.Max179.able(S.getEx(it.ex)) ? pick('m', 'Max attempt', 'One rep, as heavy as you can: a record, but not where next time starts') : ''}</div>
       ${n > 1 ? `<div class="n-btns sx-mv mt12"><button type="button" class="btn grow" data-act="setMove"${d} data-d="-1"${r === 0 ? ' disabled' : ''}>${ic('up', 20, 2.2)}<span>Move up</span></button><button type="button" class="btn grow" data-act="setMove"${d} data-d="1"${r === n - 1 ? ' disabled' : ''}>${ic('dn', 20, 2.2)}<span>Move down</span></button></div>
       <button type="button" class="btn danger block" data-act="setDelSheet"${TOKA}${d}>Remove this set</button><p class="n-m mt12">You can also hold a set and drag it up or down, or swipe it to copy or delete it.</p>` : ''}`);
   };

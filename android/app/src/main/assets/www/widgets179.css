@@ -1,0 +1,6 @@
+/* GymDay 1.79 · Widgets and shortcuts (widgets179.js) */
+.wd9-g { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } html.n166[data-look] .wd9-g .card.wd9 { grid-column: 1 / -1; margin: 0; padding: 10px; overflow: hidden; } html.n166[data-look] .wd9-g .card.wd9.sq { grid-column: auto; }
+.wd9 img { display: block; width: 100%; height: auto; aspect-ratio: 778 / 367; border-radius: 18px; background: #0E1A30; } .wd9 img[src*="quick"] { aspect-ratio: 778 / 164; } .wd9.sq img { aspect-ratio: 372 / 367; }
+.wd9-r { display: flex; align-items: center; gap: 12px; padding: 12px 6px 4px 8px; } .wd9-r .grow { min-width: 0; } .wd9-r b { display: block; font-size: calc(16px * var(--fs)); line-height: 1.3; } .wd9-r span { font-size: calc(14px * var(--fs)); line-height: 1.38; color: var(--n-second); }
+html.n166 .wd9-r .btn, html.n166 .wd9-l .btn { flex: none; min-height: 44px; min-width: 64px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; } html.n166 .wd9-r .btn span, html.n166 .wd9-l .btn span { color: inherit; font-size: calc(15px * var(--fs)); font-weight: 650; } html.n166 .btn.wd9-go { background: var(--n-livebg); color: var(--n-live); }
+.wd9.sq .wd9-r { flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 4px 2px; } .wd9-l .n-rows { white-space: normal; }

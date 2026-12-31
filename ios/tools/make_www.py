@@ -17,6 +17,10 @@ DST = os.path.join(ROOT, 'www')
 sys.path.insert(0, os.path.join(ANDROID, 'tools'))
 import bundle
 
+# 1.79 (27): parts of the page that the iPhone app doesn't have, because what they need doesn't exist for iPhones yet (Apple's guidelines 2.3.1 and 2.5.19: nothing
+# dormant). push178.js: notifications from clubs, until GymDay's server can send them to iPhones (App/Push.swift)
+LEFT_OUT = ('push178.js',)
+
 # (Android words, iPhone words, how many times at least)
 WORDS = [
     # 1.70: Apple's guideline 2.3.10: no other mobile platform is named anywhere in the iPhone app. Longer phrases first
@@ -121,7 +125,14 @@ def main():
     if os.path.isfile(os.path.join(SRC, 'gymday.js')) or not os.path.isfile(os.path.join(SRC, 'app.js')):
         sys.exit('Not the page\'s own files at ' + SRC + ': give …/app/src/main/assets/www (this changes the words first and joins the files itself)')
     tmp = tempfile.TemporaryDirectory(); W = os.path.join(tmp.name, 'www'); shutil.copytree(SRC, W)
-    names = bundle.TAG.findall(open(os.path.join(W, 'index.html'), encoding='utf-8').read())
+    i = os.path.join(W, 'index.html'); idx = open(i, encoding='utf-8').read()
+    for f in LEFT_OUT:
+        tag = f'<script src="{f}"></script>\n'
+        if tag not in idx:
+            sys.exit(f'{f} is not in index.html')
+        idx = idx.replace(tag, ''); os.remove(os.path.join(W, f))
+    open(i, 'w', encoding='utf-8').write(idx)
+    names = bundle.TAG.findall(idx)
     page = {n: open(os.path.join(W, n), encoding='utf-8', newline='').read() for n in names}
     for old, new, at_least in WORDS:
         n = sum(t.count(old) for t in page.values())

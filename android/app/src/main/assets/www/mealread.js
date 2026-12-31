@@ -160,7 +160,7 @@
   function asWas(m) { const k = m.keep8, rn = (m.rn || 0) + 1; for (const x of Object.keys(m)) delete m[x]; Object.assign(m, k, { busy: false, rn }); delete m.keep8; sheet(); }
   function start(o) {
     const Fd = F();
-    R = { pics: (o.pics || []).slice(0, 4), text: String(o.text || '').trim().slice(0, 600), said: o.said ? 1 : 0, heard: String(o.heard || '').slice(0, 160), meal: o.meal || (Fd && Fd.mealFor ? Fd.mealFor() : 'l'), t0: o.t0 || 0, items: [], questions: [], note: '', busy: true, err: '', saved: o.saved || null, guess: o.guess ? 1 : 0, pt: +o.pt || 0 };          // 1.77: pt: the time taken from the photo
+    R = { pics: (o.pics || []).slice(0, 4), text: String(o.text || '').trim().slice(0, 2000), said: o.said ? 1 : 0, heard: String(o.heard || '').slice(0, 160), meal: o.meal || (Fd && Fd.mealFor ? Fd.mealFor() : 'l'), t0: o.t0 || 0, items: [], questions: [], note: '', busy: true, err: '', saved: o.saved || null, guess: o.guess ? 1 : 0, pt: +o.pt || 0 };          // 1.77: pt: the time taken from the photo
     R.photo = R.pics.length > 0;
     sheet(); read(R);
   }
@@ -240,7 +240,7 @@
     if (it.open === 'name') h += `<div class="mr-edit"><label><span class="xs muted">Not ${esc(it.name)}? Find the right food</span><input class="input" data-rd="q" data-i="${i}" type="search" placeholder="Search the food list" autocomplete="off"></label><div id="rdRes${i}"></div>${US() ? US().ownHtml(it, i) : ''}<div class="row mt8"><button class="btn sm danger" data-act="rdDel" data-i="${i}">Remove this food</button></div></div>`;
     return h;
   }
-  const qHtml = (q, k) => (q.us && US() ? US().qHtml(q, k, R) : `<div class="mr-q" data-k="${k}"><div class="small"><b>${esc(q.q)}</b></div><div class="mr-opts">${q.options.map((o, j) => `<button class="chip${j === 0 ? ' on' : ''}" data-act="rdAns" data-k="${k}" data-j="${j}">${esc(o.label)}</button>`).join('')}<button class="chip mr-ns" data-act="rdAns" data-k="${k}" data-j="-1">Not sure</button></div></div>`);
+  const qHtml = (q, k) => (q.us && US() ? US().qHtml(q, k, R) : `<div class="mr-q" data-k="${k}"><div class="small"><b>${esc(q.q)}</b></div><div class="mr-opts">${q.options.map((o, j) => `<button class="chip${j === 0 ? ' on' : ''}" data-act="rdAns" data-k="${k}" data-j="${j}">${esc(o.label)}${j === 0 && window.__do179 !== false ? '<i class="rec9">Most likely</i>' : ''}</button>`).join('')}<button class="chip mr-ns" data-act="rdAns" data-k="${k}" data-j="-1">Not sure</button></div></div>`);
   const sumHtml = () => { const t = total(); return `<div class="grow small">Total <b id="rdSum">${n0(t.kcal)}</b> kcal<div class="xs muted" id="rdMac">P ${g1(t.p)} · C ${g1(t.c)} · F ${g1(t.f)} g</div></div>`; };
   const meAsk = () => (R && !R.busy && !R.editId && st().aiKnow == null && factLines(1).length ? `<div class="kc-me" id="rdMe"><div class="small"><b>Use what GymDay remembers?</b> With each meal, GymDay can also tell the AI your usual sizes and how your food is made, so it asks less and guesses better. Nothing else about you is sent.</div><div class="row mt8"><button class="btn sm primary" data-act="rdMe" data-v="1">Yes, use it</button><button class="btn sm" data-act="rdMe" data-v="0">No</button></div></div>` : '');
   // 1.62: the Fix box. While it has any words the bottom button says Fix (and applies them), so a meal is never saved without the fix
@@ -252,7 +252,7 @@
     const done = (R.fixes || []).map(t => `<div class="mr-fixd162 row"><span class="mr-tk162" aria-hidden="true">✓</span><span class="grow small">${esc(t)}</span><span class="sr-only">Put right</span></div>`).join('');
     const more = (R.fixes || []).length < MAXFIX;
     return `<div class="mr-fix"><label class="lbl" for="rdSay">${(R.fixes || []).length ? 'Another fix?' : 'Something wrong? Tell the AI'}</label>${done}${more
-      ? `<div class="row kc-tr mr-say"><textarea class="input grow grow-box" id="rdSay" rows="1" maxlength="400" placeholder="${(R.fixes || []).length ? 'e.g. and the tea had no sugar' : 'e.g. it was 2 chapatis, and add a glass of buttermilk'}">${esc(R.say || '')}</textarea>${window.Voice ? window.Voice.micFor('rdSay') : ''}</div>`
+      ? `<div class="row kc-tr mr-say"><textarea class="input grow grow-box" id="rdSay" rows="1" maxlength="1500" placeholder="${(R.fixes || []).length ? 'e.g. and the tea had no sugar' : 'e.g. it was 2 chapatis, and add a glass of buttermilk'}">${esc(R.say || '')}</textarea>${window.Voice ? window.Voice.micFor('rdSay') : ''}</div>`
       : `<p class="xs dim mt4">That is ${MAXFIX} fixes for this meal. Change the rest with − and +, or tap a food.</p>`}</div>`;
   }
   // the bottom button follows the box: Fix with words in it, Save without; a screen reader is told when it changes
@@ -401,7 +401,7 @@
       return it;
     });
     if (US()) { US().said(mine, before); US().settle(mine, r.read, { fix: 1, before, say }); }
-    mine.questions = []; mine.note = String(r.read.note || ''); (mine.fixes = mine.fixes || []).push(say.slice(0, 400)); mine.say = ''; S.save(true); sheet();
+    mine.questions = []; mine.note = String(r.read.note || ''); (mine.fixes = mine.fixes || []).push(say.slice(0, 1500)); mine.say = ''; S.save(true); sheet();
     // 1.71.2: said words go straight to the AI, so a word heard wrong is one tap from being taken back: the list as it was, the words in the box
     const now = mine.items, U = window.Motion && window.Motion.undoToast;
     if (U) U('Put right', () => { if (R !== mine || mine.busy || mine.items !== now) return; mine.items = was.items; mine.questions = was.questions; mine.note = was.note; mine.fixes.pop(); mine.say = say; try { st().kcMem = JSON.parse(was.mem); } catch (e) { /* as it is */ } S.save(true); sheet(); });

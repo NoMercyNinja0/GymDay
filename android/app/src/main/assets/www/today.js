@@ -244,15 +244,16 @@
 
   function quickTiles() {
     const C = window.Calories, food = !!(C && C.on && C.on()), nd = nextDay(), t = [];
-    const N6 = window.N166 && window.N166.on() ? window.N166 : null, line = { workout: 'play', usual: 'star', food: 'food', photo: 'camera', scan: 'barcode', type: 'edit', out: 'food', activity: 'walk', weight: 'scale', sleep: 'moon' };          // 1.66: the new look's line icons
+    const N6 = window.N166 && window.N166.on() ? window.N166 : null, line = { workout: 'play', usual: 'star', food: 'food', photo: 'camera', scan: 'barcode', type: 'edit', out: 'food', activity: 'walk', weight: 'scale', sleep: 'moon', machine: 'dumbbell' };          // 1.66: the new look's line icons
     const tile = (act, ic, name, sub) => `<button class="qa" data-act="quickGo" data-to="${act}"><span class="qa-ic" aria-hidden="true">${N6 ? N6.ic(line[act] || 'plus', 22, 1.9) : ic}</span><span class="qa-t">${name}</span><span class="xs muted">${sub}</span></button>`;
     if (D.active) t.push(tile('workout', '▶', 'Open your workout', esc(D.active.dayName || 'in progress')));
     else t.push(tile('workout', '▶', 'Start a workout', nd ? esc(nd.name) : D.days.length ? 'rest day in your plan: pick a day' : 'make your first day'));
     const us = food && window.Food && window.Food.usualNow ? window.Food.usualNow() : null;
     if (us) t.push(tile('usual', '⭐', 'Your usual ' + ({ b: 'breakfast', ms: 'snack', l: 'lunch', es: 'snack', d: 'dinner' })[us.meal], `${n0(us.kcal)} kcal · one tap`));
-    if (food) t.push(tile('food', '🍽', 'Add food', 'search or type it'), tile('photo', '📷', 'Meal photo', 'the app reads it'), tile('scan', '▥', 'Scan a barcode', 'a packet'),
+    if (food) t.push(tile('food', '🍽', 'Add food', 'search or type it'), tile('photo', '📷', 'Meal photo', window.Small179 ? 'food, a label or an order' : 'the app reads it'), tile('scan', '▥', 'Scan a barcode', 'a packet'),
       window.__calm !== false ? tile('type', '✍', 'Type or say a meal', 'it is read for you') : tile('out', '🍴', 'Eating out', 'restaurant dishes'), tile('activity', '🏃', 'Add an activity', 'a sport, a walk, a swim'));
     t.push(tile('weight', '⚖', 'Body weight', 'log today\'s'), tile('sleep', '😴', 'Sleep & heart', 'last night'));
+    if (window.Small179 && ACT.mcShoot && (!window.Use || window.Use.gym())) t.push(tile('machine', '📷', 'What is this machine?', 'a photo tells you'));          // 1.79 (6)
     return t.join('');
   }
   ACT.quickAdd = () => A.openSheet(`<h2>Add</h2><div class="qas">${quickTiles()}</div><button class="btn block mt12" data-act="closeSheet">Close</button>`);
@@ -270,6 +271,7 @@
     else if (to === 'out') foodTab(() => ACT.kcOut && ACT.kcOut());
     else if (to === 'type') foodTab(() => ACT.kcType && ACT.kcType({ dataset: {} }));          // 1.47
     else if (to === 'activity') foodTab(() => ACT.mvAdd && ACT.mvAdd());
+    else if (to === 'machine') { if (ACT.mcShoot) ACT.mcShoot(); }
     else if (to === 'weight') { if (window.onShortcut) window.onShortcut('weight'); }
     else if (to === 'sleep') { A.reset('days', 'recovery'); if (ACT.rcSleepForm) setTimeout(() => ACT.rcSleepForm(), 60); }
   };

@@ -1,0 +1,15 @@
+/* GymDay 1.79 · the small picks (small179.js) */
+/* a moving hand over a row, once, with its words */
+.hd9 { position: fixed; inset: 0; z-index: 48; pointer-events: none; transition: opacity .25s; } .hd9.gone { opacity: 0; }
+.hd9-h { position: absolute; width: 46px; height: 58px; filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .55)); transform-origin: 40% 0; }
+.hd9-t { position: absolute; left: 16px; right: 16px; margin: 0 auto; max-width: 340px; padding: 13px 18px; border-radius: 20px; text-align: center; background: var(--n-primary); color: var(--n-ink); box-shadow: 0 14px 34px rgba(0, 0, 0, .45); } .hd9-t b { display: block; font-size: calc(17px * var(--fsl, 1)); line-height: 1.25; } .hd9-t span { display: block; font-size: calc(15px * var(--fs)); line-height: 1.35; margin-top: 2px; }
+.hd9-up { position: relative; z-index: 6; background: var(--n-raised); border-radius: 16px; }
+/* what a photo can be */
+.ph9 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; } .ph9-i { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 8px 14px; border-radius: 20px; background: var(--n-raised); text-align: center; } .ph9-i svg { color: var(--n-live); } .ph9-i span { font-size: calc(14px * var(--fs)); line-height: 1.32; color: var(--n-text); }
+@media (max-width: 345px) { .ph9 { gap: 8px; } .ph9-i { padding: 14px 6px 12px; } } html.n166[data-fs="big"] .ph9 { grid-template-columns: 1fr; } html.n166[data-fs="big"] .ph9-i { flex-direction: row; text-align: left; padding: 12px 14px; }
+.st9 { list-style: none; counter-reset: s; margin: 14px 0; padding: 0; } .st9 li { counter-increment: s; position: relative; padding: 4px 0 14px 44px; min-height: 32px; font-size: calc(16px * var(--fs)); line-height: 1.42; } .st9 li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--n-raised); color: var(--n-live); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+/* the week, first on Today */
+html.n166[data-look] .card.wk9 { padding: 12px 12px 6px 18px; } .wk9-b { appearance: none; display: block; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: var(--n-text); font: inherit; text-align: left; } .wk9-f { display: flex; flex-wrap: wrap; gap: 4px 24px; } .wk9-f b { display: block; font-size: calc(26px * var(--fsl, 1)); line-height: 1.15; font-weight: 700; letter-spacing: -.01em; } .wk9-f i { font-style: normal; font-size: calc(14px * var(--fs)); color: var(--n-second); }
+.wk9-s { display: block; margin-top: 8px; font-size: calc(15px * var(--fs)); line-height: 1.4; } .wk9-b .n-link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+html.n166[data-look] .card.n-one.bh9 .n-rows, html.n166[data-look] .card.n-one.wk12 .n-rows { white-space: normal; }
+@media (max-width: 345px) { html.n166[data-fs="big"] .top-tools { gap: 6px; } }

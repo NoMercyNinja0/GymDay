@@ -107,7 +107,7 @@
     let kc = 0, p = 0;
     const rows = o.rows.map((r, i) => {
       const v = kcalOf(r.fid, r.q * r.g); if (r.on && v) { kc += v.kcal; p += v.p; }
-      return `<div class="ml-row ${r.on ? '' : 'off'}"><input type="checkbox" data-act="mlThOn" data-i="${i}" ${r.on ? 'checked' : ''} aria-label="${esc(r.nm)} on the plate"><div class="grow" style="min-width:0"><div class="small" style="font-weight:600">${esc(r.nm)}</div><div class="xs muted">${v ? n0(v.kcal) + ' kcal · P ' + r1(v.p) + ' g' : ''}</div></div>
+      return `<div class="ml-row ${r.on ? '' : 'off'}"><label class="ml-tick"><input type="checkbox" data-act="mlThOn" data-i="${i}" ${r.on ? 'checked' : ''} aria-label="${esc(r.nm)} on the plate"><span class="grow"><b class="small">${esc(r.nm)}</b><span class="xs muted">${v ? n0(v.kcal) + ' kcal · P ' + r1(v.p) + ' g' : ''}</span></span></label>
         <div class="ml-step"><button class="ib" data-act="mlThQ" data-i="${i}" data-d="-1" aria-label="Less">−</button><span>${qText(r.q, r.u)}</span><button class="ib" data-act="mlThQ" data-i="${i}" data-d="1" aria-label="More">+</button></div></div>`;
     }).join('');
     A.openSheet(`<h2>Thali</h2><div class="row ml-kinds" style="gap:6px;flex-wrap:wrap">${THALI.map(([k, nm]) => `<button class="chip ${o.k === k ? 'on' : ''}" data-act="mlThKind" data-v="${k}">${nm}</button>`).join('')}</div>

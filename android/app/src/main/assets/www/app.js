@@ -528,9 +528,11 @@
   // 1.42 (67): the exercise search forgives (new ways): plurals (squats, hammer curls), words joined or split (chinup, skull crusher),
   // the gym's short names (OHP, BSS, DB) and a letter or two off (leg extention); the closest name comes first (pull up: Pull-Up, not
   // Face Pull; bicep curl: Dumbbell Curl)
-  const EX_SHORT = { ohp: 'overhead press', bss: 'bulgarian split squat', sldl: 'stiff leg deadlift', db: 'dumbbell', dbs: 'dumbbell', bb: 'barbell', kb: 'kettlebell', dl: 'deadlift', bp: 'bench press', pullup: 'pull up', chinup: 'chin up', pushup: 'push up', situp: 'sit up', pulldown: 'pull down', pushdown: 'push down' };
+  const EX_SHORT = { ohp: 'overhead press', bss: 'bulgarian split squat', sldl: 'stiff leg deadlift', db: 'dumbbell', dbs: 'dumbbell', bb: 'barbell', kb: 'kettlebell', dl: 'deadlift', bp: 'bench press', pullup: 'pull up', chinup: 'chin up', pushup: 'push up', pushups: 'push up', pullups: 'pull up', chinups: 'chin up', situps: 'sit up', situp: 'sit up', flye: 'fly', flyes: 'fly', pulldown: 'pull down', pushdown: 'push down' };
   const exNorm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const exSing = w => (w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^su]s$/.test(w) ? w.slice(0, -1) : w);
+  const exSing = w => (w === 'ups' ? 'up' : w.length > 4 && /[^aeiou]ies$/.test(w) ? w.slice(0, -3) + 'y' : w.length > 4 && /(ches|shes|sses|xes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^su]s$/.test(w) ? w.slice(0, -1) : w);
+  // 1.79: "10 push ups", "3 sets squats": the number is not part of the name
+  const exBare = q => { const t = String(q || '').replace(/^\s*\d+(?:[.,]\d+)?\s*(?:x|×|reps?|sets?|kgs?|lbs?|km|mins?|minutes?|hours?|h)?\s+(?=[a-z])/i, ''); return t.trim().length >= 2 ? t : String(q || ''); };
   function exLev(a, b, max) {
     if (Math.abs(a.length - b.length) > max) return max + 1;
     let prev = Array.from({ length: b.length + 1 }, (x, j) => j);
@@ -542,7 +544,7 @@
     return prev[b.length];
   }
   function exQuery(q) {
-    const toks = exNorm(q).split(' ').map(w => EX_SHORT[w] || w).join(' ').split(' ').filter(Boolean).map(exSing), phrase = toks.join(' '), squash = toks.join(''), memo = new Map();
+    const toks = exNorm(exBare(q)).split(' ').map(w => EX_SHORT[w] || w).join(' ').split(' ').filter(Boolean).map(exSing), phrase = toks.join(' '), squash = toks.join(''), memo = new Map();
     return e => {
       if (memo.has(e.id)) return memo.get(e.id);
       const nameW = exNorm(e.name).split(' ').filter(Boolean).map(exSing), nameS = nameW.join(''), akaL = (e.aka || []).map(a => exNorm(a).split(' ').filter(Boolean).map(exSing)), akaW = [].concat(...akaL);
@@ -571,7 +573,7 @@
   // 1.49 (b): when no exercise has every word, the ones with most of them ("seated pec deck fly" finds Pec Deck Fly): at least half the
   // words, one of them in the name or another name
   function exQueryLoose(q) {
-    const toks = exNorm(q).split(' ').map(w => EX_SHORT[w] || w).join(' ').split(' ').filter(Boolean).map(exSing), need = Math.max(1, Math.ceil(toks.length / 2));
+    const toks = exNorm(exBare(q)).split(' ').map(w => EX_SHORT[w] || w).join(' ').split(' ').filter(Boolean).map(exSing), need = Math.max(1, Math.ceil(toks.length / 2));
     return e => {
       const nameW = exNorm(e.name).split(' ').filter(Boolean).map(exSing), nameS = nameW.join(''), akaL = (e.aka || []).map(a => exNorm(a).split(' ').filter(Boolean).map(exSing)), akaW = [].concat(...akaL);
       const other = exNorm(e.primary.join(' ') + ' ' + (e.secondary || []).join(' ') + ' ' + e.group + ' ' + e.equip).split(' ').filter(Boolean).map(exSing);
@@ -603,7 +605,7 @@
       if (grp === 'Mine' && !e.mine) return false;
       if (grp === 'Cal' || grp === 'Plyo') { if (e.kind !== (grp === 'Cal' ? 'cal' : 'plyo')) return false; }
       else if (grp !== 'All' && grp !== 'Mine' && e.group !== grp) return false;
-      if (eqp !== 'All' && e.equip !== eqp) return false;
+      if (eqp !== 'All' && !(window.Gear179 ? window.Gear179.fits(e, eqp) : e.equip === eqp)) return false;
       return true;
     });
   }
@@ -612,7 +614,7 @@
     if (!lib.q.trim()) lib.xd = [];          // an empty box forgets what was left out
     if (!loose && window.__v163 !== false && window.__calm !== false && window.ExMean && lib.q.trim() && lib.group !== 'Hidden') {
       let nl = null, r = null;
-      try { r = window.ExMean.run(lib.q, { get pool() { return libPool(); }, nameScore: exQuery, nameList: () => nl || (nl = libraryNames(false)), dropped: lib.xd || [] }); } catch (e) { r = null; }
+      try { r = window.ExMean.run(exBare(lib.q), { get pool() { return libPool(); }, nameScore: exQuery, nameList: () => nl || (nl = libraryNames(false)), dropped: lib.xd || [] }); } catch (e) { r = null; }
       if (r) { lib.xd = (lib.xd || []).filter(id => r.pieces.some(x => x.id === id)); xmLast = r; return r.list; }
       lib.xd = [];
     }
@@ -631,7 +633,7 @@
       if (grp === 'Mine' && !e.mine) return false;
       if (grp === 'Cal' || grp === 'Plyo') { if (e.kind !== (grp === 'Cal' ? 'cal' : 'plyo')) return false; }          // 1.49
       else if (grp !== 'All' && grp !== 'Mine' && e.group !== grp) return false;
-      if (eqp !== 'All' && e.equip !== eqp) return false;
+      if (eqp !== 'All' && !(window.Gear179 ? window.Gear179.fits(e, eqp) : e.equip === eqp)) return false;
       if (toks.length && !qScore) { const hay = (e.name + ' ' + (e.aka || []).join(' ') + ' ' + e.primary.join(' ') + ' ' + (e.secondary || []).join(' ') + ' ' + e.group + ' ' + e.equip).toLowerCase(); if (!toks.every(t => hay.includes(t))) return false; }
       if (qScore && !(qScore(e) > 0)) return false;
       return true;
@@ -675,7 +677,7 @@
   }
   function libResultsHtml(pickMode) {
     const list = libraryFiltered(), T = window.Trainer;
-    let h = T && T.on() && T.missing() ? `<div class="lib-gym"><span class="grow">${lib.all ? 'Showing everything' : `${T.missing()} left out: ${esc(T.gym().name)} does not have the equipment`}</span><button data-act="libAll">${lib.all ? 'Only what it has' : 'Show all'}</button></div>` : '';
+    let h = T && T.missing() ? `<div class="lib-gym"><span class="grow">${lib.all ? 'Showing everything' : `${T.missing()} left out: ${esc(T.gym().name)} does not have the equipment`}</span><button data-act="libAll">${lib.all ? 'Only what it has' : 'Show all'}</button></div>` : '';
     const lq = Array.isArray(S.meta.libQs) ? S.meta.libQs : [];          // 1.33: the last exercise searches, while the box is empty
     if (!lib.q && lq.length) h += `<div class="kc-rq lib-rq" role="group" aria-label="Your last searches"><span class="xs muted">Searched</span>${lq.map(x => `<button class="chip sm" data-act="libRq" data-v="${esc(x)}">${esc(x)}</button>`).join('')}<button class="chip sm ghost" data-act="libRqClear" aria-label="Forget these searches">✕</button></div>`;
     if (xmLast) {          // 1.63: the search was read as a sentence: what it read (chips), then what fits all of it
@@ -711,7 +713,7 @@
   }
   function libraryHtml(pickMode) {
     return `<div id="libHead"${pickMode && window.Near169 ? ' class="r9-lh"' : ''}>${libHeadHtml(pickMode)}</div>
-      <div class="search${pickMode && window.Near169 ? ' r9-ls' : ''}"><span class="ic">⌕</span><input class="input" id="libq" placeholder="${window.New166 && !pickMode ? `Search ${S.allExercises().length} exercises` : 'Search exercise or muscle'}"${window.New166 ? ' aria-label="Search exercises or a muscle"' : ''} value="${esc(lib.q)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="clr ${lib.q ? '' : 'hidden'}" id="libClr" data-act="libClear" aria-label="Clear search">✕</button></div>
+      <div class="search${pickMode && window.Near169 ? ' r9-ls' : ''}"><span class="ic">⌕</span><input class="input" id="libq" placeholder="${window.Small179 && window.Small179.example() ? window.Small179.example() : window.New166 && !pickMode ? `Search ${S.allExercises().length} exercises` : 'Search exercise or muscle'}"${window.New166 ? ' aria-label="Search exercises or a muscle"' : ''} value="${esc(lib.q)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="clr ${lib.q ? '' : 'hidden'}" id="libClr" data-act="libClear" aria-label="Clear search">✕</button></div>
       <div id="libChips">${libChipsHtml()}</div><div id="libResults"${pickMode && window.Near169 ? ' class="r9-lr"' : ''}>${libResultsHtml(pickMode)}</div>`;
   }
   // Redraw the list around the search box without replacing the box itself. Replacing it on every
@@ -789,8 +791,8 @@
         <div class="v">${val ? (hold ? holdText(val) : (approx ? '≈ ' : '') + fmtW(val) + ` <span class="muted" style="font-size:15px;font-weight:600">${u}</span>`) : '<span class="dim">—</span>'}</div><div class="k">${sub}</div></div>`;
     const est = ex.track === 'weight' && repsOn() ? recordsFor(id).e : null, estV = est ? Math.round(est.v * 2) / 2 : 0;
     let h = `<div class="stats mt8">${tile('max', ex.track === 'time' ? 'Best time' : 'Heaviest', xd.max, xd.max ? `updates itself${xd.maxDate ? ' · ' + fmtDate(xd.maxDate) : ''}` : 'tap to enter')}
-        ${ex.track === 'time' ? '' : xd.orm ? tile('orm', 'One-rep max', xd.orm, `typed by you${xd.ormDate ? ' · ' + fmtDate(xd.ormDate) : ''}`) : tile('orm', 'One-rep max', estV, estV ? 'estimate · tap to enter yours' : 'tap to enter', !!estV)}</div>
-        ${window.Real172 ? window.Real172.best(ex, xd.max) : ''}${best ? `<p class="xs dim" style="margin:-4px 2px 12px">Best logged set: ${esc(bestText(best, ex))}</p>` : ''}`;
+        ${ex.track === 'time' ? '' : xd.orm ? tile('orm', 'One-rep max', xd.orm, window.Max179 ? window.Max179.byTxt(xd).replace(/^Typed /, 'typed by you · ').replace(/^Typed$/, 'typed by you').replace(/^Lifted/, 'lifted') : `typed by you${xd.ormDate ? ' · ' + fmtDate(xd.ormDate) : ''}`) : tile('orm', 'One-rep max', estV, estV ? 'estimate · tap to enter yours' : 'tap to enter', !!estV)}</div>
+        ${window.Max179 ? window.Max179.onPage(id) : ''}${window.Real172 ? window.Real172.best(ex, xd.max) : ''}${best ? `<p class="xs dim" style="margin:-4px 2px 12px">Best logged set: ${esc(bestText(best, ex))}</p>` : ''}`;
     if (est) h += `<p class="xs dim" style="margin:-8px 2px 12px">Estimated one-rep max: <b class="accent">${fmtW(estV)} ${unit()}</b>, based on ${fmtW(est.w)} × ${est.r} ${whenText(est.date)}.</p>${srcLine('orm')}`;
     // the best for each number of reps (the heaviest weight lifted for at least that many), most reps, the biggest workout
     if (ex.track !== 'time') {
@@ -831,6 +833,7 @@
           const cue = (window.GDCues2 || GDCues)(ex), g = GDAnatomy.gear(ex);          // 1.52: the new exercises' mistakes (exercises2.js)
           h += `<div class="card gd-hint">${g ? `<span class="gd-gear" role="img" aria-label="${esc(g.name)}" style="${g.style}"></span>` : ''}<div class="grow">${cue.tip ? `<div class="tm-k">Form tip</div><p class="small">${esc(cue.tip)}</p>` : ''}<div class="tm-k${cue.tip ? ' mt8' : ''}">Common mistake</div><p class="small">${esc(cue.mistake)}</p>${vars.length ? `<p class="xs muted mt8">Ways to do it: ${vars.map(esc).join(' · ')}</p>` : ''}</div></div>`;
         } else if (ex.tip || vars.length) h += `<div class="card tipcard"><span class="tip-i" aria-hidden="true">💡</span><div>${ex.tip ? `<p class="small">${esc(ex.tip)}</p>` : ''}${vars.length ? `<p class="xs muted${ex.tip ? ' mt4' : ''}">Ways to do it: ${vars.map(esc).join(' · ')}</p>` : ''}</div></div>`;
+        if (window.Gear179) h += window.Gear179.strip(ex);          // 1.79 (25): what it needs, with pictures
         if (ex.steps && ex.steps.length) h += `<div class="card"><h3>How to do it</h3><ol class="steps">${ex.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>`;
         h += `<div class="row ex-do"><button class="btn grow" data-act="addToDay" data-id="${id}">+ Add to a day</button><button class="btn primary grow" data-act="exStartNow" data-id="${id}">${D.active ? '+ Add to this workout' : cdo(ex) ? '▶ Track it now' : '▶ Start now'}</button></div>${window.Cardio178 ? `<button class="btn block ex-dn" data-act="dnOpen" data-id="${id}">I’ve already done it</button>` : ''}`;
         if (MM) h += MM.similarHtml(ex);
@@ -1342,7 +1345,7 @@
   let lastTyped = null;          // { s: session, i, ri }
   // 1.36 (6): only between sets of the same kind, and on its own it starts from the first working set: it offered a warm-up's
   // "27.5 kg × 8 for the other sets", and one tap put the warm-up weight on every working set
-  function setKind(x) { return x && (x.kind === 'w' || x.kind === 'd') ? x.kind : ''; }
+  function setKind(x) { return x && (x.kind === 'w' || x.kind === 'd' || x.kind === 'm') ? x.kind : ''; }
   function fillFrom(it, i) {
     const cs = curSession(); if (!cs || it.sets.length < 2) return null;
     const ri = lastTyped && lastTyped.s === cs && lastTyped.i === i && it.sets[lastTyped.ri] ? lastTyped.ri : it.sets.findIndex(x => !setKind(x) && x.w != null && x.w !== '');
@@ -1354,7 +1357,7 @@
   // (the button shows the next time the exercise is drawn: after a tick, a new set, opening it)
   function refreshSx(i) {
     const s = curSession(); const old = $(`.sx[data-i="${i}"]`); if (!s || !old || !s.items[i]) return;
-    if (s === D.active && !inEdit()) liveTop(s, s.items[i].ex);
+    if (s === D.active && !inEdit()) { liveTop(s, s.items[i].ex); if (window.Max179) window.Max179.follow(s, s.items[i].ex); }
     const tmp = document.createElement('div'); tmp.innerHTML = sessionExHtml(s.items[i], i);
     // 1.33: the exercise redrawn stays where it was on the screen. Left alone, the browser's scroll anchoring keeps the one
     // below it in place instead, so opening an exercise on a scrolled page pushed its own name up out of sight
@@ -1449,7 +1452,7 @@
     a.items.forEach(it => { delete it.tgt; });
     if (window.Plus) window.Plus.finished(a);                         // v1.25
     const prs = newRecords(a); if (prs.length) a.prs = prs; else delete a.prs;
-    bumpMax(a); delete a.tb;
+    bumpMax(a); delete a.tb; if (window.Max179) window.Max179.finished(a);
     D.sessions.unshift(a);
     D.sessions.sort((x, y) => y.start - x.start);
     if (D.sessions[0] !== a && window.__recday177 !== false) prsAfter(a.start, exIdsOf(a));          // 1.77: saved for an earlier day: the later workouts' records
@@ -1466,7 +1469,7 @@
 
   /** 1.78: a workout logged after it was done (cardio178.js): its records, the best sets and the later workouts' records follow, as when one is saved. */
   function addSession(x) {
-    const prs = newRecords(x); if (prs.length) x.prs = prs; else delete x.prs; bumpMax(x); D.sessions.push(x); D.sessions.sort((a, b) => b.start - a.start); prsAfter(x.start, exIdsOf(x)); S.save(true);
+    const prs = newRecords(x); if (prs.length) x.prs = prs; else delete x.prs; bumpMax(x); if (window.Max179) window.Max179.logged(x); D.sessions.push(x); D.sessions.sort((a, b) => b.start - a.start); prsAfter(x.start, exIdsOf(x)); S.save(true);
     if (window.Trainer && window.Trainer.onSaved) window.Trainer.onSaved(x); if (window.Health && window.Health.attach) window.Health.attach(x.id); if (window.Bring178) window.Bring178.settle(x); return x;
   }
   // After saving: what was done, any records, and how it compares with the last time this day was done.
@@ -1498,7 +1501,7 @@
     if (nw() && window.Anim166 && window.Anim166.finish) {          // 1.66: the muscles light up beside the numbers, then the records, the week's goal and the badges, each once
       const I = window.Insights, C = window.Calories, B = I && I.sessionBody ? I.sessionBody(s) : '', got = I && I.sessionSets ? Object.entries(I.sessionSets(s)).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]) : [];
       const LF = window.Lifted171; if (LF) LF.keep(s);          // 1.71: what today's weight comes to in real life
-      window.Anim166.finish(s, { lift: (LF ? LF.card(s) : '') + (window.Trainer171 ? window.Trainer171.after(s) : '') + (window.Posts171 ? window.Posts171.finishRow(s) : ''), goals: I && I.goalsReached ? I.goalsReached(s) : [], badges: window.Extras && window.Extras.newBadges ? window.Extras.newBadges(s) : [], close: () => rerender(),
+      window.Anim166.finish(s, { lift: (LF ? LF.card(s) : '') + (window.Trainer171 ? window.Trainer171.after(s) : '') + (window.Max179 ? window.Max179.after(s) : '') + (window.Small179 ? window.Small179.weeks(s) : '') + (window.Posts171 ? window.Posts171.finishRow(s) : ''), goals: I && I.goalsReached ? I.goalsReached(s) : [], badges: window.Extras && window.Extras.newBadges ? window.Extras.newBadges(s) : [], close: () => rerender(),
         html: `${I && I.feelHtml ? `<div class="card fe166">${I.feelHtml(s)}</div>` : ''}${B ? `<details class="card mw166"><summary><span class="grow"><b>Muscles worked</b><small>${got.map(([g, n]) => `${esc(g)} ${window.Insights.fmtSets ? window.Insights.fmtSets(n) : n}`).join(', ')}</small></span><span class="chev" aria-hidden="true">›</span></summary>${B}</details>` : ''}${C && C.burnCard ? (LF ? LF.energy(C.burnCard(s), s) : C.burnCard(s)) : ''}${LF ? LF.sofar(true) : ''}<div class="card cp166">${compareHtml(s)}</div>${window.Stretch ? window.Stretch.sheetButton(s) : ''}` });
       return;
     }
@@ -1723,7 +1726,7 @@
         <div class="card set-danger"><h3>${kit().ic('warn', 16)}Danger zone</h3><p class="xs dim mt4">Removes every day, workout, food entry and photo from this phone${window.Cloud && window.Cloud.signedIn() ? ' and your account' : ''}. It can't be undone.</p><button class="btn danger block mt12" data-act="reset">Delete all my data</button></div>`;
   const aboutCard = () => `<div class="card set-about"><span class="set-mark">${kit().ic('dumbbell', 30)}</span><h3>GymDay ${(window.GYMDAY_APP || {}).name || ''}</h3><p class="small muted mt4">Made by Venu Anand A, with Claude.</p></div>
         <div class="card set-card set-list">${goRow('whatsNew', 'gift', "What's new in this version")}${goRow('tourOpen', 'play', 'See the short tour again')}${goRow('privacyOpen', 'eye', 'Privacy policy', 'What GymDay keeps, where, and who sees it')}${window.Src170 && window.Src170.on() ? goRow('srcAll', 'heart', 'Health sources', 'Where the health numbers come from, and when to ask a doctor') : ''}${window.Terms ? goRow('termsOpen', 'scroll', 'Terms of service', 'What you agree to, and how to complain') : ''}${window.Safety && window.Safety.rulesOk ? goRow('ugcRules', 'scroll', 'Club rules') : ''}${goRow('feedback', 'mail', 'Contact', 'gymday89@gmail.com')}</div>
-        <div class="card"><h3>${kit().ic('scroll', 16)}Credits</h3><p class="credit mt8">Exercise photos are from the public-domain <i>free-exercise-db</i> project. The 3D body and muscles: BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International, shaped and animated for GymDay; drawn with three.js (MIT License, © 2010–2026 three.js authors). The muscle and equipment pictures in the Library were made for GymDay. The pictures of real things beside the weight you lifted are from Fluent Emoji by Microsoft (MIT License) or were made for GymDay. Foods: the US Department of Agriculture's FoodData Central (FNDDS 2021–2023 and SR Legacy, and its Branded Foods for barcodes looked up online; public domain); the Indian Nutrient Databank (INDB) by Anuvaad; McCance and Widdowson's Composition of Foods Integrated Dataset 2021 (UK), which contains public sector information licensed under the Open Government Licence v3.0; AUSNUT 2023 by Food Standards Australia New Zealand (CC BY 4.0); and the FAO/INFOODS Food Composition Table for Western Africa 2019 (CC BY-NC-SA 3.0 IGO); finger millet (ragi) from the FAO's <i>Sorghum and millets in human nutrition</i> (1995). The food versions (rice by variety, rotis by flour and so on) are worked out by GymDay from these tables, each with a note saying how. About 8,900 Indian packets (and barcodes looked up online) come from Open Food Facts, © Open Food Facts contributors, made available under the Open Database Licence (ODbL). Some barcodes come from labels shared by people who use GymDay. McDonald's India's menu is from McDonald's India (North & East) published nutrition booklet; Pizza Hut's from its nutrition booklet; KFC, Burger King, Subway, Starbucks, La Pino'z, Wow! Momo and Third Wave Coffee from the numbers they list on Swiggy (November 2026); a few Domino's items from FatSecret India. Supplement labels were checked against each maker's own label pictures or pharmacy listings (November 2026). ${window.Cloud && window.Cloud.signedIn() ? 'Your workouts are saved on this phone and in your GymDay account. Club mates only see what you chose under Account.' : 'Your data stays on this phone unless you sign in to an account or export a backup.'} The line icons are GymDay’s own and Lucide’s (ISC License). The numbers in the widgets, the notifications and the pictures to share are set in Outfit, © 2021 The Outfit Project Authors (SIL Open Font License 1.1). GymDay’s voice model (downloaded only if you choose it) is Moonshine’s English Small Streaming model and library, © Moonshine AI, MIT License, which use ONNX Runtime (MIT License, © Microsoft).</p>${window.CloudUI && window.CloudUI.aboutRow ? window.CloudUI.aboutRow() : ''}</div>`;
+        <div class="card"><h3>${kit().ic('scroll', 16)}Credits</h3><p class="credit mt8">Exercise photos are from the public-domain <i>free-exercise-db</i> project. The 3D body and muscles: BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International, shaped and animated for GymDay; drawn with three.js (MIT License, © 2010–2026 three.js authors). The muscle and equipment pictures in the Library were made for GymDay. The pictures of real things beside the weight you lifted are from Fluent Emoji by Microsoft (MIT License) or were made for GymDay. Foods: the US Department of Agriculture's FoodData Central (FNDDS 2021–2023 and SR Legacy, and its Branded Foods for barcodes looked up online; public domain); the Indian Nutrient Databank (INDB) by Anuvaad; McCance and Widdowson's Composition of Foods Integrated Dataset 2021 (UK), which contains public sector information licensed under the Open Government Licence v3.0; AUSNUT 2023 by Food Standards Australia New Zealand (CC BY 4.0); and the FAO/INFOODS Food Composition Table for Western Africa 2019 (CC BY-NC-SA 3.0 IGO); finger millet (ragi) from the FAO's <i>Sorghum and millets in human nutrition</i> (1995). The food versions (rice by variety, rotis by flour and so on) are worked out by GymDay from these tables, each with a note saying how. About 8,900 Indian packets (and barcodes looked up online) come from Open Food Facts, © Open Food Facts contributors, made available under the Open Database Licence (ODbL). Some barcodes come from labels shared by people who use GymDay. McDonald's India's menu is from McDonald's India (North & East) published nutrition booklet; Pizza Hut's from its nutrition booklet; KFC, Burger King, Subway, Starbucks, La Pino'z, Wow! Momo and Third Wave Coffee from the numbers they list on Swiggy (November 2026); a few Domino's items worked out by GymDay from usual recipes. Supplement labels were checked against each maker's own label pictures or pharmacy listings (November 2026). ${window.Cloud && window.Cloud.signedIn() ? 'Your workouts are saved on this phone and in your GymDay account. Club mates only see what you chose under Account.' : 'Your data stays on this phone unless you sign in to an account or export a backup.'} The line icons are GymDay’s own and Lucide’s (ISC License).${window.Photo179 ? ' The check of a photo before it goes into a club uses NSFW JS’s small model, © 2019 Infinite Red, Inc. (MIT License); it runs on this phone.' : ''} The numbers in the widgets, the notifications and the pictures to share are set in Outfit, © 2021 The Outfit Project Authors (SIL Open Font License 1.1). GymDay’s voice model (downloaded only if you choose it) is Moonshine’s English Small Streaming model and library, © Moonshine AI, MIT License, which use ONNX Runtime (MIT License, © Microsoft).</p>${window.CloudUI && window.CloudUI.aboutRow ? window.CloudUI.aboutRow() : ''}</div>`;
   const SETPAGES = {
     account: ['Account', 'Your name and picture, what club mates see, sign out', 'user', () => (window.CloudUI && window.CloudUI.accountPage ? window.CloudUI.accountPage() : '')],
     extras: ['More features', window.__calm === false ? 'Schedule, plans, alerts, calories, the number pad and more' : 'Schedule, plans, alerts, the number pad and more', 'toggles', () => (window.Insights ? window.Insights.settingsCard() : '')],
@@ -1755,10 +1758,11 @@
         ${S.isAndroid ? `<div class="row">${K.tile('phone')}<div class="grow">Keep the screen on<div class="xs dim">In a workout. Off saves battery</div></div>${K.seg('keepOn', keepOn() ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], 'Keep the screen on while a workout is open')}</div>` : ''}
         <div class="row">${K.tile('target')}<div class="grow">Weekly goal<div class="xs dim">Workouts you want each week</div></div><select class="input" data-bind="weekGoal" aria-label="Weekly goal">${[0, 1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${weekGoal() === n ? 'selected' : ''}>${n || 'Off'}</option>`).join('')}</select></div>
         ${window.Bring178 ? window.Bring178.row() : ''}
+        ${window.Max179 ? window.Max179.row() : ''}
         </div>
         ${window.Watch ? window.Watch.settingsCard() : ''}
         ${window.Look ? window.Look.settingsCard() : ''}
-        <div class="card set-card set-list">${setRow('extras', '', on ? on + ' on' : '')}${fx ? setRow('food', '', fon ? fon + ' on' : '') : ''}${window.Native && window.Native.notifPage && window.Native.notifPage() ? setRow('notifs') : ''}${hc ? setRow('health', '', window.Health.on && window.Health.on() ? 'On' : '') : ''}${setRow('data')}<div class="list-item set-nav" data-act="helpOpen">${K.tile('help')}<div class="grow"><div class="set-t">Help & tips</div><div class="xs dim">How each part of GymDay works, in plain words</div></div><span class="chev">›</span></div>${window.Src170 && window.Src170.on() ? `<div class="list-item set-nav" data-act="srcAll" role="button" tabindex="0">${K.tile('heart')}<div class="grow"><div class="set-t">Health sources</div><div class="xs dim">Where the health numbers come from, with links</div></div><span class="chev">›</span></div>` : ''}<div class="list-item set-nav" data-act="feedback" role="button" tabindex="0">${K.tile('mail')}<div class="grow"><div class="set-t">Send feedback</div><div class="xs dim">An idea or something wrong? An email to GymDay, with your app version</div></div><span class="chev">›</span></div>${setRow('about', '', (window.GYMDAY_APP || {}).name || '')}</div></div>`;
+        <div class="card set-card set-list">${setRow('extras', '', on ? on + ' on' : '')}${fx ? setRow('food', '', fon ? fon + ' on' : '') : ''}${window.Native && window.Native.notifPage && window.Native.notifPage() ? setRow('notifs') : ''}${window.Widgets179 && window.Widgets179.can() ? `<div class="list-item set-nav" data-act="widgetsOpen" role="button" tabindex="0">${K.tile('phone')}<div class="grow"><div class="set-t">Widgets and shortcuts</div><div class="xs dim">On your home screen, with pictures</div></div><span class="chev">›</span></div>` : ''}${hc ? setRow('health', '', window.Health.on && window.Health.on() ? 'On' : '') : ''}${setRow('data')}${window.Uses179 ? `<div class="list-item set-nav" data-act="usesOpen" role="button" tabindex="0">${K.tile('spark')}<div class="grow"><div class="set-t">Everything GymDay can do</div><div class="xs dim">What you use, and what you haven’t tried yet</div></div><span class="chev">›</span></div>` : ''}<div class="list-item set-nav" data-act="helpOpen">${K.tile('help')}<div class="grow"><div class="set-t">Help & tips</div><div class="xs dim">How each part of GymDay works, in plain words</div></div><span class="chev">›</span></div>${window.Src170 && window.Src170.on() ? `<div class="list-item set-nav" data-act="srcAll" role="button" tabindex="0">${K.tile('heart')}<div class="grow"><div class="set-t">Health sources</div><div class="xs dim">Where the health numbers come from, with links</div></div><span class="chev">›</span></div>` : ''}<div class="list-item set-nav" data-act="feedback" role="button" tabindex="0">${K.tile('mail')}<div class="grow"><div class="set-t">Send feedback</div><div class="xs dim">An idea or something wrong? An email to GymDay, with your app version</div></div><span class="chev">›</span></div>${setRow('about', '', (window.GYMDAY_APP || {}).name || '')}</div></div>`;
     }
   };
   // ---------------- actions ----------------
@@ -1931,19 +1935,20 @@
       const id = el.dataset.id, k = el.dataset.k === 'orm' ? 'orm' : 'max', ex = S.getEx(id), xd = S.exData(id);
       const timed = ex.track === 'time';
       const title = k === 'orm' ? 'One-rep max' : (timed ? 'Best time' : 'Heaviest');
-      const hint = k === 'orm' ? 'The most you can lift for a single rep. It only changes when you type it here.'
+      const hint = k === 'orm' ? (window.Max179 ? 'The most you can lift for a single rep. It goes up by itself when you tick a heavier set.' : 'The most you can lift for a single rep. It only changes when you type it here.')
         : (timed ? 'Your longest time. It also updates itself the moment you tick a longer one.' : 'The heaviest weight you have ticked for a working set (warm-ups don\'t count). It also rises by itself the moment you tick a heavier set.');
       const est = k === 'orm' && !xd.orm && ex.track === 'weight' && repsOn() ? recordsFor(id).e : null, estV = est ? Math.round(est.v * 2) / 2 : 0;     // 1.36 (8)
       openSheet(`<h2>${title} — ${esc(ex.name)}</h2>
         ${fl({ id: 'maxIn', label: timed ? 'Time' : 'Weight', kind: 'num', value: isHold(ex) ? (xd[k] ? secOf(xd[k]) : '') : xd[k] || estV || '', suffix: isHold(ex) ? 'sec' : timed ? 'min' : unit(), ph: '0' })}
         <p class="xs dim mt8">${hint}${estV ? ` It starts on GymDay's estimate, ${fmtW(estV)} ${unit()} from ${fmtW(est.w)} × ${est.r}: change it to what you really lifted.` : ''}</p>
-        <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="saveMax" data-id="${id}" data-k="${k}">Save</button></div>`,
+        <div class="row mt16"><button class="btn grow" data-act="closeSheet">Cancel</button><button class="btn primary grow" data-act="saveMax" data-id="${id}" data-k="${k}">Save</button></div>${k === 'orm' && xd.orm && window.Max179 ? `<button type="button" class="btn danger block mt12" data-act="mxClear" data-id="${id}">Remove it</button>` : ''}`,
         () => { const i = $('#maxIn'); i.focus(); i.select(); i.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.saveMax({ dataset: { id, k } }); }); });
     },
     saveMax(el) {
       const xd = S.exData(el.dataset.id), k = el.dataset.k === 'orm' ? 'orm' : 'max'; const inp = $('#maxIn'); if (!inp) return;
       const v = isHold(S.getEx(el.dataset.id)) && k === 'max' ? minOfSec(inp.value) : num(inp.value); xd[k] = v > 0 ? v : null; xd[k + 'Date'] = v > 0 ? Date.now() : null;
       const a = D.active; if (k === 'max' && a && a.tb) { a.tb[el.dataset.id] = { max: xd.max, maxDate: xd.maxDate }; liveTop(a, el.dataset.id); }
+      if (k === 'orm' && window.Max179) window.Max179.typed(el.dataset.id);
       S.save(); closeSheet(); rerender();
     },
     sxSetup(el) {
@@ -2018,7 +2023,7 @@
     },
     setDone(el) {
       const cs = curSession(); const it = cs && cs.items[+el.dataset.si]; const s = it && it.sets[+el.dataset.ri]; if (!s) return;
-      const best = () => { const x = D.ex[it.ex]; return x ? x.max + ' ' + x.maxDate : ''; }, was = best();
+      const best = () => { const x = D.ex[it.ex]; return x ? x.max + ' ' + x.maxDate + ' ' + x.orm : ''; }, was = best();
       if (!inEdit() && cs.pauseAt) resumeWorkout();
       if (window.Cardio178 && !inEdit()) window.Cardio178.ticking(it, s);
       s.done = !s.done;
@@ -2043,6 +2048,7 @@
           if (nx && !nx.done && setKind(nx) === setKind(s) && !has(nx.w) && has(s.w)) { nx.w = s.w; if (!has(nx.r) && has(s.r)) nx.r = s.r; }
         }
         const said = window.SetX ? window.SetX.ticked(cs, it, s, +el.dataset.si, +el.dataset.ri) : '';
+        if (window.Max179 && cs === D.active) window.Max179.ticked(cs, it);          // 1.79: heavier than the one-rep max: that is the new one
         const r = liveTop(cs, it.ex);                   // v1.13: one message, the record alert's words with Top set's Undo
         // 1.35.2: only when a best from before this workout is beaten, and once per new best (not again after an untick)
         const told = cs.tbSaid || (cs.tbSaid = {});
@@ -2219,7 +2225,7 @@
     discard() {
       openSheet(`<h2>Discard this workout?</h2><p class="muted">Nothing from it will be saved.</p><div class="row mt16"><button class="btn grow" data-act="closeSheet">Keep it</button><button class="btn danger grow" data-act="discardYes"${TOKA}>Discard</button></div>`);
     },
-    discardYes() { restoreTops(D.active); D.active = null; S.save(true); awake(false); closeSheet(); setRoot('days'); toast('Workout discarded'); },
+    discardYes() { restoreTops(D.active); if (window.Max179) window.Max179.back(D.active); D.active = null; S.save(true); awake(false); closeSheet(); setRoot('days'); toast('Workout discarded'); },
     openSession(el) { closeSheet(); go('sessionDetail', { id: el.dataset.id }); },
     openRecords() { go('records'); },
     histMode(el) { hist.mode = el.dataset.m; rerender(); },
@@ -2432,7 +2438,7 @@
   function convertWeights(toLb) {
     const f = v => convW(v, toLb);
     D.sessions.forEach(s => itemsOf(s.items, f));
-    if (D.active) { itemsOf(D.active.items, f); const tb = D.active.tb || {}; for (const id in tb) if (tb[id] && !timedEx(id) && tb[id].max != null) tb[id].max = f(tb[id].max); }
+    if (D.active) { itemsOf(D.active.items, f); const tb = D.active.tb || {}; for (const id in tb) if (tb[id] && !timedEx(id) && tb[id].max != null) tb[id].max = f(tb[id].max); const mb = D.active.mb || {}; for (const id in mb) if (mb[id] && mb[id].orm != null) mb[id].orm = f(mb[id].orm); }
     for (const id in D.ex) {
       const xd = D.ex[id]; if (!xd || timedEx(id)) continue;
       if (xd.max != null) xd.max = f(xd.max); if (xd.orm != null) xd.orm = f(xd.orm);

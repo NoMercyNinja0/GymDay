@@ -5,7 +5,7 @@
    · srcRows('kcal') inside a sheet that explains a number: the sources as rows, one tap opens the page;
    · srcLine('sleep', 'heart') on a page with such numbers: one small line, "Sources", that opens what GymDay does with them and the links;
    · the page "Health sources" (Settings, Help, Search, and from every one of those lines): all of them, and when to ask a doctor.
-   Official health bodies and published studies only. What each page says was read on 25 Dec 2026 and compared with the number GymDay uses.
+   Official health bodies and published studies only. What each page says was read on 25 Dec 2026 and compared with the number GymDay uses; every link was opened again on 30 Dec 2026, and what had moved was put right.
    window.__src170 = false, before the page loads: no lines, no rows and no page, as in 1.69. */
 (function () {
   'use strict';
@@ -17,18 +17,20 @@
   const X = {
     nin: ['ICMR-NIN', 'Nutrient Requirements for Indians', 'National Institute of Nutrition, India · 2020', 'https://nin.res.in/RDA_Full_Report_2024.html'],
     ninN: ['ICMR-NIN', 'Energy and protein needs of Indians, in short (PDF)', 'National Institute of Nutrition, India · 2020', 'https://www.nin.res.in/rdabook/brief_note.pdf'],
-    dgi: ['ICMR-NIN', 'Dietary Guidelines for Indians (PDF)', 'National Institute of Nutrition, India · 2024', 'https://www.nin.res.in/dietaryguidelines/pdfjs/locale/DGI24thJune2024fin.pdf'],
+    dgi: ['ICMR-NIN', 'Dietary Guidelines for Indians', 'National Institute of Nutrition, India · 2024', 'https://www.nin.res.in/dietaryguidelines/index.html'],
+    nasem: ['National Academies', 'Dietary Reference Intakes for Energy: the equations', 'National Academies of Sciences, Engineering, and Medicine, US · 2023', 'https://www.nationalacademies.org/read/26818/chapter/7'],
     fao: ['FAO/WHO/UNU', 'Human energy requirements', 'Food and Agriculture Organization, World Health Organization, United Nations University · 2004', 'https://www.fao.org/4/y5686e/y5686e00.htm'],
     who: ['WHO', 'Healthy diet', 'World Health Organization', 'https://www.who.int/news-room/fact-sheets/detail/healthy-diet'],
     indb: ['INDB', 'Indian Nutrient Databank: 1,095 foods and 1,014 recipes', 'Anuvaad, in Current Developments in Nutrition · 2024', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11277795/'],
     fdc: ['USDA', 'FoodData Central', 'US Department of Agriculture', 'https://fdc.nal.usda.gov/'],
     cofid: ['UK food tables', 'Composition of foods (CoFID)', 'UK government · 2021', 'https://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid'],
-    aus: ['AUSNUT', 'AUSNUT 2023: the nutrients in foods', 'Food Standards Australia New Zealand', 'https://www.foodstandards.gov.au/science-data/food-and-nutrient-databases/ausnut/food-nutrients'],
+    aus: ['AUSNUT', 'AUSNUT 2023: the nutrients in foods', 'Food Standards Australia New Zealand', 'https://www.foodstandards.gov.au/science-data/food-nutrient-databases/ausnut/food-nutrients'],
     off: ['Open Food Facts', 'Open Food Facts: packets and barcodes', 'Labels entered by volunteers', 'https://world.openfoodfacts.org/'],
     prot: ['BJSM', 'Protein and muscle from strength training: the trials together', 'Morton and others, British Journal of Sports Medicine · 2018', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5867436/'],
     issn: ['ISSN', 'Position stand: protein and exercise', 'International Society of Sports Nutrition · 2017', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5477153/'],
     when: ['ISSN', 'Position stand: nutrient timing', 'International Society of Sports Nutrition · 2017', 'https://jissn.biomedcentral.com/articles/10.1186/s12970-017-0189-4'],
     caf: ['Health Canada', 'Caffeine in foods: the most a day', 'Health Canada', 'https://www.canada.ca/en/health-canada/services/food-nutrition/food-safety/food-additives/caffeine-foods.html'],
+    npm: ['UK government', 'Nutrient profiling: technical guidance', 'Department of Health, United Kingdom · 2011', 'https://www.gov.uk/government/publications/the-nutrient-profiling-model'],
     met: ['Compendium', '2024 Adult Compendium of Physical Activities', 'Journal of Sport and Health Science · 2024', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10818145/'],
     metY: ['Youth Compendium', 'A Youth Compendium of Physical Activities', 'Medicine & Science in Sports & Exercise · 2018', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5768467/'],
     ods: ['NIH', 'Vitamin and mineral fact sheets', NIH, ODS + 'list-VitaminsMinerals/'],
@@ -36,7 +38,12 @@
     o3: ['NIH', 'Omega-3 fatty acids', NIH, ODS + 'Omega3FattyAcids-HealthProfessional/'],
     sport: ['NIH', 'Supplements for exercise and sport', NIH, ODS + 'ExerciseAndAthleticPerformance-HealthProfessional/'],
     bmi: ['CDC', 'BMI categories for adults', 'US Centers for Disease Control and Prevention', 'https://www.cdc.gov/bmi/adult-calculator/bmi-categories.html'],
-    slow: ['US health department', 'Watch your weight: lose it slowly', 'US Department of Health and Human Services', 'https://odphp.health.gov/myhealthfinder/health-conditions/diabetes/watch-your-weight'],
+    whog: ['WHO', 'BMI for age, 5 to 19 years', 'World Health Organization, growth reference · 2007', 'https://www.who.int/tools/growth-reference-data-for-5to19-years/indicators/bmi-for-age'],          // 1.79 (39)
+    cut: ['AHA/ACC/TOS', 'Guideline for overweight and obesity in adults: how much to eat less', 'American Heart Association, American College of Cardiology and The Obesity Society · 2013', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5819889/'],
+    teen: ['IAP', 'Guidelines on childhood obesity: hold the weight while growing (PDF)', 'Indian Academy of Pediatrics · 2023', 'https://www.indianpediatrics.net/dec2023/1013.pdf'],
+    bulk: ['Sports', 'Eating to gain muscle: a review', 'Iraki and others, Sports · 2019', 'https://pubmed.ncbi.nlm.nih.gov/31247944/'],
+    gainw: ['NHS', 'Healthy ways to gain weight', 'National Health Service, UK', 'https://www.nhs.uk/live-well/healthy-weight/managing-your-weight/healthy-ways-to-gain-weight/'],
+    slow: ['US health department', 'Aim for a healthy weight: lose it slowly', 'US Department of Health and Human Services', 'https://odphp.health.gov/myhealthfinder/health-conditions/diabetes/aim-healthy-weight'],
     sleep: ['CDC', 'About sleep: hours by age', 'US Centers for Disease Control and Prevention', 'https://www.cdc.gov/sleep/about/index.html'],
     hrm: ['Frontiers in Physiology', 'Heart rate measures as a sign of training and tiredness', 'Buchheit, Frontiers in Physiology · 2014', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3936188/'],
     hrr: ['BJSM', 'Heart rate as a sign of too much training: a review', 'British Journal of Sports Medicine · 2008', 'https://pubmed.ncbi.nlm.nih.gov/18308872/'],
@@ -51,6 +58,9 @@
     doms2: ['MSSE', 'Why muscles are sore 1 to 5 days after exercise', 'Medicine and Science in Sports and Exercise · 1984', 'https://pubmed.ncbi.nlm.nih.gov/6392811/'],
     str: ['Cochrane', 'Stretching to prevent or reduce muscle soreness', 'Cochrane review · 2011', 'https://pubmed.ncbi.nlm.nih.gov/21735398/'],
     orm: ['JSCR', 'How close one-rep max formulas come', 'Journal of Strength and Conditioning Research · 2008', 'https://pubmed.ncbi.nlm.nih.gov/18714230/'],
+    mxs: ['HPRC', 'What is a one-rep max, and how to test it', 'Human Performance Resources by CHAMP, after NSCA’s steps', 'https://www.hprc-online.org/physical-fitness/training-performance/what-one-rep-max'],
+    aap: ['AAP', 'Resistance training for children and teenagers', 'American Academy of Pediatrics', 'https://www.healthychildren.org/English/news/Pages/Guidance-on-Resistance-Training-for-Children.aspx'],
+    pl: ['JSAMS', 'How much people lift for their weight, by age and sex: 809,986 competition entries', 'van den Hoek and others, Journal of Science and Medicine in Sport · 2024', 'https://pubmed.ncbi.nlm.nih.gov/39060209/'],          // 1.79
     orm2: ['JSCR', 'Working out a one-rep max from more reps (PDF)', 'Journal of Strength and Conditioning Research · 2006', 'https://www.unm.edu/~rrobergs/478RMStrengthPrediction.pdf'],
   };
   // one fact sheet for each vitamin and mineral (sodium has none there: WHO's salt advice)
@@ -62,18 +72,19 @@
 
   // ---------------- what GymDay does with them: a title, what it does in plain words, the sources
   const T = {
-    kcal: ['Daily calories', 'What your body uses at rest, from your weight, age and sex (the FAO/WHO/UNU formulas, a little lower for Indian adults, as ICMR-NIN does), times how active your day is. Workouts are added on top. To gain, it adds about 10%. To lose, it takes off about 15%, never more than 500 kcal, and never goes below a safe minimum.', ['ninN', 'fao', 'slow']],
+    kcal: ['Daily calories', 'Adults: what your body uses at rest, from your weight, age and sex (the FAO/WHO/UNU formulas, a little lower for Indian adults, as ICMR-NIN does), times how active your day is. From 10 to 18: the National Academies’ equations for young people, from your height, weight, age, sex and how active your day is; from 19 to 22 the number moves step by step to the adult one. Workouts are added on top. To gain muscle, it adds about 10%, at most 300 kcal. To gain weight, about 15%, between 300 and 500 kcal. To lose, it takes off about 15%, never more than 500 kcal (under 18: 10%, at most 250, and only when the weight is above the healthy range for the age, by the WHO’s growth reference), and never goes below a safe minimum. For one person an estimate like this can be a few hundred kcal off.', ['ninN', 'fao', 'nasem', 'cut', 'teen', 'whog', 'bulk', 'gainw', 'slow']],
     macro: ['Protein, carbs, fat and fibre', 'Protein: 1.6 g for each kg you weigh, 1.8 g while you eat less, and never under India’s daily need. Carbs 45 to 65% and fat 20 to 35% of your calories. Fibre 15 g for every 1,000 kcal.', ['prot', 'issn', 'nin']],
     foods: ['A food’s own numbers', 'From the packet’s label, or from these food tables. A dish is worked out from what usually goes into it, so your plate can differ. Restaurant food uses the restaurant’s published numbers where there are any. About GymDay lists every table.', ['indb', 'fdc', 'cofid', 'aus', 'off']],
     limit: ['Sugar, saturated fat and salt', 'Saturated fat under 10% of your calories, and salt under 5 g a day. Added sugar under 5% of your calories. The line for all sugars together, 90 g in 2,000 kcal, is the reference amount on food labels in the UK and the EU.', ['who', 'dgi']],
     caf: ['Caffeine', 'Up to 400 mg a day for adults. Under 18, up to 2.5 mg for each kg you weigh.', ['caf']],
     mark: ['Healthy marks', 'Green, amber or red by how processed a food is, and how much sugar, fat and salt was added. A guide to choose by, not a verdict on a meal.', ['dgi', 'who']],
-    burn: ['Calories burnt', 'From your watch when it recorded the workout. Without one: the energy an activity takes (its MET value) × your weight × the time, with the values for young people under 19. An estimate like this can easily be a fifth off.', ['met', 'metY']],
+    npm: ['Which pack is better', 'The nutrient profile score of the UK’s Department of Health: points for energy, saturated fat, sugar and sodium in 100 g, less the points for fibre and protein. The lower score is the better one. A food from 4 points on, and a drink from 1 point on, counts as less healthy. Fruit and nuts lower a score too, but a label doesn’t say how much of them is in a packet, so GymDay leaves them out.', ['npm']],
+    burn: ['Calories burnt', 'From your watch when it recorded the workout with its heart rate. Without one: the energy an activity takes (its MET value) × your weight × the time, with the values for young people under 19. An estimate like this can easily be a fifth off.', ['met', 'metY']],
     time: ['Meal times', 'What studies of adults who train found about when to eat. It is information, not a target.', ['when', 'issn']],
     vit: ['Vitamins and minerals', 'Your daily need for your age, sex and activity, and the most that is safe, from ICMR-NIN. Where it gives no safe limit, the US National Academies’ limit is used.', ['nin', 'ods', 'ul']],
     omega: ['Omega-3', 'Plant omega-3: the US National Academies’ adequate intake for your age and sex. Fish or algae omega-3: 250 mg a day.', ['o3']],
     supp: ['Supplements', 'GymDay only adds up what you tell it you take. It doesn’t say what to take, or how much: ask a doctor or a pharmacist.', ['ods', 'sport']],
-    weight: ['Body weight and goals', 'A goal under a BMI of 18.5 gets no date, and neither does losing weight under 18. The usual advice is to lose slowly: about half a kilo to one kilo a week.', ['bmi', 'slow']],
+    weight: ['Body weight and goals', 'A goal under a BMI of 18.5 gets no date, and neither does losing weight under 18. While someone is growing, GymDay sets no goal below their weight, unless it is above the healthy range for their age. The usual advice is to lose slowly: about half a kilo to one kilo a week.', ['bmi', 'whog', 'slow']],
     sleep: ['Sleep', 'Hours by age: at least 9 under 13, 8 from 13 to 17, and 7 for adults. A night up to 15 minutes short still counts as enough.', ['sleep']],
     heart: ['Resting heart rate and HRV', 'Compared only with your own last 14 days, never with other people. 4 beats or more above your usual, or an HRV at 80% of it or less, is shown as a sign to take it easier. One reading says little; several in a row say more.', ['hrm', 'hrr', 'vital']],
     air: ['Blood oxygen and breathing', 'Most people read 95 to 100%, and an adult at rest breathes 12 to 18 times a minute. A watch is not a medical device: if low numbers keep coming back, see a doctor.', ['spo2', 'vital']],
@@ -84,8 +95,10 @@
     rec: ['Muscle recovery', 'GymDay’s own estimate from your sets, how hard they were and the time since: about 48 hours after light work, up to 72 after a hard session. How you say you feel comes first.', ['gap', 'doms']],
     sore: ['Muscle soreness', 'Soreness after training usually shows up the next day and can last 1 to 5 days. Stretching changes it very little. Sharp pain, swelling, or pain that keeps getting worse is not soreness: see a doctor.', ['doms', 'doms2', 'str']],
     orm: ['One-rep max', 'Weight × (1 + reps ÷ 30), known as the Epley formula, from sets of 1 to 12 reps. It comes closest with fewer than 10 reps.', ['orm', 'orm2']],
+    lvl: ['Strength levels', 'Your best lift for one rep, divided by your body weight, next to people of your sex and age who compete in lifting without equipment and are tested for drugs. Advanced starts at the middle one of them, Elite at the top tenth. Beginner, Novice and Intermediate are GymDay’s own steps on the way: a third, a half and three quarters of the middle one. People who compete train for this, so a lower level is normal in a gym.', ['pl']],          // 1.79 (54)
+    mx: ['Trying a new max', 'Light warm-up sets first, then fewer reps with more weight, then one rep: with 1 to 4 minutes of rest between them and someone to spot you. GymDay suggests at most 10% more than your last max. Under 18 it is only for with someone experienced beside you.', ['mxs', 'aap']],
   };
-  const G = [['food', 'Food', ['kcal', 'macro', 'foods', 'limit', 'caf', 'mark', 'burn', 'time']], ['pill', 'Vitamins and supplements', ['vit', 'omega', 'supp']], ['moon', 'Sleep, heart and body', ['sleep', 'heart', 'air', 'ready', 'weight']], ['dumbbell', 'Training', ['plan', 'effort', 'sets', 'rec', 'sore', 'orm']]];
+  const G = [['food', 'Food', ['kcal', 'macro', 'foods', 'limit', 'caf', 'mark', 'npm', 'burn', 'time']], ['pill', 'Vitamins and supplements', ['vit', 'omega', 'supp']], ['moon', 'Sleep, heart and body', ['sleep', 'heart', 'air', 'ready', 'weight']], ['dumbbell', 'Training', ['plan', 'effort', 'sets', 'rec', 'sore', 'orm', 'lvl', 'mx']]];
   const DOC = 'GymDay gives general fitness information. It is not a medical device, and it doesn’t diagnose or treat anything.', DOC2 = 'Talk to a doctor before you change how you eat, how you train or what you take if you are under 18, pregnant, ill or on medicine, and whenever a number worries you.';
 
   // the sources of these topics (or single sources), each once

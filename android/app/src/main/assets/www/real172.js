@@ -159,7 +159,7 @@
   const POWER = [
     { p: () => ic('coffee', 24, 2), say: k => `boil the water for ${A.fmtBig(near(k / 16))} cups of chai`, how: 'about 16 kcal a cup', src: 'A calorie warms a gram of water by one degree: 200 ml from 20 °C to the boil takes 16 kcal.', by: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Calorie' },
     { p: () => FAN, say: k => `run a ceiling fan for ${span(k * WH / 75)}`, how: 'the fan uses 75 watts', src: 'An ordinary ceiling fan uses about 75 watts.', by: 'CEEW', url: 'https://www.ceew.in/blogs/how-mandatory-standard-and-labelling-programme-affects-indian-fan-market' },
-    { p: () => ic('lightbulb', 24, 2), say: k => `keep an LED bulb lit for ${span(k * WH / 9)}`, how: 'the bulb uses 9 watts', src: 'The UJALA scheme’s LED bulb uses 9 watts.', by: 'Ministry of Power', url: 'https://rsdebate.nic.in/bitstream/123456789/734580/1/PQ_258_20122022_U1595_p421_p422.pdf' },
+    { p: () => ic('lightbulb', 24, 2), say: k => `keep an LED bulb lit for ${span(k * WH / 9)}`, how: 'the bulb uses 9 watts', src: 'An ordinary LED bulb uses 9 watts.', by: 'Energy Efficiency Services Limited, India', url: 'https://eeslindia.org/en/ourujala/' },
     { p: () => ic('smartphone', 24, 2), say: k => `charge a phone ${A.fmtBig(near(k * WH / 19.4))} times`, how: 'a full charge is about 19 watt-hours', src: 'A phone’s 5,000 mAh battery holds about 19.4 watt-hours.', by: 'SamMobile', url: 'https://www.sammobile.com/news/reason-galaxy-phones-battery-capacity-isnt-bigger/' },
   ];
   /** One line for so many kcal eaten. i picks which: the same day always says the same. '' under 300 kcal, under 18, and with the switch off. */

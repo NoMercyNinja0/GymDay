@@ -405,7 +405,7 @@
   document.addEventListener('touchcancel', unpull);
   // (a page drawn again under the finger, by a sync: the finger's events then go only to the element it first touched, so they are heard there too)
   let pEl = null; const unhear = () => { if (pEl) { pEl.removeEventListener('touchmove', pull); pEl.removeEventListener('touchend', pullEnd); pEl.removeEventListener('touchcancel', unpull); pEl = null; } };
-  document.addEventListener('touchstart', e => { unpull(); unhear(); if (e.touches.length === 1 && window.scrollY <= 0 && canRefresh() && !e.target.closest('.chat-list, input, textarea, #nav, .bz.zoomed')) { pd = { y: e.touches[0].clientY, x: e.touches[0].clientX, d: 0, on: false }; pEl = e.target; pEl.addEventListener('touchmove', pull, { passive: true }); pEl.addEventListener('touchend', pullEnd); pEl.addEventListener('touchcancel', unpull); } }, { passive: true });
+  document.addEventListener('touchstart', e => { unpull(); unhear(); if (e.touches.length === 1 && window.scrollY <= 0 && canRefresh() && !e.target.closest('.chat-list, input, textarea, #nav, .bz.zoomed, #rlX') && !((e.target.closest('.rl') || {}).scrollTop > 0)) { pd = { y: e.touches[0].clientY, x: e.touches[0].clientX, d: 0, on: false }; pEl = e.target; pEl.addEventListener('touchmove', pull, { passive: true }); pEl.addEventListener('touchend', pullEnd); pEl.addEventListener('touchcancel', unpull); } }, { passive: true });
   document.addEventListener('touchmove', pull, { passive: true });
   function pull(e) {
     if (!pd) return;

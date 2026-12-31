@@ -140,6 +140,7 @@ final class PhoneSpeech {
     private var words: [String] = []
     private var list: [String] = []          // this stretch's guesses so far
     private var stretchAt = 0.0
+    private var quickOnes = 0          // 1.79: how many stretches in a row failed straight away
     private var hush: Timer?
     private var capItem: DispatchWorkItem?
     private var finalWait: DispatchWorkItem?
@@ -162,6 +163,7 @@ final class PhoneSpeech {
         live = true
         ending = false
         heardAny = false
+        quickOnes = 0
         list = []
         Mic.q.async { [weak self] in
             guard let self = self else { return }
@@ -178,7 +180,8 @@ final class PhoneSpeech {
                 }
                 self.out("ready", "null")
                 self.newStretch()
-                let cap = DispatchWorkItem { [weak me = self] in if me?.gen == g { me?.finish() } }          // 3 minutes at most
+                guard !cont else { return }          // 1.79: until Stop or Send, however long
+                let cap = DispatchWorkItem { [weak me = self] in if me?.gen == g { me?.finish() } }          // one stretch: 3 minutes at most
                 self.capItem = cap
                 DispatchQueue.main.asyncAfter(deadline: .now() + Ears.maxSeconds, execute: cap)
             }
@@ -341,9 +344,20 @@ final class PhoneSpeech {
         task = nil
         if cont {
             if !l.isEmpty { out("segment", J.text(["list": l, "conf": [Any]()])) }
-            // the recogniser ends a stretch by itself after a while; carry on, unless it failed straight away (no connection)
-            if !ending && !(error != nil && l.isEmpty && quick) {
+            // the recogniser ends a stretch by itself after a while; carry on. One that failed straight away (a hiccup in the connection) is tried again
+            // a little later, up to six times in a row (1.79: it doesn't stop by itself); only then it is given up on
+            let failed = error != nil && l.isEmpty && quick
+            quickOnes = failed ? quickOnes + 1 : 0
+            if !ending && !failed {
                 newStretch()
+                return
+            }
+            if !ending && quickOnes <= 6 {
+                let g = gen
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    guard let self = self, self.gen == g, self.live, !self.ending else { return }
+                    self.newStretch()
+                }
                 return
             }
             if !ending && !heardAny {

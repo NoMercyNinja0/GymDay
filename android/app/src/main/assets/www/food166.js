@@ -66,6 +66,9 @@
     const late = mark(q('.kc-late')); if (late) h += `<p class="n-m nf-late">${esc(late.textContent)}</p>`;
     const setup = mark(q('#kcTargetAsk')); if (setup) h += `<div class="card nf-set" id="kcTargetAsk"><div class="n-rown">Your daily limits</div><div class="n-rows">Your weight, height, age and goal, once. Then GymDay shows what you need each day.</div><button type="button" class="btn grow mt12" data-act="kcSetupOpen">Set them</button>${srcLine('kcal', 'macro')}</div>`;
     h += summary(d, tg);
+    // 1.79: the calorie check's one question, once, straight under the day's numbers (kcal179.js)
+    if (window.Fixed179) h += window.Fixed179.row();          // 1.79 (43, 47): foods of the log whose numbers were wrong in the list
+    const k9 = mark(q('#kc9')); if (k9) h += `<div class="card n-rowsbox nf-k9" id="kc9">${row('kc9Open', 'calculator', esc(k9.dataset.title || ''), esc(k9.dataset.sub || ''))}</div>`;
     h += `<div class="nf-adds"><button type="button" class="btn primary n-main" data-act="kcAdd">${ic('plus', 22, 2.2)}<span>Add food</span></button>${[...P.querySelectorAll('.kc-adds [data-act]')].map(b => b.dataset.act).filter(a => ADDS[a]).map(a => `<button type="button" class="btn nf-ad" data-act="${a}">${ic(ADDS[a][0], 24, 1.9)}<span>${ADDS[a][1]}</span></button>`).join('')}</div>`;
     const wait = mark(q('#kcWait')); if (wait) h += wait.outerHTML;          // photos taken without a signal
     const plan = q('.ml-planbtn'), box = mark(q('#kcFood'));
@@ -82,7 +85,7 @@
     if (sp && sp.querySelector('.sp-chips')) { sp.querySelectorAll('.sp-link').forEach(x => x.remove()); h += sp.outerHTML; }
     if (pin1) h += pins.outerHTML;
     // one thing to answer or know at a time: a day over its target, a day logged in part, the target or the activity level, what they eat, the week
-    const tips = ['#kcOver', '#kcPart', '.kc-smart', '#rvAsk', '#kcWeekCard'].map(s => q(s)).filter(Boolean), other = [...P.children].filter(el => !used.has(el) && !['kcTarget', 'rvCard', 'kcTimes', 'acCard', 'kcWork', 'kcMore'].includes(el.id) && !el.classList.contains('kc-how') && !tips.includes(el));
+    const tips = ['#kcOver', '#kcPart', '.kc-smart:not(#kc9)', '#rvAsk', '#kcWeekCard'].map(s => q(s)).filter(Boolean), other = [...P.children].filter(el => !used.has(el) && !['kcTarget', 'rvCard', 'kcTimes', 'acCard', 'kcWork', 'kcMore'].includes(el.id) && !el.classList.contains('kc-how') && !tips.includes(el));
     const tip = tips[0] || other[0]; if (tip) { plain(tip); h += tip.outerHTML; }
     // everything else, one tap away
     const rv = q('#rvCard'), rvL = rv ? [...rv.querySelectorAll('.rv-l .small')].slice(0, 2).map(x => x.textContent.trim()).join(' · ') : '', oc = f && f.occasions ? f.occasions(d.food).filter(o => o.known) : [], more = [];
@@ -111,7 +114,7 @@
       const key = window.Supps && window.Supps.keyOf ? window.Supps.keyOf(t0) : '', d = C.dayOf(t0), ac = q('#acCard'), pins = q('#kcPins');
       const rows = [window.Supps && ACT.spOpen ? row('spOpen', 'pill', 'Supplements', 'Multivitamins, omega-3, vitamin D, counted with your food', { data: ` data-day="${key}"` }) : '',
         pins ? row('kcSuppNew', 'bag', pins.querySelector('.kc-pin:not(.kc-pin-new)') ? 'Another protein or creatine' : 'Your protein or creatine', 'From its packet or barcode, then one tap adds a serving') : '',
-        ac ? (ac.dataset.act ? row('acView', 'watch', 'Your day from your watch', d.act && d.act.steps ? `${n0(d.act.steps)} steps${d.act.ka ? ` · ${n0(d.act.ka)} kcal from moving` : ''}` : '') : row('nfPart', 'watch', 'Your day from your watch', 'Add screenshots of it, or type its calories', { data: ' data-p="burnt"' })) : '',
+        ac ? (ac.dataset.act ? row('acView', 'watch', d.phone ? 'Your day from your phone' : 'Your day from your watch', d.act && d.act.steps ? `${n0(d.act.steps)} steps${d.act.ka ? ` · ${n0(d.act.ka)} kcal from moving` : ''}` : '') : row('nfPart', 'watch', 'Your day from your watch', 'Add screenshots of it, or type its calories', { data: ' data-p="burnt"' })) : '',
         row('kcMe', 'user', 'About me', 'Height, age, how active you are, your goal'), row('nfPart', 'info', 'How these numbers are worked out', '', { data: ' data-p="how"' })];
       return h + take(q('#kcDiff')) + take(q('#kcChart')) + take(q('#kcWeight')) + `<div class="card n-rowsbox">${rows.join('')}</div><div class="src-page">${srcLine('burn', 'kcal', 'weight')}</div>`;          // 1.70
     }

@@ -1,0 +1,18 @@
+/* GymDay 1.79 · the equipment with pictures (gear179.js) */
+.g9-h { margin-top: 18px; }
+.g9-g { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } html[data-fs="big"] .g9-g { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.n166 .g9-t { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 0; min-width: 0; padding: 0 0 10px; border: 1px solid var(--n-line); border-radius: 18px; background: var(--n-card); color: var(--n-text); text-align: left; overflow: hidden; box-shadow: none; font: inherit; }
+.g9-t img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; background: #000; }
+.g9-t b { padding: 8px 10px 0; font-size: calc(13.5px * var(--fs)); line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; } .g9-t span { padding: 2px 10px 0; font-size: calc(12.5px * var(--fs)); color: var(--n-second); }
+html.n166 .g9-t.on { border-color: var(--n-live); box-shadow: 0 0 0 1px var(--n-live); }
+.g9-t i { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--n-live); color: #06121f; } .g9-has.no i { background: rgba(255, 255, 255, .16); } .g9-has.no img { opacity: .28; filter: grayscale(1); } .g9-has.no b { color: var(--n-muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.g9-my { margin-top: 18px; } .g9-left { margin: 0 2px 2px; font-size: calc(14px * var(--fs)); color: var(--n-second); }
+/* an exercise's page */
+.g9-nl { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; } html.n166 .g9-nb { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 4px 14px 4px 4px; border: 1px solid var(--n-line); border-radius: 16px; background: var(--n-raised); color: var(--n-text); font: inherit; font-size: calc(14.5px * var(--fs)); font-weight: 600; text-align: left; box-shadow: none; max-width: 100%; }
+.g9-nb img { flex: none; width: 52px; height: 52px; border-radius: 12px; background: #000; } .g9-nb span { min-width: 0; } .g9-nb small { display: block; font-size: calc(12px * var(--fs)); font-weight: 500; color: var(--n-second); }
+/* My gym */
+.g9-kp { flex: none; width: 44px; height: 44px; border-radius: 12px; background: #000; margin-right: 12px; }
+html.n166 button.g9-pc { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; color: var(--n-text); font: inherit; } .g9-pc .grow b { display: block; font-size: calc(16px * var(--fs)); font-weight: 600; } .g9-pc .grow span { display: block; margin-top: 2px; font-size: calc(13.5px * var(--fs)); color: var(--n-second); }
+.g9-mini { flex: none; display: flex; } .g9-mini img { width: 40px; height: 40px; border-radius: 12px; background: #000; border: 1px solid var(--n-line); margin-left: -14px; } .g9-mini img:first-child { margin-left: 0; }
+/* the library's line "51 left out": its button is as tall as a finger */
+html.n166 .lib-gym { display: flex; align-items: center; gap: 8px; } html.n166 .lib-gym button { min-height: 44px; padding: 0 6px; margin: -8px -6px -8px 0; }

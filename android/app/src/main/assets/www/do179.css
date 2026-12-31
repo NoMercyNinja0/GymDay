@@ -1,0 +1,23 @@
+/* GymDay 1.79 · Do it for me does it at once (agent.js) and speaking as long as someone likes (speech.js) */
+
+/* what was done, step by step */
+.ag2 .ag-did { list-style: none; margin: 10px 2px 0; padding: 0; max-height: 38vh; overflow-y: auto; -webkit-overflow-scrolling: touch; } .ask-a .ag-did { list-style: none; margin: 8px 0 0; padding: 0; }
+.ag-did li { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; font-size: calc(15px * var(--fs)); line-height: 1.4; } .ag-did li > span { flex: none; width: 22px; height: 22px; margin-top: calc((15px * var(--fs) * 1.4 - 22px) / 2); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; background: var(--n-raised, var(--bg3)); color: var(--n-second, var(--muted)); }
+.ag-did li > div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--n-text, var(--text)); } .ag-did li.more > span { visibility: hidden; } .ag-did li.more > div { color: var(--n-second, var(--muted)); }
+.ag-hu { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: 8px; }
+.ag2 .ag-btns .btn svg { flex: none; } .ag2 .ag-b2 { align-items: stretch; } .ag2 .ag-b2 .btn { flex: 1 1 auto; padding-left: 12px; padding-right: 12px; }
+.ask-chips .chip { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 8px; } .ask-chips .chip .rec9 { margin-left: 0; }
+.ag-nw, .vx-nw { display: flex; align-items: center; gap: 12px; margin-top: 6px; padding: 0 2px; font-size: calc(14px * var(--fs)); line-height: 1.35; color: var(--n-second, var(--muted)); } .ag-nw span, .vx-nw span { flex: 1 1 auto; min-width: 0; } .ag-nw .n-link, .vx-nw .n-link { flex: none; min-height: 44px; margin: 0; padding: 0 0 0 6px; font-size: calc(15px * var(--fs)); max-width: 50%; white-space: normal; text-align: right; line-height: 1.25; }
+
+/* why it asks */
+.ag-why { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: calc(15px * var(--fs)); line-height: 1.35; font-weight: 600; color: var(--n-warn, #fbbf24); } .ag-why svg { flex: none; } html[data-theme="light"] .ag-why { color: var(--n-warn, #b45309); }
+
+/* the answers, the recommended one first */
+.ag2 .ag-ch.ag-best { flex-direction: column; align-items: stretch; } .ag2 .ag-ch.ag-best .chip { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 46px; padding: 8px 14px; border-radius: 15px; text-align: left; white-space: normal; line-height: 1.3; font-size: calc(16px * var(--fs)); }
+.ag2 .ag-ch .chip em { flex: none; font-style: normal; font-size: calc(13px * var(--fs)); font-weight: 600; color: var(--n-good, #4ade80); } .ag2 .ag-ch .chip.best { border-color: var(--n-good, #4ade80); }
+.rec9 { font-style: normal; font-weight: 600; font-size: calc(12px * var(--fs)); color: var(--n-good, #4ade80); margin-left: 7px; } html[data-theme="light"] .rec9, html[data-theme="light"] .ag2 .ag-ch .chip em { color: #075E38; }
+
+/* speaking: the words as they come, however many, and Send */
+.vx-live { max-height: 36vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overflow-wrap: anywhere; } .vx-text { max-height: 36vh; overflow-y: auto; }
+.ag2 .ag-l9 { display: flex; align-items: center; gap: 10px; margin-top: 12px; } .ag-l9 #agLive { flex: 1 1 auto; min-width: 0; max-height: 26vh; overflow-y: auto; font-size: calc(15px * var(--fs)); line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; } .ag-l9 #agLive.on { color: var(--n-text, var(--text)); } .ag-l9 .btn.sm { flex: none; min-height: 44px; min-width: 72px; margin: 0; }
+.ask-q span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }

@@ -23,13 +23,14 @@
     const pic = window.CloudUI && window.CloudUI.mePic ? window.CloudUI.mePic() : '';
     return `<button type="button" class="n-me" data-act="nMe" aria-label="Your profile, settings and help">${pic ? `<img src="${esc(pic)}" alt="">` : initial() || ic('user', 22)}</button>`;
   }
-  const tools = search => `<span class="top-tools">${search !== false && VIEWS.find ? `<button type="button" class="n-ib" data-act="findOpen" aria-label="Search everything">${ic('search', 22)}</button>` : ''}${meBtn()}</span>`;
+  const tools = search => `<span class="top-tools">${search !== false && window.Small179 ? window.Small179.micBtn() : ''}${search !== false && VIEWS.find ? `<button type="button" class="n-ib" data-act="findOpen" aria-label="Search everything">${ic('search', 22)}</button>` : ''}${meBtn()}</span>`;
   const top = (title, o) => { o = o || {}; return `<div class="top n-top${o.date ? ' n-hello' : ''}"><div class="grow">${o.date ? `<div class="n-date">${esc(o.date)}</div>` : ''}<h1>${esc(title)}</h1></div>${tools(o.search)}</div>`; };
   // the round button: Settings, Help, what this page is, what's new (and Clubs while its tab is hidden)
   ACT.nMe = () => {
     const p = M.profile, name = p && p.name ? String(p.name).trim() : '', C = window.Cloud, out = !!(C && C.signedIn && !C.signedIn());
     A.openSheet(`<h2>${name ? esc(name) : 'You'}</h2><div class="n-rowsbox mt12">
       ${row('nMeGo', 'gear', 'Settings', 'Your account, units, reminders, the look', { data: ' data-to="settings"' })}
+      ${window.Uses179 ? row('nMeGo', 'spark', 'Everything GymDay can do', `${window.Uses179.fresh().length} things you haven’t used yet`, { data: ' data-to="uses"' }) : ''}
       ${row('nMeGo', 'help', 'Help and tips', 'How everything works', { data: ' data-to="help"' })}
       ${row('nMeGo', 'info', 'About this page', 'What it shows and how its numbers are worked out', { data: ' data-to="here"' })}
       ${ACT.whatsNew ? row('nMeGo', 'news', 'What’s new', '', { data: ' data-to="news"' }) : ''}
@@ -38,7 +39,7 @@
   };
   ACT.nMeGo = el => {
     const to = el.dataset.to; A.closeSheet();
-    if (to === 'settings') A.setRoot('settings'); else if (to === 'help') A.go('help'); else if (to === 'clubs') A.setRoot('clubs');
+    if (to === 'settings') A.setRoot('settings'); else if (to === 'uses') ACT.usesOpen(); else if (to === 'help') A.go('help'); else if (to === 'clubs') A.setRoot('clubs');
     else if (to === 'here') { if (ACT.helpHere) ACT.helpHere(); } else if (to === 'news') ACT.whatsNew();
   };
   // Settings is a page over the tab it was opened from
@@ -177,20 +178,24 @@
   VIEWS.days.html = function () {
     const B = A.homeBits, H = window.Home, CU = window.CloudUI, G = window.Guide, U = window.Use, gym = gymOn();
     let h = top(B.greeting(), { date: B.todayLong(), search: false });
-    h += CU && CU.noticeCard ? CU.noticeCard() : '';
+    h += CU && CU.noticeCard ? CU.noticeCard() : ''; h += window.Safety && window.Safety.waitCard ? window.Safety.waitCard() : '';          // 1.79: reports that wait, for the person who looks after GymDay
     h += CU && CU.banner ? CU.banner() : '';
     const news = G && G.newsBanner ? G.newsBanner() : ''; h += news;
+    const k9 = (window.Kcal179 && window.Kcal179.today()) || (window.Changed179 && window.Changed179.card()) || ''; h += k9;          // 1.79: the target changed with the update: said first, and nothing else is suggested until it is confirmed
     h += window.ShareDays ? window.ShareDays.card() : '';
     h += window.WorkIn176 ? window.WorkIn176.card() : '';          // 1.76
+    const wk9 = window.Small179 && !(H && H.home().hide.includes('recap')) ? window.Small179.recap() : ''; h += wk9;          // 1.79 (13): from Sunday evening to the end of Monday the week comes first
     h += window.Dayline178 ? window.Dayline178.card() : '';          // 1.78 (97): yesterday in one sentence, on the day's first opening
-    h += U && U.card ? U.card() : '';
+    h += !k9 && U && U.card ? U.card() : '';
     // 1.75: one suggestion at a time: three things to try in the first week, later how it is so far; else a trainer
     // 1.78: before all of them, what is still open of the first questions (setup178.js)
-    const su = (window.Setup178 && window.Setup178.card()) || (window.Better178 && window.Better178.card()) || '', of = su || !window.Trainer171 ? '' : window.Trainer171.offer(), fw = su || (window.First175 && !/trBegin/.test(of) ? window.First175.card(!!news) : ''), qu = su || fw || !window.FunPlay178 ? '' : window.FunPlay178.questCard(); if (!fw && !qu) h += of;          // 1.78 (73): in Fun mode the day's quest comes before the trainer's offer
-    if (su) h += su;
+    const su = k9 || (window.Setup178 && window.Setup178.card()) || (window.Better178 && window.Better178.card()) || '', of = su || !window.Trainer171 ? '' : window.Trainer171.offer(), fw = su || (window.First175 && !/trBegin/.test(of) ? window.First175.card(!!news) : ''), u9 = su || fw || !window.Uses179 ? '' : window.Uses179.card(), qu = su || fw || u9 || !window.FunPlay178 ? '' : window.FunPlay178.questCard(); if (!k9 && !fw && !qu && !u9) h += of;          // 1.79 (1): at each opening one thing this person has never used; it stands under the next workout
+             // 1.78 (73): in Fun mode the day's quest comes before the trainer's offer
+    if (su && !k9) h += su;
     if (gym && !D.days.length && !D.active) h += noDays();
     if (!su) h += fw || qu;
-    if (!su && !fw && !qu && !of && window.Bring178) h += window.Bring178.card();          // 1.78: workouts from the phone's health app
+    const br = !su && !fw && !u9 && !qu && !of && window.Bring178 ? window.Bring178.card() : ''; h += br;          // 1.78: workouts from the phone's health app
+    if (!su && !fw && !u9 && !qu && !of && !br && gym && window.Small179) h += window.Small179.behindRow();          // 1.79 (14): from Thursday on, a muscle that falls behind
     const wk = !foodOn() && gym ? weekCard() : '', cards = [];
     const T7 = window.Trainer171;          // 1.71: with a trainer, its words stand on today's workout
     if (gym && (D.days.length || D.active)) cards.push({ k: 'next', h: (T7 && T7.hero(workoutCard)) || workoutCard() });
@@ -199,11 +204,12 @@
     const t = tpl((window.Today ? window.Today.top() : '') + (window.Insights ? window.Insights.homeCards() : ''));
     for (const el of [...t.content.children]) {
       const k = H ? H.keyOf(el) : ''; if (['next', 'tiles', 'hero', 'sore', 'today'].includes(k) || el.classList.contains('sec-h') || el.classList.contains('home-arr')) continue;
+      if (wk9 && k === 'recap') continue;
       if (!gym && U && U.GYM_CARDS && U.GYM_CARDS.includes(el.id)) continue;
       cards.push({ k: k || 'other', h: el.outerHTML });
     }
     const cfg = H ? H.home() : { order: [], hide: [] }, ord = H ? H.ordered(cfg) : [], rank = k => { const i = ord.indexOf(k); return i < 0 ? 1000 : i; };
-    h += cards.map((c, i) => ({ c, i })).filter(x => x.c.h && !cfg.hide.includes(x.c.k)).sort((x, y) => rank(x.c.k) - rank(y.c.k) || x.i - y.i).map(x => x.c.h).join('');
+    const cs = cards.map((c, i) => ({ c, i })).filter(x => x.c.h && !cfg.hide.includes(x.c.k)).sort((x, y) => rank(x.c.k) - rank(y.c.k) || x.i - y.i).map(x => x.c.h); if (u9) cs.splice(Math.min(1, cs.length), 0, u9); h += cs.join('');
     const sr = window.srcLine(...[P0() ? 'sleep' : '', gym ? 'ready' : '', foodOn() ? 'kcal' : ''].filter(Boolean));          // 1.70: who the numbers on this page come from
     return h + `<div class="n-end">${link('homeArrange', 'Arrange this page')}</div>${sr ? `<div class="src-page">${sr}</div>` : ''}`;
   };
@@ -247,11 +253,11 @@
     if (!box) { if (!show) return; box = document.createElement('div'); box.id = 'nAsk'; box.className = 'n-ask'; $('#app').appendChild(box); }
     if (show) {
       const ask = askOn(), mic = ask && window.Voice && window.Voice.can && window.Voice.can() && ACT.voiceInto;
-      box.innerHTML = `<div class="n-askin"><button type="button" class="n-askb" data-act="findOpen">${ic('search', 22)}<span>${ask ? 'Ask GymDay or search' : 'Search everything'}</span></button>${mic ? `<button type="button" class="n-askm" data-act="nAskMic" aria-label="Ask by voice">${ic('mic', 22)}</button>` : ''}</div><button type="button" class="n-plus" data-act="quickAdd" aria-label="Add something">${ic('plus', 26, 2.2)}</button>`;
+      box.innerHTML = `<div class="n-askin"><button type="button" class="n-askb" data-act="findOpen">${ic('search', 22)}<span>${ask ? 'Ask GymDay or search' : 'Search everything'}</span></button>${mic ? `<button type="button" class="n-askm" data-act="nAskMic" aria-label="${window.Small179 && window.Small179.canSay() ? 'Do it for me: say what you want done' : 'Ask by voice'}">${ic('mic', 22)}</button>` : ''}</div><button type="button" class="n-plus" data-act="quickAdd" aria-label="Add something">${ic('plus', 26, 2.2)}</button>`;
     }
     box.classList.toggle('hidden', !show); document.body.classList.toggle('n-askon', show);
   }
-  ACT.nAskMic = () => { if (!askOn()) return; ACT.askOpen(); setTimeout(() => { if ($('#askIn') && ACT.voiceInto) ACT.voiceInto({ dataset: { into: 'askIn' } }); }, 260); };
+  ACT.nAskMic = () => { if (!askOn()) return; if (window.Small179 && window.Small179.canSay()) { ACT.sayIt(); return; }          /* 1.79 (3): what is said here is done; a question gets its answer there too */ ACT.askOpen(); setTimeout(() => { if ($('#askIn') && ACT.voiceInto) ACT.voiceInto({ dataset: { into: 'askIn' } }); }, 260); };
   const after0 = A.afterRender;
   A.afterRender = name => { boxPaint(name); if (after0) after0(name); if (window.Ask && window.Ask.fab) window.Ask.fab(); };
 

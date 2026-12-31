@@ -102,10 +102,10 @@
   // ---------------------------------------------------------------- time in real life: how long matches are, by their own rules
   // [minutes, one of it, several of it, what the time is, who says so, where, its icon]. Read on 28 Dec 2026
   const TT = {
-    hoop: [40, 'a basketball game', 'basketball games', 'A basketball game has four quarters of 10 minutes.', 'FIBA', 'https://assets.fiba.basketball/image/upload/documents-corporate-fiba-official-rules-2024-v10.pdf', 'basketball'],
-    hockey: [60, 'a hockey match', 'hockey matches', 'A hockey match has four quarters of 15 minutes.', 'Olympics.com', 'https://olympics.com/en/sports/hockey', 'hockey-stick'],
+    hoop: [40, 'a basketball game', 'basketball games', 'An international basketball game has four quarters of 10 minutes.', 'Olympics.com', 'https://www.olympics.com/en/sports/basketball/', 'basketball'],
+    hockey: [60, 'a hockey match', 'hockey matches', 'A hockey match has four quarters of 15 minutes.', 'Olympics.com', 'https://www.olympics.com/en/sports/hockey/', 'hockey-stick'],
     football: [90, 'a football match', 'football matches', 'A football match has two halves of 45 minutes.', 'The IFAB', 'https://theifab.com/laws/latest/the-duration-of-the-match', 'football'],
-    marathon: [119.5, 'the fastest marathon ever run', '', 'The marathon world record, set in London in April 2026, is 1 hour 59 minutes 30 seconds.', 'World Athletics', 'https://worldathletics.org/news/press-releases/ratified-world-records-sawe-ehammer-charlton-mcrae-yan-duplantis-assefa', 'person-running'],
+    marathon: [119.5, 'the fastest marathon ever run', '', 'The marathon world record, set in London in April 2026, is 1 hour 59 minutes 30 seconds.', 'World Athletics', 'https://www.worldathletics.org/en/news/ratified-world-records-sawe-ehammer-charlton-mcrae-yan-duplantis-assefa', 'person-running'],
     t20: [190, 'a T20 international', 'T20 internationals', 'A T20 international is set for two innings of 1 hour 25 minutes, with 20 minutes between them.', 'ICC', 'https://www.icc-cricket.com/news/mens-t20i-match-clause-12-start-of-play-cessation-of-play', 'cricket'],
     test: [360, 'a day of Test cricket', 'days of Test cricket', 'A day of Test cricket has 6 hours of play.', 'ICC', 'https://www.icc-cricket.com/news/mens-test-match-clause-12-start-of-play-cessation-of-play', 'cricket'],
   };

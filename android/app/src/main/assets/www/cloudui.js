@@ -737,6 +737,7 @@
   let clubData = {}, clubTry = {}, clubErr = {};       // by "id|week"
   let weekOff = 0;
   const onView = (name, id) => { const t = A.top(); return t.name === name && (id == null || (t.params || {}).id === id); };
+  const onCards = () => onView('days') && !!(window.Reel179 && window.Reel179.on('t'));          // 1.79: Today as cards has one about the clubs
 
   // ---- 1.62: the last club pages, kept on the phone (in the device-only settings, for the account that is signed in).
   // The Clubs tab, a club, its chat and its Food part show what was there last time at once and refresh behind it; the grey
@@ -788,7 +789,7 @@
     if (!force && Date.now() - clubListTry < 12000) return;
     clubListTry = Date.now();
     const u0 = ccUid();                                                    // an answer for an account that is no longer signed in is dropped
-    return C.clubs.list().then(l => { if (ccUid() !== u0) return; clubList = l || []; clubListAt = Date.now(); clubListErr = ''; ccPut('list', null, clubList); ccKeep(clubList); if (onView('clubs')) soft(); })
+    return C.clubs.list().then(l => { if (ccUid() !== u0) return; clubList = l || []; clubListAt = Date.now(); clubListErr = ''; ccPut('list', null, clubList); ccKeep(clubList); if (onView('clubs') || onCards()) soft(); })
       .catch(e => { if (ccUid() !== u0) return; clubListErr = e.message; if (onView('clubs')) soft(); });
   }
   function weekStart(off) {
@@ -1190,7 +1191,7 @@
     if (c && c.err && !c.list.length && !pend.length) return `<p class="small muted">${esc(c.err)}</p>`;
     if (!base.length && !pend.length) return `<p class="small muted">No messages yet. Say hello to the club.</p>`;
     let day = '';
-    const shown = (sf ? base.filter(m => !sf.isBlocked(m.user_id)) : base).concat(pend);      // 1.30: blocked people's messages are not shown
+    const shown = (sf ? base.filter(m => !sf.isBlocked(m.user_id) && !(sf.away && sf.away(m.id))) : base).concat(pend);      // 1.30: blocked people's messages are not shown
     return (c && c.more ? `<button class="btn sm ghost block" data-act="chatEarlier" data-id="${esc(id)}">Earlier messages</button>` : '') + shown.map(m => {
       const t = new Date(m.at).getTime(), d = A.fmtDate(t), head = d !== day ? `<div class="msg-day">${d}</div>` : ''; day = d;
       return `${head}<div class="msg ${m.me ? 'me' : ''}${m.pending ? ' pending' : ''}">${m.me ? '' : face(m.user_id, m.name, m.avatar_at)}<div class="bub${stk(m.body) ? ' stk8-m' : ''}">${m.me ? '' : `<div class="who">${esc(m.name)}</div>`}<div class="txt">${stk(m.body) || esc(sf ? sf.clean(m.body) : m.body)}</div><div class="when">${m.pending ? 'sending…' : A.fmtClock(t)}${m.can_delete ? ` · <span data-act="chatDel" data-m="${esc(m.id)}" data-id="${esc(id)}">delete</span>` : ''}${!m.me && sf ? ' · ' + sf.msgLink('message', m, id) : ''}</div></div></div>`;
@@ -1359,7 +1360,7 @@
     if (!cmt.list && !pend.length) return A.skel ? A.skel(2) : `<p class="small muted">Loading…</p>`;
     if (!(cmt.list || []).length && !pend.length) return `<p class="small muted">No comments yet.</p>`;
     const sf = window.Safety;
-    const shown = (cmt.list || []).concat(pend).filter(c => !(sf && sf.isBlocked(c.user_id)) && !gone162.has(c.id));
+    const shown = (cmt.list || []).concat(pend).filter(c => !(sf && (sf.isBlocked(c.user_id) || (sf.away && sf.away(c.id)))) && !gone162.has(c.id));
     if (!shown.length) return `<p class="small muted">No comments yet.</p>`;
     return shown.map(c => { const t = new Date(c.at).getTime();
       return `<div class="cm${c.pending ? ' pending' : ''}">${face(c.user_id, c.name, c.avatar_at)}<div class="grow" style="min-width:0"><div class="xs muted"><b>${esc(c.name)}</b>${c.me ? ' (you)' : ''} · ${c.pending ? 'sending…' : `${A.fmtDate(t)}, ${A.fmtClock(t)}`}</div><div class="small cm-b">${esc(sf ? sf.clean(c.body) : c.body)}</div></div>${!c.me && sf ? `<button class="btn icon ghost" data-act="ugcReport" data-k="comment" data-m="${esc(c.id)}" data-u="${esc(c.user_id)}" data-n="${esc(c.name)}" data-b="${esc(String(c.body || '').slice(0, 300))}" aria-label="Report this comment">⚑</button>` : ''}${c.can_delete ? `<button class="btn icon ghost" data-act="commentDel" data-c="${esc(c.id)}" aria-label="Delete this comment">✕</button>` : ''}</div>`; }).join('');
@@ -1675,7 +1676,9 @@
   function face(id, name, stamp, cls) { const d = picGet('u', id, +stamp || 0); return d ? `<span class="av img ${cls || ''}"><img src="${esc(d)}" alt=""></span>` : av(name, cls); }
   function crest(id, name, stamp, cls) { const d = picGet('c', id, +stamp || 0); return d ? `<span class="av sq img ${cls || ''}"><img src="${esc(d)}" alt=""></span>` : av(name, 'sq ' + (cls || '')); }
   // Ask for a photo and hand back a small square JPEG (the middle of the picture).
-  function pickSquare(size) {
+  // 1.79 (28): a profile picture and a club's logo are looked at on the phone first (photocheck179.js)
+  async function pickSquare(size) { const pic = await pickSq(size), K9 = window.Photo179; if (!pic || !K9 || await K9.fine(typeof pic === 'string' ? pic : pic.data || '')) return pic; A.openSheet(`<h2>Not this photo</h2><p class="muted">${esc(K9.WORDS)}</p><button class="btn primary block mt16" data-act="closeSheet">OK</button>`); return null; }
+  function pickSq(size) {
     size = size || 128;
     if (window.__pickImage) return Promise.resolve(window.__pickImage());            // tests
     return new Promise(resolve => {
@@ -1828,7 +1831,7 @@
     if (!force && Date.now() - newsAt < 60000) return;
     newsAt = Date.now();
     const u0 = ccUid();
-    return C.clubs.news(new Date(Date.now() - 7 * 86400000).toISOString()).then(l => { if (ccUid() !== u0) return; news = l || []; ccPut('news', null, news); paintDot(); if (onView('clubs')) soft(); })
+    return C.clubs.news(new Date(Date.now() - 7 * 86400000).toISOString()).then(l => { if (ccUid() !== u0) return; news = l || []; ccPut('news', null, news); paintDot(); if (onView('clubs') || onCards()) soft(); })
       .catch(e => { if (e.code === 'PGRST202') C.old = true; });
   }
   function newsLine(n) {
@@ -1957,7 +1960,7 @@
 
   // 1.66: the round button at the top of every tab: your picture, when you have one
   const mePic = () => { try { const C = window.Cloud, u = C && C.signedIn && C.signedIn() ? C.user() : null, p = u ? C.profile() : null; return p && +p.avatar_at ? picGet('u', u.id, +p.avatar_at) || '' : ''; } catch (e) { return ''; } };
-  window.CloudUI = { mePic, ccGet, ccPut, ccUid, forgetLast, settingsCard, accountPage, banner, noticeCard, checkNotice, aboutRow, feedAt: i => { if (String(i).includes('|')) return window.Posts171 ? window.Posts171.find(String(i)) : null; const d = curClub(); return d && d.feed ? d.feed[+i] || null : null; },
+  window.CloudUI = { quiet: () => { if (!C.signedIn()) return; if (!clubList) loadClubs(); loadNews(); loadLive(); }, mePic, ccGet, ccPut, ccUid, forgetLast, settingsCard, accountPage, banner, noticeCard, checkNotice, aboutRow, feedAt: i => { if (String(i).includes('|')) return window.Posts171 ? window.Posts171.find(String(i)) : null; const d = curClub(); return d && d.feed ? d.feed[+i] || null : null; },
     loadClubs: () => Promise.resolve(loadClubs(true)), openComments, news: () => news, newsNow: () => Promise.resolve(loadNews(true)), chatLook: id => { if (clubTab === 'chat' && onView('club', id)) loadChat(id); },          // 1.78 (18): something came while GymDay is open
      newsLine, agoShort, live: () => liveList, openClub: (id, part) => { openClub(id); if (part) { clubTab = part; A.rerender(); } },          // 1.71: for posts
     soft, face, KINDS, whoLine, whoList, clubs: () => clubList, clubsKept: clubListNow, saveAvatar, daysTab: id => { clubTab = 'days'; refreshClub(id); } };          // 1.57: daysTab for sharing days (sharedays.js)                                          // 1.48: for food in clubs (clubfood.js)      // v1.28: feedAt for "Do this workout"
@@ -1981,7 +1984,7 @@
     if (liveOld || liveBusy || !C.signedIn() || !C.profile()) return;
     if (!force && liveList && Date.now() - liveAt < 30000) return;
     liveBusy = true;
-    C.liveNow().then(l => { const was = JSON.stringify(liveList); liveList = Array.isArray(l) ? l : []; liveAt = Date.now(); if (JSON.stringify(liveList) !== was && (onView('clubs') || onView('club'))) soft(); })
+    C.liveNow().then(l => { const was = JSON.stringify(liveList); liveList = Array.isArray(l) ? l : []; liveAt = Date.now(); if (JSON.stringify(liveList) !== was && (onView('clubs') || onView('club') || onCards())) soft(); })
       .catch(e => { if (e && e.code === 'PGRST202') liveOld = true; })                 // a server that has not had its v1.7 update: the feature just stays hidden
       .then(() => { liveBusy = false; });
   }
