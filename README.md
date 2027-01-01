@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b>Status:</b> version 1.81.0, in the beta tests on Google Play and TestFlight. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
+  <b>Status:</b> version 1.81.1, in the beta tests on Google Play and TestFlight. 1.72.0 for iPhone, in review for the App Store. Try it in a browser: <a href="https://nomercyninja0.github.io/GymDay/">nomercyninja0.github.io/GymDay</a>
 </p>
 
 <p align="center">

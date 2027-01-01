@@ -1,5 +1,5 @@
 /* GymDay 1.80 · numbers you can type (own180.js) */
-html.n166 .nf-mt { appearance: none; display: block; min-width: 0; min-height: 48px; margin: 0; padding: 0; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } html.n166 .nf-mt:active { background: var(--n-raised, var(--bg3)); }
+html.n166 .ow8-mt { appearance: none; display: block; min-width: 0; min-height: 48px; margin: 0; padding: 0; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } html.n166 .ow8-mt:active { background: var(--n-raised, var(--bg3)); }
 .ow8-s { margin: 2px 0 12px; }
 .ow8-pv { margin-top: 10px; } .ow8-r { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; font-size: calc(14px * var(--fs)); line-height: 1.35; color: var(--n-second, var(--muted)); } .ow8-r .grow { min-width: 0; overflow-wrap: anywhere; } .ow8-r b { color: var(--n-text, var(--text)); font-weight: 650; font-variant-numeric: tabular-nums; }
 html.n166 .n-link.ow8-sl { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px 0 0; padding: 0 2px; }

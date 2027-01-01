@@ -11,8 +11,9 @@ GymDay can show one thing on each screen, with a swipe up for the next, like sho
 - **After a workout:** that it is saved, with its numbers; what was lifted; a record and the badges; how it felt; the muscles; the calories; and how it compares with last time, one by one.
 - **The exercises:** a tap in the Library opens one as high as the screen, moving. A swipe shows the next one of the same list. It can be saved, added to a day, or started from there.
 - On a small phone, or with large text, the rings and figures make room for the words, and a card with more on it than fits scrolls on before the next one comes. The log, the timers, the records and every question are the same in cards and lists.
+- **1.81.1, only the look:** on Food, the targets under protein, carbs and fat are small and grey again (1.80.0 had made them as large as the numbers). In Clubs and on small phones, the buttons at the top stand beside the page's name when the microphone is one of them. A workout's name is no longer cut off beside the microphone, and with the largest text a few rows no longer run into each other on phones 320 points wide.
 
-  For Android's and the iPhone's beta tests.
+  For Android's and the iPhone's beta tests (the iPhone goes from 1.79.1 straight to 1.81.1).
 
 ## 1.80 (31 Dec 2026): what a tester's four notes changed
 

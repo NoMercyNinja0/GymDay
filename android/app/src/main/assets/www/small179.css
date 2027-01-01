@@ -13,3 +13,15 @@ html.n166[data-look] .card.wk9 { padding: 12px 12px 6px 18px; } .wk9-b { appeara
 .wk9-s { display: block; margin-top: 8px; font-size: calc(15px * var(--fs)); line-height: 1.4; } .wk9-b .n-link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
 html.n166[data-look] .card.n-one.bh9 .n-rows, html.n166[data-look] .card.n-one.wk12 .n-rows { white-space: normal; }
 @media (max-width: 345px) { html.n166[data-fs="big"] .top-tools { gap: 6px; } }
+/* the main pages have short names: the microphone made a third button (a fourth in Clubs), and with the width kept for a long name they went to a line of their own, or off the side of a small phone */
+html.n166 .top:has(> .top-tools > [data-act="findOpen"]) > .grow { min-width: 0; }
+/* small phones (320 px) with the largest text: what stood beside each other goes under each other before it runs into each other */
+@media (max-width: 345px) {
+  html[data-fs="big"] .cmp-row { flex-wrap: wrap; } html[data-fs="big"] .cmp-row > .grow { flex: 1 1 auto; } html[data-fs="big"] .cmp-row > span:last-child { margin-left: auto; }
+  html[data-fs="big"] .di-arow > .xs { flex: 0 1 auto; white-space: normal; text-align: right; } html[data-fs="big"] .di-arow > .grow { flex: 1 1 auto; min-width: 38%; }
+  html[data-fs="big"] .s9-flds > .row:has(> .grow > .fl input[type="date"]) { flex-wrap: wrap; row-gap: 0; } html[data-fs="big"] .s9-flds > .row:has(> .grow > .fl input[type="date"]) > .grow { flex: 1 1 100%; }
+  html.n166[data-fs="big"] .top:has(> .top-tools):not(:has(> .top-tools > [data-act="findOpen"])) > .grow { min-width: min(100%, 5.6em); }
+  html.s169 #view .s9-top .sb-name { font-size: calc(14px * var(--fs)); line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
+/* the numbers used lately, in the number pad: one that is cut at the edge fades, so it is seen that more of them come */
+#npad.has-chips .np-chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); padding-right: 20px; }
