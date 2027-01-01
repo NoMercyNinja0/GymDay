@@ -48,7 +48,7 @@ public class V178PushTest {
     private static final String CLUB = "0a1b2c3d-0000-4000-8000-00000000abcd";
 
     private static JSONObject cfg(String project) throws Exception {
-        return new JSONObject().put("project", project).put("app", "1:123456789012:android:abcdef0123456789").put("sender", "123456789012").put("key", "AIzaMadeUpForTheTestOnly_0123456789abcd");
+        return new JSONObject().put("project", project).put("app", "1:123456789012:android:abcdef0123456789").put("sender", "123456789012").put("key", "A-made-up-key-for-the-test-opens-nothin");
     }
 
     private static String on(String project) throws Exception {

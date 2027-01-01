@@ -350,7 +350,7 @@
       const x = $('#rlX'), a = D.active; if (wkOf !== a.start) { wkOf = a.start; pageX = 1; at = null; moved = Date.now(); } if (!x.dataset.go) { x.dataset.go = '1'; const px = pageX; x.scrollLeft = px * x.clientWidth; pageX = px; }
       if (!at || !screen(at.i, at.r)) { const old = at && at.i >= 0 ? a.items[at.i] : null, run = a.items.findIndex(q => q.run), i = old && !old.fin && !old.skipped ? at.i : run >= 0 ? run : K.nextIdx(a, -1), it = a.items[i]; at = it ? { i, r: Math.max(0, W.curIdx(it)) } : null; if (at && screen(at.i, -1) && !it.sets.some(s => s.done)) at.r = -1; }
       to(at ? screen(at.i, at.r) || door(at.i, 0) : $('#rl .rl-end'), false);
-    } else { if (dayAt) to($(`#rl .rl-p[data-k="${dayAt}"]`), false); if (window.CloudUI && window.CloudUI.quiet) window.CloudUI.quiet(); }          // (the clubs' card: it comes in when they have answered)
+    } else { if (dayAt) { const c = $(`#rl .rl-p[data-k="${dayAt}"]`); to(c, false); const u = $('.rl-up'); if (u && c && all().indexOf(c) > 0) u.remove(); }          /* (back on a later card: the arrow of the first one is not needed) */ if (window.CloudUI && window.CloudUI.quiet) window.CloudUI.quiet(); }          // (the clubs' card: it comes in when they have answered)
     settled(); rail(); const b = box(); if (ro && b && !b.__ro) { b.__ro = 1; ro.disconnect(); ro.observe(b); }
     if (b && !b.__mo && wk) { b.__mo = new MutationObserver(l => { if (l.some(q => [...q.addedNodes].some(n => n.nodeType === 1 && n.classList.contains('rl-g')))) { if (at && at.i >= 0 && !screen(at.i, at.r)) setTimeout(settled, 30); const p = cur(); if (p) { figFor(p); all().forEach(x => x.classList.toggle('here', x === p)); } strip(); } }); b.__mo.observe(b, { childList: true }); }
   }

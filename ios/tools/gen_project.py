@@ -6,7 +6,7 @@ The ids inside the project file come from the file names, so running it again gi
 import hashlib, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION, BUILD = '1.81.0', '120'
+VERSION, BUILD = '1.81.1', '121'
 # The Apple developer team that signs GymDay (Debug and Release): GYMDAY_TEAM=<Team ID>. Empty = pick a team in Xcode's
 # Signing & Capabilities.
 TEAM = os.environ.get('GYMDAY_TEAM', '')

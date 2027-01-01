@@ -176,6 +176,9 @@
   const v180 = f => () => codeNow() >= 119 && !!f();
   const v181 = f => () => codeNow() >= 120 && !!f();
   const NEWS = [
+    [121, '1.81.1', [
+      ['🔧', 'Small things, put right', 'The targets under protein, carbs and fat are small again, and the buttons at the top of Clubs stand in one line. On small phones with large text, a few rows no longer run into each other.', '', null, () => codeNow() >= 121],
+    ]],
     [120, '1.81.0', [
       ['📱', 'Cards, if you like them', 'One thing on each screen, and a swipe for the next: Today, your workout, the page after it and the exercises. You choose cards or lists, and can change it any time.', 'Choose', go(() => ACT.lkOpen()), v181(() => window.Look181)],
       ['💪', 'Your workout, one set at a time', 'Large numbers and one Done button; the next set slides in by itself. Slide along the bar at the top for another exercise, swipe sideways for Pause, Finish and Swap.', 'How it works', go(() => helpGo('A workout as cards')), v181(() => window.Cards181 && gymOn())],
